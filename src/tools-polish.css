@@ -201,11 +201,11 @@
 }
 
 /* A map and its key need to fit without horizontal panning. */
-dialog:has(#diagram) {
+dialog:has(#stripMap) {
   width: min(640px, 95vw);
   max-height: 92dvh;
 }
-dialog:has(#diagram) > .between {
+dialog:has(#stripMap) > .between {
   position: sticky;
   z-index: 1;
   top: -25px;
@@ -218,7 +218,7 @@ dialog:has(#diagram) > .between {
   max-height: 44dvh;
   object-fit: contain;
 }
-#body:has(#diagram) > p {
+#body:has(#stripMap) > p {
   margin: 0 0 14px;
   color: #585851;
 }
@@ -248,13 +248,14 @@ dialog:has(#diagram) > .between {
   margin-bottom: 0;
 }
 @media (max-width: 680px) {
-  dialog:has(#diagram) > .between {
+  dialog:has(#stripMap) > .between {
     top: -18px;
   }
   .guideSteps li {
     padding-left: 22px;
   }
 }
+.joinDiagram canvas,
 #stripMap canvas {
   display: block;
   width: 100%;

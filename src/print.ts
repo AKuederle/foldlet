@@ -89,55 +89,6 @@ export const formatGroups = [dm, metric, inch, din, us].map((label) => ({
     .flatMap((f, i) => (f[3] === label ? [i] : []))
     .sort((a, b) => formats[a][2] - formats[b][2] || formats[a][1] - formats[b][1]),
 }));
-export function instructions(n: Variant, style: PrintStyle) {
-  const prep =
-    style === "taping"
-      ? [
-          [
-            "Mark and cut the triangles",
-            "Match each print to its map. In pencil, copy each ID and the marked corner onto the blank back. Align a ruler with each pair of outside ticks. Cut across the whole row, keeping the sheet in place until all cuts are complete.",
-          ],
-          [
-            "Make three hinged strips",
-            "Glue each front to the matching back (A1 to A′1 and so on), lining up the marked corners. Follow the strip map with fronts up. Tape each shared edge separately, leaving a hairline gap. Flex each hinge both ways.",
-          ],
-        ]
-      : [
-          [
-            "Separate the six pieces",
-            "Use the print maps to identify the six strips. Cut around each strip, keeping all " +
-              n +
-              " triangles connected.",
-          ],
-          [
-            "Make three strips",
-            "Pair each letter with its primed back (A with A′, B with B′, C with C′). Match the numbered triangles and center dots on the map. Glue the blank sides together, then crease every solid fold line both ways.",
-          ],
-        ];
-  return [
-    ...prep,
-    [
-      "Orient each strip",
-      "Use the unprimed fronts shown above. Start at triangle 1 and count along the strip. Each fold moves the entire remaining tail.",
-    ],
-    [
-      "Fold each section",
-      n === 6
-        ? "Fold 2 behind 1, then 4 over 3. Fold the 3–4 pair over 1–2. Fold 6 over 5."
-        : n === 4
-          ? "Fold 2 over 1 toward you. Then fold 4 over 3 toward you. Leave the two stacks side by side."
-          : "Fold 2 over 1 toward you. Leave triangle 3 beside them. Each section now fills a third of a hexagon.",
-    ],
-    [
-      "Tape the hinges",
-      "Arrange A, B, C clockwise with the indicated corners at the center and photo 1 up. Tape the end edge of each strip to the start of the next, including C to A. Join only the end leaves.",
-    ],
-    [
-      "Pinch and open",
-      "Pinch alternate corners together, then ease the center open. If it resists, try the other corners. Use the 3D view to check the available folds.",
-    ],
-  ];
-}
 function label(
   c: CanvasRenderingContext2D,
   s: string,
@@ -538,6 +489,11 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
       c.lineWidth = 0.022;
       c.strokeStyle = "white";
       c.stroke();
+      if (strip.length > 1 && a === o && !crease) {
+        c.lineWidth = 0.035;
+        c.strokeStyle = "#006799";
+        c.stroke();
+      }
       if (crease) {
         c.lineWidth = 0.012;
         c.strokeStyle = "#191919";

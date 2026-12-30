@@ -96,7 +96,8 @@ import {
 import { useHistory } from "./useHistory";
 import { draw, wedgeAt } from "./render";
 import { PrintSize } from "./PrintSize";
-import { formats, sheet, instructions, finishedSize } from "./print";
+import { instructions, joinDiagram } from "./guide";
+import { formats, sheet, finishedSize } from "./print";
 import { design } from "./model";
 import { FaceOrder } from "./FaceOrder";
 import { arrayMove } from "@dnd-kit/sortable";
@@ -1350,33 +1351,7 @@ function Editor({
               )}
             </ProjectPhotos>
           )}
-          {modal === "Assembly guide" && (
-            <>
-              <p>
-                {!size.fits
-                  ? "Strip map only. Choose a compatible diameter and paper size in Print to see the individual print maps."
-                  : p.printStyle === "taping"
-                    ? "Match the IDs and orange corners on each print map to the strip map below."
-                    : "Match each map to its print. Orange dots mark the corners that meet at the center."}
-              </p>
-              <Page p={p} model={model} guide />
-              {p.printStyle === "taping" && size.fits && (
-                <>
-                  <h3>Strip map</h3>
-                  <Page p={p} model={model} guide="strips" />
-                </>
-              )}
-              {size.fits && <AssemblyDownload p={p} model={model} />}
-              <ol className="guideSteps">
-                {instructions(n, p.printStyle).map(([title, text]) => (
-                  <li key={title}>
-                    <strong>{title}</strong>
-                    <p>{text}</p>
-                  </li>
-                ))}
-              </ol>
-            </>
-          )}
+          {modal === "Assembly guide" && <AssemblyGuide p={p} model={model} fits={size.fits} />}
         </div>
       </dialog>
       <div ref={paper} id="paper" />
@@ -1565,6 +1540,49 @@ function PreviewView() {
     />
   );
 }
+function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boolean }) {
+  const { prep, folds } = instructions(p);
+  const diagram = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    diagram.current!.replaceChildren(joinDiagram(p, model));
+  }, [p, model]);
+  const steps = (items: typeof prep) => (
+    <ol className="guideSteps">
+      {items.map(([title, text]) => (
+        <li key={title}>
+          <strong>{title}</strong>
+          <p>{text}</p>
+        </li>
+      ))}
+    </ol>
+  );
+  return (
+    <>
+      {fits ? (
+        <>
+          <AssemblyDownload p={p} model={model} />
+          <h3>Photo print maps</h3>
+          <Page p={p} model={model} guide />
+        </>
+      ) : (
+        <p>
+          Strip map only. Select a compatible diameter and paper size in Print to see the individual
+          print maps.
+        </p>
+      )}
+      <h3>Prepare the strips</h3>
+      <Page p={p} model={model} guide="strips" />
+      {steps(prep)}
+      <h3>Fold, join and flex</h3>
+      <div ref={diagram} className="joinDiagram" />
+      <p>
+        Blue lines show the three joins. Bring the red corners together as in the right-hand view.
+      </p>
+      {steps(folds)}
+    </>
+  );
+}
+
 function AssemblyDownload({ p, model }: { p: Project; model: Model }) {
   const [busy, setBusy] = useState(false);
   async function download() {
