@@ -85,7 +85,7 @@ try {
       assert(streams instanceof PDFArray);
       const content = inflateSync(streams.lookup(0, PDFRawStream).contents).toString();
       const text = Array.from(content.matchAll(/<([A-F0-9]+)> Tj/g), (m) =>
-        Buffer.from(m[1], "hex").toString(),
+        new TextDecoder("windows-1252").decode(Buffer.from(m[1], "hex")),
       );
       if (i === 1) {
         const copy = text.join(" ");
@@ -102,7 +102,7 @@ try {
             i === 0 ? (name === "Taping" ? "Cut the triangles" : "Cut the strips") : "Open Face 3",
           ),
         );
-        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "C3 to A1"));
+        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "C’3 to A1"));
         continue;
       }
       const labels = text.filter((t) => t.startsWith("Print "));
@@ -133,9 +133,9 @@ try {
     assert(guide.includes("A3 to B′1"));
     if (name === "Folding") {
       assert(guide.includes("flap on A1"));
-      assert(guide.includes("flap between the two photos at C3"));
+      assert(guide.includes("flap between the two photos at C′3"));
       assert(guide.includes("Check both sides before gluing"));
-    } else assert(guide.includes("Tape only C3 and A1"));
+    } else assert(guide.includes("Tape only C′3 and A1"));
     await page.keyboard.press("Escape");
   }
   for (const n of [4, 6]) {

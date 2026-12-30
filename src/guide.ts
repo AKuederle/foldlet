@@ -12,6 +12,7 @@ export function instructions(project: Project) {
   const count = tape || !fits ? 3 : runCount(pages);
   const flap = pages.flatMap((page) => ("flap" in page && page.flap ? [page.flap.name] : []))[0];
   const pocket = flap?.startsWith("C") ? "A1" : "C" + n;
+  const last = n === 3 ? "C′3" : "C" + n;
   const b = n === 3 ? "B′" : "B";
   const prep: Step[] = [
     [
@@ -94,22 +95,22 @@ export function instructions(project: Project) {
       (n === 3
         ? "Fold C2 on top of C1."
         : "Hold C1 and repeat the same folds with the C numbers.") +
-        ` The free edges of C${n} and A1 should now meet to form a hexagon.`,
+        ` The free edges of ${last} and A1 should now meet to form a hexagon.`,
     ],
   ];
   const folds: Step[] = [
     [
       "Find the last two edges",
-      `Turn the hexagon so the gap points right, towards corner 1. At the bottom right, ${n === 6 ? "lift the top two layers together" : "lift A′2"} to uncover A1. Bring C${n} to A1 so their tips meet at the centre.`,
+      `Turn the hexagon so the gap points right, towards corner 1. At the bottom right, ${n === 6 ? "lift the top two layers together" : "lift A′2"} to uncover A1. Bring ${last} to A1 so their tips meet at the centre.`,
     ],
     tape
       ? [
           "Tape the last join",
-          `Tape only C${n} and A1 together along the blue line. Stop just short of the centre. Fold the layers you lifted back into place.`,
+          `Tape only ${last} and A1 together along the blue line. Stop just short of the centre. Fold the layers you lifted back into place.`,
         ]
       : [
           "Try the flap without glue",
-          `Slide the flap between the two photos at ${pocket}. Hold it there and put the layers you lifted back in place.`,
+          `Slide the flap between the two photos at ${pocket === "A1" ? pocket : last}. Hold it there and put the layers you lifted back in place.`,
         ],
     [
       tape ? "Check both sides" : "Check both sides before gluing",
