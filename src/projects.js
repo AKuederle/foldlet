@@ -161,11 +161,12 @@ export function initial() {
   snapshot = localStorage.getItem(projectKey);
   return JSON.parse(snapshot ?? "[]");
 }
-export function save(projects) {
+export function save(projects, signal) {
   const next = JSON.stringify(projects, (k, v) =>
     k === "img" ? undefined : (v?.unavailable ?? v),
   );
   return navigator.locks.request(projectKey, async () => {
+    signal?.throwIfAborted();
     const current = localStorage.getItem(projectKey);
     if (current !== snapshot && current !== next) throw new WorkspaceConflict();
     // Only persist files referenced by a save that owns the workspace lock.
@@ -186,6 +187,7 @@ export function save(projects) {
           tx.onabort = () => reject(tx.error);
         });
       }
+      signal?.throwIfAborted();
       if (current !== next) localStorage.setItem(projectKey, next);
     } catch (error) {
       if (imports.length) {

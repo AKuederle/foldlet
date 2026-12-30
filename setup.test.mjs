@@ -47,7 +47,7 @@ try {
     const note = page.getByText(/add more photos later/);
     await note.waitFor();
     assert(await note.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    assert.equal(await page.getByText("Connect folder").isVisible(), width > 960);
+    assert.equal(await page.getByText("Connect folder").isVisible(), true);
     if (width !== 320) {
       await page
         .locator(".setup input[accept]")
@@ -60,6 +60,7 @@ try {
       assert.equal(await peak.getAttribute("src"), original);
     }
     if (width === 1280) {
+      await click("Connect folder");
       await page.locator(".setup input[webkitdirectory]").setInputFiles(resolve("public"));
       await page.getByRole("button", { name: "Disconnect folder" }).waitFor();
     }

@@ -1,3 +1,7 @@
+import { zipSync } from "fflate";
+import { ProjectCopies } from "./ProjectCopies";
+import { ConnectFolder, FolderBrowser } from "./Folder";
+import { original } from "./sources";
 import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -43,7 +47,7 @@ import {
 } from "./Library";
 import { createAtom, useAtom } from "@tanstack/react-store";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { evictFiles, photoQueries, previewId } from "./thumbnails";
+import { photoQueries } from "./thumbnails";
 import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
@@ -98,6 +102,11 @@ function Opening() {
     </div>
   );
 }
+
+if (import.meta.env.PROD && "serviceWorker" in navigator)
+  navigator.serviceWorker
+    .register("./sw.js")
+    .catch(() => toast.warning("Offline startup unavailable."));
 
 const root = createRootRoute({
   component: App,
@@ -220,11 +229,10 @@ function App() {
   useEffect(() => {
     missing.forEach(reportMissing);
   }, [missing]);
-  const [folder, setFolderState] = useState([]);
+  const [folder, setFolderState] = useState(null);
   const uploads = usePhotoUpload(projects[0], store);
   function setFolder(next) {
-    const keep = new Set(next);
-    evictFiles(folder.filter((file) => !keep.has(file)));
+    folder?.disconnect();
     setFolderState(next);
   }
   function start(project, files, folder) {
@@ -232,15 +240,28 @@ function App() {
     store((all) => [project, ...all]);
     if (files.length) uploads.upload(files, project);
   }
+  async function restore(project, signal) {
+    const all = workspace.get();
+    try {
+      await save([project, ...all], signal);
+    } catch (error) {
+      throw Error(
+        error instanceof WorkspaceConflict
+          ? "Another tab changed the workspace. Reload before opening."
+          : "Could not save this project. Check browser storage.",
+      );
+    }
+    start(project, [], null);
+  }
   if (!projects.length)
     return (
       <div className="welcome">
-        <Setup brand={<Brand />} start={start} />
+        <Setup brand={<Brand />} start={start} restore={restore} />
       </div>
     );
-  return <Editor {...{ projects, store, folder, setFolder, uploads, start }} />;
+  return <Editor {...{ projects, store, folder, setFolder, uploads, start, restore }} />;
 }
-function Editor({ projects, store, folder, setFolder, uploads, start }) {
+function Editor({ projects, store, folder, setFolder, uploads, start, restore }) {
   const navigate = useNavigate(),
     view = useMatches({ select: (matches) => matches.at(-1).routeId }),
     printing = view === "/print";
@@ -259,8 +280,7 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
   }, []);
   const desktop = wide && !printing;
   const libraryDrag = useRef();
-  const directory = useRef(),
-    draftImport = useRef(),
+  const draftImport = useRef(),
     hold = useRef(),
     suppressTap = useRef(false),
     dialog = useRef(),
@@ -660,33 +680,6 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
       toast.error("Could not save the image. Check the file format and browser storage.");
     }
   }
-  async function browse(e) {
-    const button = e.currentTarget;
-    const valid = () =>
-      button.isConnected &&
-      latest.current.p.id === p.id &&
-      latest.current.modal === "Project photos";
-    if (!window.showDirectoryPicker) {
-      directory.current.click();
-      return;
-    }
-    try {
-      const handle = await window.showDirectoryPicker({ mode: "read" }),
-        items = [];
-      for await (const entry of handle.values())
-        if (entry.kind === "file" && /\.(jpe?g|png|webp|avif|gif)$/i.test(entry.name))
-          items.push(await entry.getFile());
-      if (valid()) openFolder(items);
-    } catch (e) {
-      if (valid() && e.name !== "AbortError") directory.current.click();
-    }
-  }
-  function openFolder(items) {
-    const list = imageFiles(items);
-    if (!list.length) return toast.error("No supported images in this folder.");
-    setFolder(list);
-    show(desktop ? "" : "Folder photos");
-  }
   async function place(item, target) {
     if (selection?.length === 0 && target == null) return;
     const ids =
@@ -694,12 +687,17 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
         ? selection
         : members(face, target ?? tile);
     try {
-      const data = { ...reset, id: item.file ? crypto.randomUUID() : item.id, name: item.name };
-      const image = item.img ? { ...data, img: item.img } : await decode(data, item.file);
-      if (commitImport(index, assign(face, ids, image))) {
+      const file = item.source ? await original(item, item.source.signal) : item.file;
+      const data = { ...reset, id: file ? crypto.randomUUID() : item.id, name: item.name };
+      const image = item.img ? { ...data, img: item.img } : await decode(data, file);
+      if (!item.source?.signal.aborted && commitImport(index, assign(face, ids, image))) {
         if (view === "/preview" && latest.current.view === view) showDesign();
-      } else if (item.file) await discardImports([image]);
-    } catch {
+      } else if (file) await discardImports([image]);
+    } catch (error) {
+      if (item.source) {
+        if (!item.source.signal.aborted) toast.error("Could not place photo. " + error.message);
+        return;
+      }
       toast.error("Could not place this photo. Try another image.");
     }
   }
@@ -784,7 +782,6 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
       const multi = size.pages.length > 1;
       let file;
       if (multi) {
-        const { zipSync } = await import("fflate");
         const files = {};
         for (const page of size.pages.keys()) {
           files[`Print ${page + 1} of ${size.pages.length}.jpg`] = new Uint8Array(
@@ -803,7 +800,7 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
     }
   }
   function chooseProject(next) {
-    setFolder([]);
+    setFolder(null);
     store([next, ...projects.filter((a) => a.id !== next.id)]);
     show("");
     showDesign();
@@ -918,17 +915,6 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
             </button>
           </div>
           {!printing && !desktop && <PhotoActions {...actions} />}
-          <input
-            ref={directory}
-            type="file"
-            webkitdirectory=""
-            multiple
-            hidden
-            onChange={(e) => {
-              openFolder(e.target.files);
-              e.target.value = "";
-            }}
-          />
           <div className="private">
             <LockKeyhole />
             Saved on this device
@@ -982,7 +968,7 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
             project={p}
             actions={actions}
             folder={folder}
-            clear={() => setFolder([])}
+            connect={setFolder}
             drag={libraryDrag}
             apply={place}
             active={f}
@@ -1160,6 +1146,15 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
           {modal === "Projects" && (
             <>
               <p>Saved automatically in this browser.</p>
+              <ProjectCopies
+                project={p}
+                disabled={uploads.busy || !ready}
+                open={async (project, signal) => {
+                  await restore(project, signal);
+                  show("");
+                  showDesign();
+                }}
+              />
               {projects.map((a) => (
                 <button
                   key={a.id}
@@ -1197,31 +1192,33 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
             </>
           )}
           {modal === "Project photos" && (
-            <ProjectPhotos
-              busy={actions.busy || deleting}
-              project={p}
-              browse={browse}
-              remove={removePhoto}
-            />
-          )}
-          {modal === "Folder photos" && (
-            <>
-              <p>Choose a photo to add to your project.</p>
-              <div className="gallery">
-                {folder.map((file) => (
-                  <button
-                    key={previewId({ file })}
-                    aria-label={file.name}
-                    onClick={() => {
-                      actions.upload([file]);
-                      show("Project photos");
-                    }}
-                  >
-                    <Thumbnail item={{ file, name: file.name }} />
-                  </button>
-                ))}
-              </div>
-            </>
+            <ProjectPhotos busy={actions.busy || deleting} project={p} remove={removePhoto}>
+              {!folder ? (
+                <ConnectFolder connect={setFolder} />
+              ) : (
+                <FolderBrowser key={folder.id} folder={folder} connect={setFolder}>
+                  {(items) => (
+                    <>
+                      <p role="status">
+                        {actions.busy ? "Adding photo…" : "Choose a photo to save to this project."}
+                      </p>
+                      <div className="gallery">
+                        {items.map((item) => (
+                          <button
+                            key={item.key}
+                            aria-label={"Import " + item.name}
+                            disabled={actions.busy}
+                            onClick={() => actions.importPhoto(item)}
+                          >
+                            <Thumbnail item={item} />
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </FolderBrowser>
+              )}
+            </ProjectPhotos>
           )}
           {modal === "Assembly guide" && (
             <>

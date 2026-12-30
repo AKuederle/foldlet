@@ -32,3 +32,36 @@ Run `node perf.bench.mjs` against the same preview to measure desktop and CPU-th
 - dm Germany print presets from [instant prints](https://foto.dm.de/im-dm-markt/sofortfotos.html) and [lab prints](https://foto.dm.de/fotos/fotoabzuege.html).
 - [DM Sans license](public/font-license.txt) and [Lucide icon license](public/icons-license.txt).
 - Sample photos from Unsplash ([license](https://unsplash.com/license)) — [lake](https://images.unsplash.com/photo-1501785888041-af3ef285b470), [desert](https://images.unsplash.com/photo-1509316785289-025f5b846b35), [coast](https://images.unsplash.com/photo-1473116763249-2faaef81ccda), [alpine](https://images.unsplash.com/photo-1470770841072-f978cf4d019e), [forest](https://images.unsplash.com/photo-1441974231531-c6227db76b6e), [peak](https://images.unsplash.com/photo-1464822759023-fed622ff2c3b).
+
+## Connect folder
+
+Choose a source in setup, the desktop library or **Project photos**. Browse one folder at a time. On devices without the directory picker API the browser supplies a directory file list up front. Place a photo or tap to import it in Project photos to keep a local copy. Disconnect or switch projects to release the session. No provider tokens or share links are saved by fotoflex. Requests go directly to the chosen provider. If previews fail, use filenames. Browsing never substitutes full cloud originals for thumbnails.
+
+### Google Drive deployment
+
+1. In one Google Cloud project enable Drive API and Google Picker API. Configure Google Auth Platform branding, audience and test users. Create a Web application OAuth client with JavaScript origin `https://app.flexagons.de` and your exact local testing origin (including port). No client secret belongs in this site.
+2. Create a browser API key restricted to Picker API and website referrers `https://app.flexagons.de/*`, `https://docs.google.com/*` and any development origins. Follow the [Picker setup guide](https://developers.google.com/workspace/drive/picker/guides/sample).
+3. Set Vite build variables `VITE_GOOGLE_CLIENT_ID`, `VITE_GOOGLE_API_KEY` and `VITE_GOOGLE_PROJECT_NUMBER` (numeric project number). Commit these public values in a root `.env.production` for the Pages build. Use `.env.local` for local development. Without them the chooser explains that Drive is unavailable.
+4. Before public launch verify domain ownership, configure a public homepage, support contact and privacy policy, publish the consent screen and complete Google's applicable branding/basic verification. The [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) is non-sensitive and per-file. It avoids restricted Drive scope review. [Browser tokens](https://developers.google.com/identity/oauth2/web/guides/use-token-model) expire. Reconnect for a new one. Disconnect drops local access. Revoke the grant separately in Google Account settings.
+
+A folder selection may expose only previously authorized children. **Choose files in Drive** explicitly grants selected photos via Picker, including multi-selection. [Drive thumbnail links](https://developers.google.com/workspace/drive/api/reference/rest/v3/files) may be cross-origin blocked. Test real consent, folder visibility, Picker popups and previews with a test user before release.
+
+### Nextcloud
+
+Paste an HTTPS public folder share without a password, e.g. `https://cloud.example/s/TOKEN`. Use a server supporting [public DAV](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html). The administrator must allow the exact app origin on DAV and public preview responses, including errors, and handle OPTIONS preflight for GET and PROPFIND with Depth, Content-Type and X-Requested-With. Allow only intended public routes. GitHub Pages cannot change the remote server's CORS policy. If blocked, download locally and use Device folder. Test with your installation, including subdirectory hosting and preview settings.
+
+Authenticated accounts are a separate integration. [Login Flow v2](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/LoginFlow/index.html) issues an app password and requires polling. It would need explicit server trust, CORS on login and authenticated DAV endpoints, credential revocation and a consent UI for broader account access. Do not paste account credentials into share links.
+
+Run `node cloud.test.mjs` against the preview for mocked Nextcloud. To include mocked Picker and Drive, build with all three Google variables set to dummy values and run with `REQUIRE_DRIVE=1`.
+
+## Portable projects
+
+In **Projects**, choose **Save a copy** to download a new `.fotoflex` file, create one in My Drive or upload one to the root of a Nextcloud public folder. Check that the download or upload finished. **Open project** is available here and on first launch. Opening a copy adds an independent local project with fresh IDs, even if its name matches existing work. Changes autosave only in this browser. Save another copy to capture later edits.
+
+A copy is an **unencrypted ZIP**. It contains project and print settings, active and inactive faces, assignments, groups, crops, a small PNG preview and all original project photos, including unplaced photos, embedded sample images and original photo metadata. Anyone with access can read them. Folder connections, credentials and photos only browsed are excluded. Missing originals prevent export. The reader accepts fotoflex's stored ZIP entries only, checks hashes for corruption, validates the manifest and decodes each photo before publishing the project. Checksums do not authenticate the sender. Only open trusted projects. Limits are 256 MiB per archive, 1,000 photos, 1,000 faces and 2 MiB of manifest data. Large projects need additional working memory and free browser storage.
+
+Load the production site online once to install its offline app shell. Restored photos live in IndexedDB and need no provider connection. Clearing site data removes local projects and cached app assets. Keep separate backups. Google sign-in, cloud transfers and fetching any missing built-in samples need a connection.
+
+- Drive uses the same Google configuration as photo browsing. Pick a file to open it. Saving creates a new file via [resumable upload](https://developers.google.com/workspace/drive/api/guides/manage-uploads) and can recover an interrupted chunk during the current transfer. The browser must be able to read Location and Range response headers. If a transfer fails, check Drive before retrying.
+- For Nextcloud, additionally allow PUT and the If-None-Match header on public DAV routes for uploads. A read-only folder can open copies. An upload-only file drop can receive copies without listing them if the server allows conditional PUT. The client generates a unique filename and sends `If-None-Match: *` to prevent replacement. If the deployment blocks direct access, transfer the file through Device and the provider's own UI.
+- Run `node backup.test.mjs` and `node transfers.test.mjs` against the production preview. The latter uses the same mock setup as `cloud.test.mjs`. Before rollout test consent, Picker, actual resumable response headers, share permissions and CORS on live providers. Test downloads and reopening on target mobile browsers.

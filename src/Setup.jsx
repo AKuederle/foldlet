@@ -1,5 +1,7 @@
+import { ProjectCopies } from "./ProjectCopies";
+import { ConnectFolder, FolderHeader } from "./Folder";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { ArrowLeft, Check, FolderOpen, ImagePlus, LockKeyhole, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, ImagePlus, LockKeyhole, Plus, X } from "lucide-react";
 import { create, example, imageFiles, restoreFaces } from "./projects";
 import { draw } from "./render";
 import { Thumbnail } from "./Library";
@@ -39,28 +41,26 @@ function Sample({ open }) {
   );
 }
 
-export function Setup({ brand, cancel, start }) {
+export function Setup({ brand, cancel, start, restore }) {
   const [step, go] = useState(0);
   const [name, setName] = useState("");
   const [n, setN] = useState(3);
   const [files, setFiles] = useState([]);
   const releaseFiles = useEffectEvent(() => evictFiles(files));
   useEffect(() => () => releaseFiles(), []);
-  const [folder, setFolder] = useState([]);
+  const [folder, setFolder] = useState(null);
   const [error, setError] = useState("");
   const picker = useRef(),
-    directory = useRef(),
     title = useRef();
   useEffect(() => {
     title.current?.focus();
   }, [step]);
-  function pick(e, isFolder) {
+  function pick(e) {
     const list = imageFiles(e.target.files);
     e.target.value = "";
     setError(list.length ? "" : "No images found. Try another selection.");
     if (!list.length) return;
-    if (isFolder) setFolder(list);
-    else setFiles((prev) => [...prev, ...list]);
+    setFiles((prev) => [...prev, ...list]);
   }
   return (
     <div className="setup">
@@ -83,11 +83,12 @@ export function Setup({ brand, cancel, start }) {
       </div>
       {step === 0 ? (
         <>
-          <Sample open={(p) => start(p, [], [])} />
+          <Sample open={(p) => start(p, [], null)} />
           <button className="setupSecondary" onClick={() => go(1)}>
             <Plus />
             Start blank
           </button>
+          {restore && <ProjectCopies open={restore} />}
         </>
       ) : (
         <>
@@ -139,7 +140,7 @@ export function Setup({ brand, cancel, start }) {
                 type="file"
                 multiple
                 accept="image/*"
-                onChange={(e) => pick(e, false)}
+                onChange={(e) => pick(e)}
               />
               <button className="setupSecondary" onClick={() => picker.current.click()}>
                 <ImagePlus />
@@ -166,33 +167,23 @@ export function Setup({ brand, cancel, start }) {
                 </div>
               )}
               <div className="setupFolder">
-                <input
-                  hidden
-                  ref={directory}
-                  type="file"
-                  webkitdirectory=""
-                  multiple
-                  onChange={(e) => pick(e, true)}
-                />
-                {folder.length ? (
-                  <button
-                    className="setupSecondary"
-                    onClick={() => setFolder([])}
-                    aria-label="Disconnect folder"
-                  >
-                    <FolderOpen />
-                    <span>
-                      {folder[0].webkitRelativePath.split("/")[0]} · {folder.length}
-                    </span>
-                    <X />
-                  </button>
+                {folder ? (
+                  <>
+                    <FolderHeader
+                      folder={folder}
+                      clear={() => {
+                        folder.disconnect();
+                        setFolder(null);
+                      }}
+                    />
+                    <strong>{folder.root.name}</strong>
+                  </>
                 ) : (
-                  <button className="setupSecondary" onClick={() => directory.current.click()}>
-                    <FolderOpen />
-                    Connect folder
-                  </button>
+                  <ConnectFolder connect={setFolder} />
                 )}
-                <small>Browse a folder for this session. Only photos you place are saved.</small>
+                <small>
+                  Browse a folder for this session. Only photos you place or import are saved.
+                </small>
               </div>
               {error && <p role="alert">{error}</p>}
               <button
