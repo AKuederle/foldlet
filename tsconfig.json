@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "types": [
+      "node",
+      "vite-plus/client",
+      "wicg-file-system-access",
+      "google.picker",
+      "google.accounts",
+      "gapi"
+    ],
+    "paths": { "@/*": ["./src/*"] },
+    "skipLibCheck": true
+  },
+  "include": ["*.ts", "src"],
+  "exclude": ["src/offline.ts"]
+}
