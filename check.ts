@@ -162,6 +162,16 @@ for (const n of [3, 4, 6] as const) {
         if ("flap" in page && page.flap) {
           const { pts, name } = page.flap;
           assert(["A1", "A′1", "C" + n, "C′" + n].includes(name));
+          const panel = triangles.find((t) => t.name === name)!;
+          const [x, y] = panel.pts[0],
+            [u, v] = panel.pts[name.startsWith("A") ? 1 : 2];
+          for (const [a, b] of [pts[0], pts[3]]) {
+            assert(
+              Math.abs(
+                Math.hypot(a - x, b - y) + Math.hypot(a - u, b - v) - Math.hypot(u - x, v - y),
+              ) < 1e-8,
+            );
+          }
           for (const triangle of triangles) assert(separate(pts, triangle.pts));
         }
         for (const [index, { pts, pic }] of triangles.entries()) {

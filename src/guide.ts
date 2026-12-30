@@ -56,7 +56,7 @@ export function instructions(project: Project) {
       ],
       [
         "Glue blank sides together",
-        `Leave the flap dry. At the free edge of ${pocket}, leave a pocket between the photos as deep as the flap. Glue the rest thinly and dry flat. You now have ${count === 1 ? "one double-sided strip" : count + " double-sided strips"}.`,
+        `Leave the flap dry. At the free edge of ${pocket}, leave a pocket between the photos as deep as the flap. Apply glue thinly, keeping all creases clear. Dry flat. You now have ${count === 1 ? "one double-sided strip" : count + " double-sided strips"}.`,
       ],
     );
   }
@@ -96,12 +96,15 @@ export function instructions(project: Project) {
       `Rotate the hexagon until the gap points right, toward corner 1. Compare all six visible panels with the diagram. Each pair of wedges should contain ${n === 3 ? "two layers and one layer" : n === 4 ? "two layers each" : "four layers and two layers"}. Count each double-sided triangle as one layer.`,
     ],
     [
-      "Close the loop",
-      `Join C${n} to A1 along their free blue edges. ${n === 6 ? "Lift A3 and A4 together" : "Lift A2"} to reach A1. Match the orange corners at the center. ${tape ? "Tape across these two edges only, stopping short of both tips." : `Slide the flap into the pocket at ${pocket}. Check the fit, then glue both sides of the flap inside. Keep the crease free and let dry.`} Lower the layers.`,
+      tape ? "Close the loop" : "Test the fit without glue",
+      `Join C${n} to A1 along their free blue edges. ${n === 6 ? "Lift A3 and A4 together" : "Lift A2"} to reach A1. Match the orange corners at the center. ${tape ? "Tape across these two edges only, stopping short of both tips." : `Slide the dry flap into the pocket at ${pocket}. Hold the seam closed.`} Lower the layers.`,
     ],
     [
-      "Check both sides",
-      "Face 1 should be complete. Turn the whole hexagon over to see Face 2. If a sector is wrong, reopen the last seam and check the strip diagrams. Every other photo is folded inside. Never glue the stacks shut.",
+      tape ? "Check both sides" : "Check both sides before gluing",
+      "Check Face 1, then turn the hexagon over to check Face 2. If either is wrong, reopen the seam and check the strip diagrams. " +
+        (tape
+          ? "Every other photo is folded inside."
+          : "Once both match, withdraw the flap, glue both sides and tuck it back in. Keep the crease clear. Let dry flat."),
     ],
     [
       "Make the first flex",

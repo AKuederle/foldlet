@@ -129,7 +129,13 @@ try {
       ],
     );
     await checkDiagram(["′2", "′3"]);
-    assert((await page.locator(".guideSteps").allInnerTexts()).join(" ").includes("A3 to B′1"));
+    const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
+    assert(guide.includes("A3 to B′1"));
+    if (name === "Folding") {
+      assert(guide.includes("glue flap attached to A1"));
+      assert(guide.includes("dry flap into the pocket at C3"));
+      assert(guide.includes("Check both sides before gluing"));
+    } else assert(guide.includes("Tape across these two edges only"));
     await page.keyboard.press("Escape");
   }
   for (const n of [4, 6]) {
