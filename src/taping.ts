@@ -45,6 +45,11 @@ function patterns(
   }
   rows = Math.min(rows, budget, max);
   cols = Math.min(cols, budget, max);
+  // Count only occupied lines, including when two tips meet across
+  // an unused horizontal level. Reuse stamps across candidate windows.
+  const bases = new Int32Array(rows + 1),
+    slopes = new Int32Array(rows + cols + 1);
+  let stamp = 0;
   for (const phase of [0, 1]) {
     const cells = grid(rows, cols, phase);
     // Shift the first occupied row to the top. Its base is at level 0 or 1.
@@ -55,12 +60,12 @@ function patterns(
         const lefts = [...new Set(band.map((t) => t.left))].sort((a, b) => a - b);
         for (const [i, lo] of lefts.entries())
           for (let j = i; j < lefts.length; j++) {
-            const cost = bottom - top + 1 + j - i + 1;
-            if (cost >= budget) break;
             const slice = band.filter((t) => t.left >= lo && t.left <= lefts[j]);
             // Enumerate the third direction with a window in diagonal order.
             for (let start = 0; start + min <= slice.length; start++) {
               if (start && slice[start - 1].right === slice[start].right) continue;
+              stamp++;
+              let lines = 0;
               let x0 = Infinity,
                 x1 = -Infinity,
                 y0 = Infinity,
@@ -68,7 +73,15 @@ function patterns(
               for (let end = start; end < Math.min(slice.length, start + max); end++) {
                 const t = slice[end],
                   count = end - start + 1;
-                const lines = cost + 1 + (t.right - slice[start].right) / 2;
+                if (bases[t.base] !== stamp) {
+                  bases[t.base] = stamp;
+                  lines++;
+                }
+                if (slopes[t.left] !== stamp) {
+                  slopes[t.left] = stamp;
+                  lines++;
+                }
+                if (end === start || t.right !== slice[end - 1].right) lines++;
                 if (lines > budget) break;
                 x0 = Math.min(x0, t.x);
                 x1 = Math.max(x1, t.x);
@@ -126,7 +139,7 @@ function page({ cells, rotate }: Pattern, offset: number): TapePage {
 // Reserve 5 mm on each edge for paired ruler marks.
 const margin = 5;
 export function tapeLimit(w: number, h: number) {
-  return Math.floor(20 * Math.min(w - 2 * margin, (h - 2 * margin) / H)) / 10;
+  return Math.floor(20 * Math.min(w - 2 * margin, (h - 2 * margin) / H) + 1e-9) / 10;
 }
 const cache = new Map<string, TapePage[]>();
 export function tapePages(total: number, w: number, h: number, side: number) {

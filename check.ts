@@ -56,15 +56,7 @@ for (let n of [3, 4, 6] as const) {
 import { sheet, geometry, packing, finishedSize, formats, formatGroups } from "./src/print.ts";
 import { create, example, initial, save, decode, restoreFaces } from "./src/projects.ts";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.ts";
-import {
-  blankFace,
-  allTiles,
-  exchange,
-  assign,
-  members,
-  reframe,
-  regroup,
-} from "./src/triangles.ts";
+import { allTiles, exchange, assign, members, reframe, regroup } from "./src/triangles.ts";
 
 function separate(a: Point[], b: Point[]) {
   return [a, b].some((points) =>
@@ -313,6 +305,17 @@ assert.equal(
   2,
 );
 
+{
+  const pair = finishedSize({ ...create("Pair", 3), format: 7, diameter: 150 });
+  assert.equal(pair.pages.length, 9);
+  assert(pair.pages.every((p) => "cuts" in p && p.cuts.length === 4));
+  const square = {
+    ...create("Square", 3),
+    format: formats.findIndex(([label]) => label === "6 × 6 in"),
+  };
+  assert(finishedSize({ ...square, diameter: 284.8 }).fits);
+  assert(!finishedSize({ ...square, diameter: 284.9 }).fits);
+}
 for (const [n, diameter, count] of [
   [4, 200, 3],
   [6, 200, 5],

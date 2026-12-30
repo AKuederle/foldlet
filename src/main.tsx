@@ -1353,9 +1353,11 @@ function Editor({
           {modal === "Assembly guide" && (
             <>
               <p>
-                {p.printStyle === "taping"
-                  ? "Match the IDs and orange corners on each print map to the strip map below."
-                  : "Match each map to its print. Orange dots mark the corners that meet at the center."}
+                {!size.fits
+                  ? "Strip map only. Choose a compatible diameter and paper size in Print to see the individual print maps."
+                  : p.printStyle === "taping"
+                    ? "Match the IDs and orange corners on each print map to the strip map below."
+                    : "Match each map to its print. Orange dots mark the corners that meet at the center."}
               </p>
               <Page p={p} model={model} guide />
               {p.printStyle === "taping" && size.fits && (
