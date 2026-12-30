@@ -40,6 +40,18 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, ex
     function begin(e) {
       start = e.touches.length === 1 ? e.touches[0] : null;
     }
+    function cancel() {
+      start = null;
+    }
+    function track(e) {
+      if (!start) return;
+      const t = e.touches[0];
+      if (
+        e.touches.length !== 1 ||
+        Math.hypot(t.clientX - start.clientX, t.clientY - start.clientY) >= 10
+      )
+        cancel();
+    }
     function finish(e) {
       if (!e.cancelable) return;
       e.preventDefault();
@@ -54,9 +66,13 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, ex
       start = null;
     }
     button.addEventListener("touchstart", begin, { passive: true });
+    button.addEventListener("touchmove", track, { passive: true });
+    button.addEventListener("touchcancel", cancel);
     button.addEventListener("touchend", finish, { passive: false });
     return () => {
       button.removeEventListener("touchstart", begin);
+      button.removeEventListener("touchmove", track);
+      button.removeEventListener("touchcancel", cancel);
       button.removeEventListener("touchend", finish);
     };
   }, [expanded]);

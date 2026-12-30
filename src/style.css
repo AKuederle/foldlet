@@ -1268,11 +1268,11 @@ dialog {
 .photoEditor::backdrop {
   background: #090a0bd9;
 }
-.photoEditor button:not(.primary) {
+.photoEditor button:not(.primary, [data-button]) {
   background: transparent;
   color: inherit;
 }
-.photoEditor button:not(.primary):hover {
+.photoEditor button:not(.primary, [data-button]):hover {
   background: #ffffff20;
 }
 .editHeader,

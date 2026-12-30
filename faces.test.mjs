@@ -83,6 +83,19 @@ try {
   await swipe(150, 45);
   await p.waitForSelector('[aria-label="Delete face 1"]:enabled');
   assert.equal(await p.locator(".grip").first().getAttribute("tabindex"), "-1");
+  const trashBox = await p.locator(".removeFace").first().boundingBox();
+  for (const [type, dx] of [
+    ["touchStart", 0],
+    ["touchMove", -65],
+    ["touchMove", 0],
+    ["touchEnd", 0],
+  ]) {
+    await session.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ x: trashBox.x + 30 + dx, y: trashBox.y + 24 }],
+    });
+  }
+  assert.equal((await state()).faces.length, 6);
   await swipe(35, 130);
   await p.waitForSelector('[aria-label="Delete face 1"]:disabled', { state: "attached" });
   const original = await state();
@@ -130,6 +143,17 @@ try {
   await p.getByText("Replace", { exact: true }).click();
   await p.locator("[data-sonner-toast]").first().getByText("Undo", { exact: true }).click();
   await p.locator("dialog[open]").waitFor({ state: "hidden" });
+  assert.deepEqual((await state()).faces, original.faces);
+  await open();
+  await remove(1);
+  await p.click('[title="Close"]');
+  await p.click('[aria-label="Edit photo"]');
+  await p
+    .locator(".photoEditor [data-sonner-toast]")
+    .first()
+    .getByText("Undo", { exact: true })
+    .click();
+  await p.locator("#detailPhoto").waitFor({ state: "hidden" });
   assert.deepEqual((await state()).faces, original.faces);
   await p.selectOption('[aria-label="Flexagon variant"]', "3");
   await open();

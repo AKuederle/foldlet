@@ -154,6 +154,7 @@ function App() {
     hold = useRef(),
     suppressTap = useRef(false),
     dialog = useRef(),
+    photoDialog = useRef(),
     paper = useRef();
   const p = projects[0],
     { faces, n, index, format } = p,
@@ -390,7 +391,8 @@ function App() {
   // shared toast host without remounting Sonner or losing pending actions.
   const [toastHost] = useState(() => document.createElement("div"));
   useLayoutEffect(() => {
-    const target = modal && modal !== "photo" ? dialog.current : document.body;
+    const target = photoDialog.current ?? (modal ? dialog.current : document.body);
+    toastHost.style.position = "fixed";
     target.appendChild(toastHost);
     return () => toastHost.remove();
   }, [modal, toastHost]);
@@ -900,6 +902,7 @@ function App() {
       </main>
       {modal === "photo" && (
         <PhotoEditor
+          dialog={photoDialog}
           photo={draft?.photo ?? f}
           grouping={draft?.grouping}
           tile={draft ? (targets.length > 1 ? targets : targets[0]) : region}
@@ -1146,7 +1149,7 @@ function App() {
         </div>
       </dialog>
       <div ref={paper} id="paper" />
-      {createPortal(<Toaster theme="light" />, toastHost)}
+      {createPortal(<Toaster theme="light" mobileOffset={{ top: 72 }} />, toastHost)}
     </>
   );
 }

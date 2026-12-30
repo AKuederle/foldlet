@@ -49,13 +49,12 @@ function preview(canvas, f, tile) {
   c.strokeStyle = "white";
   c.stroke(border);
 }
-export function PhotoEditor({ photo, tile, index, save, close, max, grouping }) {
+export function PhotoEditor({ dialog, photo, tile, index, save, close, max, grouping }) {
   const [f, set] = useState(photo);
-  const canvas = useRef(),
-    dialog = useRef();
+  const canvas = useRef();
   useLayoutEffect(() => {
     dialog.current.showModal();
-  }, []);
+  }, [dialog]);
   const redraw = useEffectEvent(() => preview(canvas.current, f, tile));
   useLayoutEffect(() => {
     const el = canvas.current;
