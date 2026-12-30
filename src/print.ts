@@ -1,11 +1,13 @@
-import type { Face, Point, Variant } from "./domain.ts";
+import type { Face, Point, Variant, PrintStyle } from "./domain.ts";
+import { tapeLimit, tapePages, type TapePage } from "./taping.ts";
 import type { Model } from "./model.ts";
 type Format = [label: string, width: number, height: number, group: string, note?: string];
-type Size = { n: Variant; format: number; diameter?: number | null };
+type Size = { n: Variant; format: number; diameter?: number | null; printStyle: PrintStyle };
 type Slot = [strip: number, back: boolean, turns: number, x: number, y: number];
-type Board = { width: number; height: number; rotate?: boolean; items: Slot[] };
+type StripBoard = { width: number; height: number; rotate?: boolean; items: Slot[] };
 type Template = [number, number, [number, number, number, number][]];
-type Piece = ReturnType<typeof geometry>[number][number];
+type Board = StripBoard | TapePage;
+type Piece = ReturnType<typeof stripGeometry>[number][number];
 import { section } from "./model.ts";
 import { triangle, H } from "./render.ts";
 const din = "DIN paper",
@@ -87,18 +89,33 @@ export const formatGroups = [dm, metric, inch, din, us].map((label) => ({
     .flatMap((f, i) => (f[3] === label ? [i] : []))
     .sort((a, b) => formats[a][2] - formats[b][2] || formats[a][1] - formats[b][1]),
 }));
-export function instructions(n: Variant) {
+export function instructions(n: Variant, style: PrintStyle) {
+  const prep =
+    style === "taping"
+      ? [
+          [
+            "Mark and cut the triangles",
+            "Match each print to its map. In pencil, copy each ID and the marked corner onto the blank back. Align a ruler with each pair of outside ticks. Cut across the whole row, keeping the sheet in place until all cuts are complete.",
+          ],
+          [
+            "Make three hinged strips",
+            "Glue each front to the matching back (A1 to A′1 and so on), lining up the marked corners. Follow the strip map with fronts up. Tape each shared edge separately, leaving a hairline gap. Flex each hinge both ways.",
+          ],
+        ]
+      : [
+          [
+            "Separate the six pieces",
+            "Match the small IDs beside the triangles to the map before trimming them off. Cut along the white gaps, keeping each group of " +
+              n +
+              " triangles connected.",
+          ],
+          [
+            "Make three strips",
+            "Pair each letter with its primed back (A with A′, B with B′, C with C′). Match the numbered triangles and center dots on the map. Glue the blank sides together, then crease every solid fold line both ways.",
+          ],
+        ];
   return [
-    [
-      "Separate the six pieces",
-      "Match the small IDs beside the triangles to the map before trimming them off. Cut along the white gaps, keeping each group of " +
-        n +
-        " triangles connected.",
-    ],
-    [
-      "Make three strips",
-      "Pair each letter with its primed back (A with A′, B with B′, C with C′). Match the numbered triangles and center dots on the map. Glue the blank sides together, then crease every dashed line both ways.",
-    ],
+    ...prep,
     [
       "Orient each strip",
       "Use the unprimed fronts shown above. Start at triangle 1 and count along the strip. Each fold moves the entire remaining tail.",
@@ -142,7 +159,7 @@ function label(
 // Each entry places one connected strip on the triangular lattice.
 // Columns are half edges and rows are triangle heights. Reflect the backs
 // before rotating. The same placements drive the on-screen assembly map.
-export function packing(n: Variant): Board {
+export function packing(n: Variant): StripBoard {
   if (n === 3)
     return {
       width: 3.5,
@@ -394,7 +411,7 @@ const boards: Record<Variant, Template[]> = {
     ],
   ],
 };
-function repeatBoard([cols, rows, slots]: Template): Board[] {
+function repeatBoard([cols, rows, slots]: Template): StripBoard[] {
   const a = cols / 2,
     b = rows * H,
     rotate = a < b;
@@ -416,7 +433,7 @@ function repeatBoard([cols, rows, slots]: Template): Board[] {
 // usable diameter and page count while making room for the printed IDs.
 const stripScale = 0.95;
 const usableFraction = 0.95 * 0.975;
-const plans = new Map<string, { pages: Board[]; max: number }[]>();
+const plans = new Map<string, { pages: StripBoard[]; max: number }[]>();
 function layouts(n: Variant, format: number) {
   const key = n + "-" + format;
   if (!plans.has(key)) {
@@ -427,7 +444,12 @@ function layouts(n: Variant, format: number) {
         const max = Math.floor(10 * 2 * usableFraction * Math.min(w / width, h / height)) / 10;
         return { pages, max };
       })
-      .sort((a, b) => a.pages.length - b.pages.length || b.max - a.max);
+      .sort(
+        (a, b) =>
+          a.pages.length - b.pages.length ||
+          a.pages[0].width * a.pages[0].height - b.pages[0].width * b.pages[0].height ||
+          b.max - a.max,
+      );
     plans.set(
       key,
       options.filter((o, i) => options.slice(0, i).every((prev) => prev.max < o.max)),
@@ -439,10 +461,16 @@ export const defaultDiameter = 200;
 export const defaultFormat = formats.findIndex(
   ([, width, height, group]) => group === dm && width === 300 && height === 200,
 );
-export function finishedSize({ n, format, diameter }: Size) {
+export function finishedSize({ n, format, diameter, printStyle }: Size) {
+  const value = diameter ?? defaultDiameter;
+  if (printStyle === "taping") {
+    const [, w, h] = formats[format];
+    const max = tapeLimit(w, h);
+    const pages = value >= 0.1 && value <= max ? tapePages(6 * n, w, h, value / 2) : [];
+    return { max, value, pages, fits: pages.length > 0, scale: value / 2 };
+  }
   const options = layouts(n, format);
   const max = options.at(-1)!.max;
-  const value = diameter ?? defaultDiameter;
   const plan = options.find((o) => value <= o.max);
   return {
     max,
@@ -452,7 +480,7 @@ export function finishedSize({ n, format, diameter }: Size) {
     scale: value / (2 * stripScale),
   };
 }
-export function geometry(model: Model, n: Variant, board = packing(n)) {
+function stripGeometry(model: Model, board: StripBoard) {
   const { width, rotate, items } = board;
   return items.map(([j, back, k, u, v]) => {
     const pieces = section(model.initial, j);
@@ -479,6 +507,19 @@ export function geometry(model: Model, n: Variant, board = packing(n)) {
       name: "ABC"[j] + (back ? "′" : "") + (i + 1),
       back,
     }));
+  });
+}
+function winding([[x, y], [a, b], [u, v]]: Point[]) {
+  return Math.sign((a - x) * (v - y) - (b - y) * (u - x));
+}
+export function geometry(model: Model, n: Variant, board: Board = packing(n)): Piece[][] {
+  if ("items" in board) return stripGeometry(model, board);
+  const source = stripGeometry(model, packing(n)).flat();
+  return board.triangles.map((cell, i) => {
+    const t = source[board.offset + i];
+    // Preserve corner 0 and the winding, including the mirrored backs.
+    const [a, b, c] = cell;
+    return [{ ...t, pts: winding(cell) === winding(t.pts) ? cell : [a, c, b] }];
   });
 }
 // The edge opposite the apex is always a cut edge. Stagger facing labels
@@ -537,7 +578,7 @@ function drawId(
   c.fillText(t.name, width / (2 * sx), m.actualBoundingBoxAscent);
   c.restore();
 }
-function drawKey(c: CanvasRenderingContext2D, strip: Piece[]) {
+function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
   strip.forEach(({ order, pts, name, back }, i) => {
     const [o, l, r] = order.map((v) => pts[v]);
     for (const [a, b, crease] of [
@@ -554,7 +595,6 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[]) {
       c.strokeStyle = "white";
       c.stroke();
       if (crease) {
-        c.setLineDash([0.055, 0.035]);
         c.lineWidth = 0.012;
         c.strokeStyle = "#191919";
         c.stroke();
@@ -563,7 +603,7 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[]) {
     c.setLineDash([]);
     const x = (o[0] + l[0] + r[0]) / 3,
       y = (o[1] + l[1] + r[1]) / 3;
-    if (i === 0 || i === strip.length - 1) {
+    if (loose || i === 0 || i === strip.length - 1) {
       c.beginPath();
       c.arc(pts[0][0] * 0.85 + x * 0.15, pts[0][1] * 0.85 + y * 0.15, 0.038, 0, Math.PI * 2);
       c.fillStyle = "#ff5429";
@@ -579,11 +619,47 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[]) {
     label(c, name, x, y + 0.05, 0.145, true, true);
   });
 }
+function drawFinish(
+  c: CanvasRenderingContext2D,
+  board: Board,
+  strips: Piece[][],
+  scale: number,
+  w: number,
+  h: number,
+) {
+  c.strokeStyle = "#333";
+  c.beginPath();
+  if ("cuts" in board) {
+    c.lineWidth = 0.25 / scale;
+    for (const [[x, y], [u, v]] of board.cuts) {
+      const length = Math.hypot(u - x, v - y) * scale;
+      const dx = (u - x) / length,
+        dy = (v - y) / length;
+      for (const [a, b, s] of [
+        [x, y, -1],
+        [u, v, 1],
+      ]) {
+        c.moveTo(a + s * dx * 0.8, b + s * dy * 0.8);
+        c.lineTo(a + s * dx * 4, b + s * dy * 4);
+      }
+    }
+  } else {
+    c.lineWidth = 0.13 / scale;
+    for (const strip of strips) {
+      for (const { pts, order } of strip.slice(1)) {
+        c.moveTo(...pts[order[0]]);
+        c.lineTo(...pts[order[1]]);
+      }
+      for (const t of strip) drawId(c, t, scale, board, w, h);
+    }
+  }
+  c.stroke();
+}
 export function sheet(
   project: Size & { faces: Face[] },
   model: Model,
   dpi = 300,
-  guide = false,
+  guide: boolean | "strips" = false,
   page = 0,
 ) {
   const { faces, n, format } = project,
@@ -595,7 +671,7 @@ export function sheet(
   c.fillStyle = "white";
   c.fillRect(0, 0, canvas.width, canvas.height);
   const size = finishedSize(project);
-  const board = size.pages[page] ?? packing(n);
+  const board = guide === "strips" ? packing(n) : (size.pages[page] ?? packing(n));
   const { width, height } = board;
   if (!guide && !size.fits) throw new RangeError("Diameter does not fit the selected paper");
   const scale = guide
@@ -606,8 +682,8 @@ export function sheet(
   const strips = geometry(model, n, board);
   const previewScale = dpi < 200 ? scale : 0;
   for (const strip of strips)
-    for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale);
-  if (guide) for (const strip of strips) drawKey(c, strip);
-  else for (const strip of strips) for (const t of strip) drawId(c, t, size.scale, board, w, h);
+    for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale, 0.7 / scale);
+  if (guide) for (const strip of strips) drawKey(c, strip, project.printStyle === "taping");
+  else drawFinish(c, board, strips, size.scale, w, h);
   return canvas;
 }

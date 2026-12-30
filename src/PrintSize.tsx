@@ -12,7 +12,7 @@ export function PrintSize({
   project: Project;
   change: (patch: Partial<Project>) => void;
 }) {
-  const { format, diameter, n } = project;
+  const { format, diameter, n, printStyle } = project;
   const { max, value, fits, pages } = finishedSize(project);
   const cm = Math.round(value * 10) / 100;
   const [draft, setDraft] = useState<string | null>(null);
@@ -20,13 +20,13 @@ export function PrintSize({
   const larger =
     value > max &&
     formats
-      .map(([name], i) => ({ name, i, ...finishedSize({ format: i, n, diameter }) }))
+      .map(([name], i) => ({ name, i, ...finishedSize({ format: i, n, diameter, printStyle }) }))
       .filter((entry) => entry.fits)
       .sort((a, b) => a.max - b.max)[0];
   const note = formats[format][4];
   return (
     <div className="printSize">
-      <fieldset className="diameter">
+      <fieldset className="printChoices">
         <legend>Finished diameter</legend>
         {[...presets, null].map((mm) => (
           <label key={mm ?? "custom"}>
@@ -84,6 +84,20 @@ export function PrintSize({
           ))}
         </select>
       </label>
+      <fieldset className="printChoices printStyle">
+        <legend>Assembly</legend>
+        {(["taping", "folding"] as const).map((style) => (
+          <label key={style}>
+            <input
+              type="radio"
+              name="print-style"
+              checked={printStyle === style}
+              onChange={() => change({ printStyle: style })}
+            />
+            {style === "taping" ? "Taping" : "Folding"}
+          </label>
+        ))}
+      </fieldset>
       {fits ? (
         <div id="size-details" className="sizeNote">
           <strong>

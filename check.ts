@@ -90,19 +90,20 @@ for (const n of [3, 4, 6] as const) {
   const pieces = geometry(m, n).flat();
   const { width, height } = packing(n);
   for (const format of formats.keys()) {
-    const { max, value } = finishedSize({ n, format });
+    const { max, value } = finishedSize({ printStyle: "folding", n, format });
     const [, w, h] = formats[format];
     assert.equal(value, 200);
     let previous = 0;
     for (let i = 1; i <= Math.round(max * 10); i++) {
       const diameter = i / 10;
-      const { pages, scale } = finishedSize({ n, format, diameter });
+      const { pages, scale } = finishedSize({ printStyle: "folding", n, format, diameter });
       assert(pages.length >= previous);
       for (const page of pages)
         assert(page.width * scale <= w * 0.975 + 1e-8 && page.height * scale <= h * 0.975 + 1e-8);
       if (
         previous === pages.length &&
-        finishedSize({ n, format, diameter: (i + 1) / 10 }).pages.length === pages.length
+        finishedSize({ printStyle: "folding", n, format, diameter: (i + 1) / 10 }).pages.length ===
+          pages.length
       )
         continue;
       previous = pages.length;
@@ -140,11 +141,11 @@ for (const n of [3, 4, 6] as const) {
       assert.equal(printed.size, 6 * n);
     }
     assert([1, 2, 3, 6].includes(previous));
-    assert.equal(finishedSize({ n, format, diameter: 1 }).pages.length, 1);
-    assert(!finishedSize({ n, format, diameter: max + 0.1 }).fits);
-    assert(!finishedSize({ n, format, diameter: 0 }).fits);
+    assert.equal(finishedSize({ printStyle: "folding", n, format, diameter: 1 }).pages.length, 1);
+    assert(!finishedSize({ printStyle: "folding", n, format, diameter: max + 0.1 }).fits);
+    assert(!finishedSize({ printStyle: "folding", n, format, diameter: 0 }).fits);
     for (const diameter of [max, 35.5]) {
-      const size = finishedSize({ n, format, diameter });
+      const size = finishedSize({ printStyle: "folding", n, format, diameter });
       assert(size.fits);
       for (const {
         pts: [[x, y], [a, b]],
@@ -167,7 +168,8 @@ for (const n of [3, 4, 6] as const) {
   const blank = create("Blank", n);
   assert.equal(blank.diameter, 200);
   assert.equal(formats[blank.format][0], "20 × 30 cm");
-  assert.equal(finishedSize(blank).pages.length, n === 6 ? 0 : 3);
+  assert.equal(blank.printStyle, "taping");
+  assert.equal(finishedSize(blank).pages.length, n === 6 ? 5 : 3);
   assert.equal(blank.faces.length, n);
   assert.equal(blank.n, n);
   assert.deepEqual(blank.library, []);
@@ -326,10 +328,58 @@ assert.deepEqual(
   ],
 );
 
-assert.equal(finishedSize({ n: 6, format: 2, diameter: 53.7 }).pages.length, 1);
-assert.equal(finishedSize({ n: 6, format: 2, diameter: 53.8 }).pages.length, 2);
+assert.equal(
+  finishedSize({ printStyle: "folding", n: 6, format: 2, diameter: 53.7 }).pages.length,
+  1,
+);
+assert.equal(
+  finishedSize({ printStyle: "folding", n: 6, format: 2, diameter: 53.8 }).pages.length,
+  2,
+);
 
 // Record actual canvas text for every front and back across all sheets.
+for (const [n, diameter, count] of [
+  [4, 200, 3],
+  [6, 200, 5],
+  [4, 80, 1],
+  [6, 70, 1],
+] as const) {
+  const project = { ...create("Taped", n), printStyle: "taping" as const, diameter };
+  const plan = finishedSize(project);
+  assert.equal(plan.pages.length, count);
+  assert.equal(plan.scale, diameter / 2);
+  const model = design(n);
+  const source = geometry(model, n).flat();
+  const seen = new Set<string>();
+  const orientation = ([[x, y], [a, b], [u, v]]: Point[]) =>
+    Math.sign((a - x) * (v - y) - (b - y) * (u - x));
+  for (const page of plan.pages) {
+    const pieces = geometry(model, n, page).flat();
+    assert("cuts" in page && page.cuts.length);
+    if (n === 4 && diameter === 200) assert.equal(page.cuts.length, 9);
+    if (diameter === 80) assert(page.cuts.length <= 15);
+    if (diameter === 70) assert(page.cuts.length <= 18);
+    for (const [i, t] of pieces.entries()) {
+      seen.add(t.name);
+      const original = source.find((s) => s.name === t.name)!;
+      assert.equal(t.pic, original.pic);
+      assert.equal(orientation(t.pts), orientation(original.pts));
+      for (const other of pieces.slice(0, i)) assert(separate(t.pts, other.pts));
+      for (const [k, [x, y]] of t.pts.entries()) {
+        const [a, b] = t.pts[(k + 1) % 3];
+        assert(Math.abs(Math.hypot(a - x, b - y) - 1) < 1e-8);
+        assert(
+          page.cuts.some(
+            ([[u, v], [p, q]]) =>
+              Math.abs((x - u) * (q - v) - (y - v) * (p - u)) < 1e-8 &&
+              Math.abs((a - u) * (q - v) - (b - v) * (p - u)) < 1e-8,
+          ),
+        );
+      }
+    }
+  }
+  assert.equal(seen.size, n * 6);
+}
 const labels: string[] = [];
 const draws: { source: { width: number }; bounds: number[] }[] = [];
 const ctx = new Proxy(
@@ -353,7 +403,8 @@ for (const n of [3, 4, 6] as const) {
     n,
     faces: Array.from({ length: n }, blankFace),
     format: 4,
-    diameter: finishedSize({ n, format: 4 }).max,
+    printStyle: "folding" as const,
+    diameter: finishedSize({ printStyle: "folding", n, format: 4 }).max,
   };
   const expected = ["A", "B", "C"]
     .flatMap((letter) =>

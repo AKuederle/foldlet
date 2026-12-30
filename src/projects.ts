@@ -137,6 +137,7 @@ export function create(name: string, n: Variant): Project {
     index: 0,
     format: defaultFormat,
     diameter: defaultDiameter,
+    printStyle: "taping",
     library: [],
     faces: Array.from({ length: n }, blankFace),
   };
@@ -200,6 +201,7 @@ function snapshotOf({
   index,
   format,
   diameter,
+  printStyle,
   library,
   faces,
 }: WorkspaceProject): SavedProject {
@@ -210,6 +212,7 @@ function snapshotOf({
     index,
     format,
     diameter,
+    printStyle,
     library: library.map(referenceOf),
     faces: faces.map(({ selected, tiles }) => ({ selected, tiles: six(tiles.map(savedTile)) })),
   };

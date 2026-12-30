@@ -63,6 +63,9 @@ try {
     const paper = p.locator("#layout-format");
     assert(await diameter("20 cm").isChecked());
     assert.equal(await paper.locator("option:checked").innerText(), "20 × 30 cm");
+    const style = (name: string) => p.getByRole("radio", { name, exact: true });
+    assert(await style("Taping").isChecked());
+    await style("Folding").click();
     await paper.selectOption("2");
     assert.equal(await p.getByRole("button", { name: /Fit on one/ }).count(), 0);
     await diameter("15 cm").click();
@@ -80,6 +83,7 @@ try {
     await p.reload();
     await p.waitForSelector("#layout-diameter");
     assert.equal(await p.locator("#layout-diameter").inputValue(), "11.67");
+    assert(await style("Folding").isChecked());
     const input = p.locator("#layout-diameter");
     for (const value of ["15.5", "0.01"]) {
       await input.selectText();
@@ -195,6 +199,8 @@ try {
   await six.getByRole("button", { name: "Continue" }).click();
   await six.getByRole("button", { name: "Create project" }).click();
   await six.getByRole("link", { name: "Print", exact: true }).click();
+  assert.equal(await six.locator("#size-details strong").innerText(), "5 prints");
+  await six.getByRole("radio", { name: "Folding" }).click();
   assert(await six.locator("#go").isDisabled());
   await six.locator(".sizeWarning button").click();
   await six.waitForSelector("#layout canvas");

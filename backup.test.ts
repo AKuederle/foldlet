@@ -51,6 +51,7 @@ try {
     const [project] = JSON.parse(localStorage["fotoflex.workspace"]);
     project.index = 1;
     project.diameter = 81.5;
+    project.printStyle = "folding";
     project.format = 3;
     Object.assign(project.faces[1].tiles[1], { x: 4.5, y: -3, r: 0.25, flip: -1, zoom: 133 });
     localStorage["fotoflex.workspace"] = JSON.stringify([project]);
@@ -84,7 +85,7 @@ try {
   await fresh.waitForFunction(() => !!localStorage["fotoflex.workspace"]);
   const [after] = await projects(fresh);
   assert.notEqual(after.id, before.id);
-  for (const key of ["name", "n", "format", "diameter", "index"] as const)
+  for (const key of ["name", "n", "format", "diameter", "printStyle", "index"] as const)
     assert.equal(after[key], before[key]);
   assert.equal(after.library.length, 8);
   assert(after.library.every((t) => t.id && !before.library.some((old) => old.id === t.id)));

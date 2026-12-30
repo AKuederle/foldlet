@@ -228,18 +228,26 @@ const Photo = React.memo(function Photo({
   }, [face, thumb, wedge, highlightKey, selecting, canvasWidth, canvasHeight]);
   return <canvas ref={ref} width={canvasWidth} height={canvasHeight} {...props} />;
 });
-function Page({ p, model, guide = false }: { p: Project; model: Model; guide?: boolean }) {
-  const count = finishedSize(p).pages.length;
+function Page({
+  p,
+  model,
+  guide = false,
+}: {
+  p: Project;
+  model: Model;
+  guide?: boolean | "strips";
+}) {
+  const count = guide === "strips" ? 1 : finishedSize(p).pages.length;
   const [selected, select] = useState(0);
   const page = Math.max(0, Math.min(selected, count - 1));
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const canvas = sheet(p, model, 140, guide, page);
     ref.current!.replaceChildren(canvas);
-  }, [p.faces, p.n, p.format, p.diameter, model, guide, page]);
+  }, [p.faces, p.n, p.format, p.diameter, p.printStyle, model, guide, page]);
   return (
     <>
-      <div ref={ref} id={guide ? "diagram" : "layout"} />
+      <div ref={ref} id={guide === "strips" ? "stripMap" : guide ? "diagram" : "layout"} />
       {count > 1 && (
         <div className="pagePicker">
           <button aria-label="Previous print" disabled={!page} onClick={() => select(page - 1)}>
@@ -887,7 +895,7 @@ function Editor({
     );
   }
   async function download() {
-    const name = p.name + "-" + formats[format][0] + "-" + size.value + "mm";
+    const name = p.name + "-" + p.printStyle + "-" + formats[format][0] + "-" + size.value + "mm";
     const jpeg = (page: number) =>
       new Promise<Blob>((resolve, reject) =>
         sheet(p, model, 300, false, page).toBlob(
@@ -1348,11 +1356,19 @@ function Editor({
           {modal === "Assembly guide" && (
             <>
               <p>
-                Match each map to its print. Orange dots mark the corners that meet at the center.
+                {p.printStyle === "taping"
+                  ? "Match the IDs and orange corners on each print map to the strip map below."
+                  : "Match each map to its print. Orange dots mark the corners that meet at the center."}
               </p>
               <Page p={p} model={model} guide />
+              {p.printStyle === "taping" && size.fits && (
+                <>
+                  <h3>Strip map</h3>
+                  <Page p={p} model={model} guide="strips" />
+                </>
+              )}
               <ol className="guideSteps">
-                {instructions(n).map(([title, text]) => (
+                {instructions(n, p.printStyle).map(([title, text]) => (
                   <li key={title}>
                     <strong>{title}</strong>
                     <p>{text}</p>
@@ -1556,11 +1572,13 @@ function PrintView() {
     <>
       <div className="space">
         {size.fits ? (
-          <Page p={p} model={model} />
+          <Page key={p.printStyle} p={p} model={model} />
         ) : (
           <div className="invalidSize">
             {size.value > size.max
-              ? "This paper is too small for a full strip."
+              ? p.printStyle === "taping"
+                ? "This paper is too small for a triangle and its ruler marks."
+                : "This paper is too small for a full strip."
               : "Enter a positive diameter."}
           </div>
         )}
