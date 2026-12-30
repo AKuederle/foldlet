@@ -97,6 +97,48 @@ try {
         await tab.evaluate(() => JSON.parse(localStorage["foldlet.workspace"])[0].diameter),
         42,
       );
+      await tab.locator("#layout-diameter").fill("42");
+      await tab.getByText(/Another tab changed/).waitFor({ state: "hidden", timeout: 4000 });
+      await tab.getByRole("link", { name: "Design" }).click();
+      await tab.waitForSelector("#hex");
+      await p.locator("#layout-diameter").fill("41");
+      await p.waitForFunction(
+        () => JSON.parse(localStorage["foldlet.workspace"])[0].diameter === 41,
+      );
+      const storedFiles = () =>
+        tab.evaluate(() =>
+          navigator.locks.request(
+            "foldlet.workspace",
+            () =>
+              new Promise((resolve) => {
+                const req = indexedDB.open("foldlet");
+                req.onsuccess = () => {
+                  const keys = req.result.transaction("photos").objectStore("photos").getAllKeys();
+                  keys.onsuccess = () => {
+                    req.result.close();
+                    resolve(keys.result);
+                  };
+                };
+              }),
+          ),
+        );
+      const before = await storedFiles();
+      await tab.setInputFiles("#files", "public/Peak.jpg");
+      await tab.getByText(/Another tab changed/).waitFor({ timeout: 4000 });
+      assert.deepEqual(await storedFiles(), before);
+      await tab.evaluate(async () => {
+        const dt = new DataTransfer();
+        dt.items.add(
+          new File([await (await fetch("Coast.jpg")).blob()], "reject.jpg", { type: "image/jpeg" }),
+        );
+        document
+          .querySelector("main")
+          .dispatchEvent(
+            new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }),
+          );
+      });
+      await tab.locator(".row.selected small").getByText("reject.jpg").waitFor({ timeout: 4000 });
+      assert.deepEqual(await storedFiles(), before);
       await tab.close();
     }
     assert.deepEqual(errors, []);

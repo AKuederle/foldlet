@@ -185,7 +185,7 @@ Object.defineProperty(globalThis, "localStorage", {
   },
 });
 assert.equal(initial()[0].faces.length, 6);
-save([
+await save([
   {
     ...project,
     faces: project.faces.map((f) => ({ ...f, tiles: f.tiles.map((t) => ({ ...t, img: {} })) })),

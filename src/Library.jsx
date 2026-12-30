@@ -176,8 +176,8 @@ export function ProjectPhotos({ project, browse, remove, busy }) {
             <button
               className="danger"
               disabled={busy}
-              onClick={() => {
-                remove(item);
+              onClick={async () => {
+                if (!(await remove(item))) return;
                 select(null);
                 ask(false);
               }}

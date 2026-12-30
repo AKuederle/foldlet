@@ -218,22 +218,32 @@ function App() {
     },
   );
   const actions = { ...usePhotoUpload(p, store), manage: () => show("Project photos") };
-  function removePhoto(item) {
-    const next = {
-      ...p,
-      faces: clearPhoto(faces, item),
-      library: p.library.filter((t) => photoKey(t) !== photoKey(item)),
-    };
+  const [deleting, setDeleting] = useState(false);
+  async function removePhoto(item) {
+    setDeleting(true);
+    const withoutPhoto = (all) =>
+      all.map((project) =>
+        project.id === p.id
+          ? {
+              ...project,
+              faces: clearPhoto(project.faces, item),
+              library: project.library.filter((t) => photoKey(t) !== photoKey(item)),
+            }
+          : project,
+      );
     try {
-      save([next, ...projects.slice(1)]);
+      await save(withoutPhoto(projects));
     } catch (error) {
       reportSaveError(error, "Could not save this change.");
-      return;
+      return false;
+    } finally {
+      setDeleting(false);
     }
     forget(item);
-    change({ faces: next.faces, library: next.library });
+    store(withoutPhoto);
     if (item.id)
       discardImports([item]).catch(() => toast.error("Could not remove the stored copy."));
+    return true;
   }
   function updateFace(updated, remember = true) {
     const patch = { faces: faces.with(index, updated) };
@@ -417,11 +427,10 @@ function App() {
     if (added.length) change({ library: [...added, ...p.library] });
   }, [faces]);
   useEffect(() => {
-    try {
-      save(projects);
-    } catch (error) {
-      reportSaveError(error, "Could not save this project. Check browser storage.");
-    }
+    save(projects).then(
+      () => toast.dismiss("workspace-conflict"),
+      (error) => reportSaveError(error, "Could not save this project. Check browser storage."),
+    );
   }, [projects]);
   useEffect(() => {
     let alive = true;
@@ -945,12 +954,12 @@ function App() {
           modal === "Select photo" ? "sourcePicker" : modal === "Face options" ? "faceSheet" : ""
         }
         ref={dialog}
-        onCancel={() => show("")}
+        onCancel={(e) => (deleting ? e.preventDefault() : show(""))}
         aria-label={modal}
       >
         <div className="between">
           <h2>{modal === "Face options" ? "Edit faces" : modal}</h2>
-          <button title="Close" onClick={() => show("")}>
+          <button title="Close" disabled={deleting} onClick={() => show("")}>
             <X />
           </button>
         </div>
@@ -1126,7 +1135,12 @@ function App() {
             </>
           )}
           {modal === "Project photos" && (
-            <ProjectPhotos busy={actions.busy} project={p} browse={browse} remove={removePhoto} />
+            <ProjectPhotos
+              busy={actions.busy || deleting}
+              project={p}
+              browse={browse}
+              remove={removePhoto}
+            />
           )}
           {modal === "Folder photos" && (
             <>

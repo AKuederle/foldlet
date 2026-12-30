@@ -9,7 +9,13 @@ try {
   p.on("pageerror", (error) => errors.push(error));
   await p.goto(process.argv[2] ?? "http://localhost:4173/");
   await p.waitForSelector("#hex");
-  const workspace = () => p.evaluate(() => JSON.parse(localStorage["foldlet.workspace"])[0]);
+  const workspace = () =>
+    p.evaluate(() =>
+      navigator.locks.request(
+        "foldlet.workspace",
+        () => JSON.parse(localStorage["foldlet.workspace"])[0],
+      ),
+    );
   const tiles = async () => (await workspace()).faces[0].tiles;
   const click = (text) => p.getByText(text, { exact: true }).first().click();
 
@@ -28,6 +34,7 @@ try {
   await p.click('[aria-label="Undo"]');
   assert.deepEqual(await tiles(), ungrouped);
   await p.click('[aria-label="Redo"]');
+  await workspace();
   await p.reload();
   await p.waitForSelector(".tileGroup");
   assert.deepEqual(await tiles(), grouped);
@@ -88,6 +95,7 @@ try {
   );
   assert.deepEqual(await tiles(), original);
   assert.equal(await p.locator(".tiles [aria-pressed=true]").count(), 2);
+  await workspace();
   await p.reload();
   await p.waitForSelector("#hex");
   await p.click('[data-tile="0"]', { modifiers: ["Shift"] });
@@ -111,6 +119,7 @@ try {
   });
   await p.evaluate(() => sessionStorage.setItem("outage", "1"));
   for (const missing of [true, false]) {
+    await workspace();
     await p.reload();
     await p.waitForSelector("#hex");
     assert.equal(await p.locator('[data-tile="0"] canvas').count(), missing ? 0 : 1);
@@ -199,6 +208,7 @@ try {
   assert.deepEqual(deleted.slice(2), batch.slice(2));
   await p.click('[aria-label="Undo"]');
   assert((await tiles()).every((t) => t.id !== imported[0].id));
+  await workspace();
   await p.reload();
   await p.waitForSelector("#hex");
   assert(

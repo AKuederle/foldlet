@@ -11,7 +11,13 @@ try {
   const errors = [];
   p.on("pageerror", (error) => errors.push(error));
   await p.goto(process.argv[2] ?? "http://localhost:4173/");
-  const state = () => p.evaluate(() => JSON.parse(localStorage["foldlet.workspace"])[0]);
+  const state = () =>
+    p.evaluate(() =>
+      navigator.locks.request(
+        "foldlet.workspace",
+        () => JSON.parse(localStorage["foldlet.workspace"])[0],
+      ),
+    );
   const open = () => p.click('[aria-label="Face options"]');
   await p.waitForSelector("#hex");
   async function checkHexagons(selector) {
@@ -192,6 +198,7 @@ try {
   await p.click('[aria-label="Undo"]');
   assert.equal((await state()).faces[3].tiles[0].name, "Coast.jpg");
   await p.click('[aria-label="Redo"]');
+  await state();
   await p.reload();
   await p.waitForSelector("#hex");
   assert.deepEqual((await state()).faces, moved.faces);
@@ -266,6 +273,7 @@ try {
   );
   await open();
   await remove(4);
+  await state();
   await p.reload();
   await p.waitForSelector("#hex");
   await p.click(".quickAdd");

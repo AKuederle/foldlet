@@ -2,6 +2,7 @@ import { sampleFace } from "./triangles.js";
 
 const projectKey = "foldlet.workspace";
 let db;
+const pendingPhotos = new Map();
 async function database() {
   db ??= new Promise((resolve, reject) => {
     const req = indexedDB.open("foldlet", 1);
@@ -14,13 +15,17 @@ async function database() {
 export async function discardImports(images) {
   const transaction = (await database()).transaction("photos", "readwrite");
   const store = transaction.objectStore("photos");
-  for (const image of images) store.delete(image.id);
+  for (const image of images) {
+    store.delete(image.id);
+    pendingPhotos.delete(image.id);
+  }
   return new Promise((resolve, reject) => {
     transaction.oncomplete = resolve;
     transaction.onabort = () => reject(transaction.error);
   });
 }
 export async function photo(id, file) {
+  if (!file && pendingPhotos.has(id)) return pendingPhotos.get(id);
   const store = (await database())
     .transaction("photos", file ? "readwrite" : "readonly")
     .objectStore("photos");
@@ -56,7 +61,9 @@ export async function decode(data, file) {
   } finally {
     if (local) URL.revokeObjectURL(img.src);
   }
-  if (file) await photo(data.id, file);
+  if (file) {
+    pendingPhotos.set(data.id, file);
+  }
   return { ...data, img };
 }
 // A hash link may open a second tab. Never write an older snapshot over
@@ -71,10 +78,25 @@ export function save(projects) {
   const next = JSON.stringify(projects, (k, v) =>
     k === "img" ? undefined : (v?.unavailable ?? v),
   );
-  const current = localStorage.getItem(projectKey);
-  if (current !== snapshot && current !== next) throw new WorkspaceConflict();
-  if (current !== next) localStorage.setItem(projectKey, next);
-  snapshot = next;
+  return navigator.locks.request(projectKey, async () => {
+    const current = localStorage.getItem(projectKey);
+    if (current !== snapshot && current !== next) throw new WorkspaceConflict();
+    // Only persist files referenced by a save that owns the workspace lock.
+    // Failed or conflicting imports stay in this tab until retry or reload.
+    const imports = [...pendingPhotos].filter(([id]) => next.includes(id));
+    try {
+      for (const [id, file] of imports) await photo(id, file);
+      if (current !== next) localStorage.setItem(projectKey, next);
+    } catch (error) {
+      if (imports.length) {
+        const tx = (await database()).transaction("photos", "readwrite");
+        for (const [id] of imports) tx.objectStore("photos").delete(id);
+      }
+      throw error;
+    }
+    snapshot = next;
+    for (const [id] of imports) pendingPhotos.delete(id);
+  });
 }
 
 // A single project can use the same photo across many groups.
@@ -98,9 +120,9 @@ export async function restoreFaces(faces, onError) {
     return img ? { ...tile, img } : { empty: true, unavailable: tile };
   }
   return Promise.all(
-    faces.map(async ({ selected, tiles }) => ({
-      selected,
-      tiles: await Promise.all(tiles.map(restore)),
+    faces.map(async (face) => ({
+      ...face,
+      tiles: await Promise.all(face.tiles.map(restore)),
     })),
   );
 }
