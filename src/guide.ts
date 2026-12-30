@@ -2,6 +2,7 @@ import { horizontal, stripStages, tapeChain } from "./strip";
 import type { Point, Variant, Project } from "./domain";
 import { type Picture, type Model } from "./model";
 import {
+  winding,
   triangleName,
   alignmentDot,
   faceArc,
@@ -353,8 +354,7 @@ export function tileList(model: Model, n: Variant) {
 
 export function tilePhoto(project: Project, pic: Picture) {
   // Keep the winding of the editor crop when rotating physical vertex 0 to the top.
-  const [[a, b], [x, y], [u, v]] = pic.uv;
-  const direction = Math.sign((x - a) * (v - b) - (u - a) * (y - b));
+  const direction = winding(pic.uv);
   const pts: Point[] = [
     [0.5, 0],
     [0.5 + direction * 0.5, H],

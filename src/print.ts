@@ -538,7 +538,7 @@ function stripGeometry(model: Model, board: StripBoard) {
     }));
   });
 }
-function winding([[x, y], [a, b], [u, v]]: Point[]) {
+export function winding([[x, y], [a, b], [u, v]]: Point[]) {
   return Math.sign((a - x) * (v - y) - (b - y) * (u - x));
 }
 export function geometry(model: Model, n: Variant, board: Board = packing(n)): Piece[][] {

@@ -1,3 +1,18 @@
+import { design } from "./src/model.ts";
+import { flatStrip } from "./src/strip.ts";
+function expectedTiles(n: 3 | 4 | 6) {
+  const model = design(n);
+  return flatStrip(n, model.initial).flatMap(({ id, sign }, i) =>
+    [sign, -sign].map((side, j) => {
+      const pic = model.pictures[id * side];
+      return {
+        number: String(i + 1) + (j ? "′" : ""),
+        face: "ABCDEF"[pic.face] + (((pic.sector + 2) % 6) + 1),
+        top: pic.uv[0],
+      };
+    }),
+  );
+}
 import { chromium } from "playwright";
 import { PDFDocument, PageSizes, PDFArray, PDFRawStream, PDFName, PDFDict } from "pdf-lib";
 import { inflateSync } from "node:zlib";
@@ -10,6 +25,11 @@ try {
   await page.addInitScript(() => {
     const proto = CanvasRenderingContext2D.prototype,
       draw = proto.fillText;
+    const transform = proto.transform;
+    proto.transform = function (a, b, c, d, e, f) {
+      this.canvas.dataset.mapping = [a, b, c, d, e, f].join(",");
+      transform.call(this, a, b, c, d, e, f);
+    };
     const arc = proto.arc;
     proto.arc = function (x, y, r, start, end, ccw) {
       if (Math.abs(end - start - Math.PI / 3) < 1e-6) this.canvas.dataset.arc = "yes";
@@ -25,17 +45,31 @@ try {
       draw.call(this, text, x, y, ...rest);
     };
   });
-  async function checkSides(n: number, tape: boolean) {
+  async function checkSides(n: 3 | 4 | 6, tape: boolean) {
     const list = page.locator(".assemblyTiles");
     assert.equal(await list.locator("canvas[data-dot][data-arc]").count(), 6 * n);
+    const tiles = expectedTiles(n);
     assert.deepEqual(
       await list.locator("strong").allTextContents(),
-      Array.from({ length: 3 * n }, (_, i) => [String(i + 1), i + 1 + "′"]).flat(),
+      tiles.map((t) => t.number),
     );
     assert.deepEqual(
-      (await list.locator("small").allTextContents()).sort(),
-      Array.from({ length: 6 * n }, (_, i) => "ABCDEF"[Math.floor(i / 6)] + ((i % 6) + 1)),
+      await list.locator("small").allTextContents(),
+      tiles.map((t) => t.face),
     );
+    const mappings = await list
+      .locator("canvas")
+      .evaluateAll((items) =>
+        items.map((item) => item.getAttribute("data-mapping")!.split(",").map(Number)),
+      );
+    for (const [i, [a, b, c, d, e, f]] of mappings.entries()) {
+      const [x, y] = tiles[i].top;
+      assert(a * d - b * c > 0, "tile must not be reflected");
+      assert(
+        Math.abs(a * x + c * y + e - 0.5) < 1e-6 && Math.abs(b * x + d * y + f) < 1e-6,
+        "alignment corner must point up",
+      );
+    }
     assert.equal(await list.locator("canvas[data-codes]").count(), 0);
     assert(await list.evaluate((el) => el.scrollWidth <= el.clientWidth));
     const legend = page.locator(".assemblyLegend");
@@ -140,9 +174,7 @@ try {
           : Math.min(6, prints - index + 1);
       if (i === pdf.getPageCount() - 1) {
         assert.equal(images.keys().length, 18);
-        continue;
-      }
-      assert.equal(images.keys().length, count);
+      } else assert.equal(images.keys().length, count);
 
       const streams = p.node.Contents();
       assert(streams instanceof PDFArray);
@@ -150,6 +182,13 @@ try {
       const text = Array.from(content.matchAll(/<([A-F0-9]+)> Tj/g), (m) =>
         new TextDecoder("windows-1252").decode(Buffer.from(m[1], "hex")),
       );
+      if (i === pdf.getPageCount() - 1) {
+        assert.deepEqual(
+          text.slice(-36),
+          expectedTiles(3).flatMap(({ number, face }) => [number.replace("′", "'"), face]),
+        );
+        continue;
+      }
       if (i === 1) {
         const copy = text.join(" ");
         assert(!copy.includes("section A"));
