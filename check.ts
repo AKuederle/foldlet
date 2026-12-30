@@ -591,7 +591,9 @@ for (const n of [3, 4, 6] as const) {
           strip.flatMap(({ pic }) => {
             const index = sides.indexOf(pic);
             return [
-              String(Math.floor(index / 2) + 1) + (index % 2 ? "′" : ""),
+              printStyle === "taping" && index === 1
+                ? String(3 * n + 1)
+                : String(Math.floor(index / 2) + 1) + (index % 2 ? "′" : ""),
               "ABCDEF"[pic.face] + (((pic.sector + 2) % 6) + 1),
             ];
           }),

@@ -74,7 +74,7 @@ export function horizontal(chain: ReturnType<typeof flatStrip>) {
     .sort((a, b) => a.height - b.height)[0];
 }
 
-// Continue the final hinge with the single sheet carrying 1′. Its center
+// Continue the final hinge with the single-sided end piece. Its center
 // and first rim corner coincide with the last triangle's center and end.
 export function tapeChain(stage: ReturnType<typeof flatStrip>) {
   const end = stage.at(-1)!;

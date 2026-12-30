@@ -1626,9 +1626,9 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
         </a>
       ))}
       <h3>Tile list</h3>
-      <p>{tileListHint}</p>
+      <p>{tileListHint(p)}</p>
       <ul className="assemblyTiles">
-        {tileList(model, p.n).map(({ number, pic, face }) => (
+        {tileList(model, p).map(({ number, pic, face }) => (
           <li key={number}>
             <span
               aria-hidden="true"

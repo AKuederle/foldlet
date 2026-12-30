@@ -1,12 +1,12 @@
 import { design } from "./src/model.ts";
 import { flatStrip } from "./src/strip.ts";
-function expectedTiles(n: 3 | 4 | 6) {
+function expectedTiles(n: 3 | 4 | 6, tape: boolean) {
   const model = design(n);
   return flatStrip(n, model.initial).flatMap(({ id, sign }, i) =>
     [sign, -sign].map((side, j) => {
       const pic = model.pictures[id * side];
       return {
-        number: String(i + 1) + (j ? "′" : ""),
+        number: tape && i === 0 && j === 1 ? String(3 * n + 1) : String(i + 1) + (j ? "′" : ""),
         face: "ABCDEF"[pic.face] + (((pic.sector + 2) % 6) + 1),
         top: pic.uv[0],
       };
@@ -48,7 +48,7 @@ try {
   async function checkSides(n: 3 | 4 | 6, tape: boolean) {
     const list = page.locator(".assemblyTiles");
     assert.equal(await list.locator("canvas[data-dot][data-arc]").count(), 6 * n);
-    const tiles = expectedTiles(n);
+    const tiles = expectedTiles(n, tape);
     assert.deepEqual(
       await list.locator("strong").allTextContents(),
       tiles.map((t) => t.number),
@@ -72,6 +72,12 @@ try {
     }
     assert.equal(await list.locator("canvas[data-codes]").count(), 0);
     assert(await list.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    if (tape) {
+      const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
+      assert(guide.includes(`1 and ${3 * n + 1} have no matching backs`));
+      assert(guide.includes(`Glue 1 to ${3 * n + 1}`));
+      assert(!/\b1′/.test(guide));
+    }
     const legend = page.locator(".assemblyLegend");
     assert.equal(await legend.locator("canvas").count(), tape ? 6 : 8);
     assert((await legend.innerText()).includes("centre of the face"));
@@ -80,7 +86,7 @@ try {
     assert.equal(
       await page.locator(".chainSides").evaluate((el) => el.previousElementSibling?.textContent),
       n === 3 && tape
-        ? "Both 1 and 1′ start photo side up. Folding brings their blank backs together."
+        ? "Both 1 and 10 start photo side up. Folding brings their blank backs together."
         : "Flip the chain top to bottom to check the other side.",
     );
     assert.deepEqual(await page.locator(".chainSides figcaption").allTextContents(), [
@@ -111,7 +117,7 @@ try {
       for (let i = 0; i < 3 * n; i++)
         assert.equal(labels[2 * i], String(i + 1) + (side && (!tape || i !== 0) ? "′" : ""));
       if (tape) {
-        assert.equal(labels.at(-2), "1′");
+        assert.equal(labels.at(-2), String(3 * n + 1));
         assert.equal(labels[1] === "blank", side === 1);
         assert.equal(labels.at(-1) === "blank", n === 3 ? side === 1 : side === 0);
       }
@@ -185,7 +191,10 @@ try {
       if (i === pdf.getPageCount() - 1) {
         assert.deepEqual(
           text.slice(-36),
-          expectedTiles(3).flatMap(({ number, face }) => [number.replace("′", "'"), face]),
+          expectedTiles(3, name === "Taping").flatMap(({ number, face }) => [
+            number.replace("′", "'"),
+            face,
+          ]),
         );
         continue;
       }
@@ -204,9 +213,9 @@ try {
           assert(copy.includes("Match ringed dots"));
           assert(copy.includes("The arc marks"));
           assert(copy.includes("Before folding Flip over"));
-          assert.equal(copy.includes("Both 1 and 1' start photo side up"), name === "Taping");
+          assert.equal(copy.includes("Both 1 and 10 start photo side up"), name === "Taping");
         }
-        if (i === 0 && name === "Taping") assert(copy.includes("Keep 1 and 1' separate"));
+        if (i === 0 && name === "Taping") assert(copy.includes("Keep 1 and 10 separate"));
         assert(
           copy.includes(
             i === 0
@@ -223,7 +232,7 @@ try {
                 ? "7.5 cm"
                 : "10 cm"
               : name === "Taping"
-                ? "Glue 1 to 1'"
+                ? "Glue 1 to 10"
                 : "9' to 1",
           ),
         );
@@ -261,7 +270,7 @@ try {
       assert(guide.includes("flap attached to 1"));
       assert(guide.includes("flap between the two photos at 9′"));
       assert(guide.includes("Check both sides before gluing"));
-    } else assert(guide.includes("Glue 1 to 1′"));
+    } else assert(guide.includes("Glue 1 to 10"));
     await page.keyboard.press("Escape");
   }
   for (const n of [4, 6] as const) {

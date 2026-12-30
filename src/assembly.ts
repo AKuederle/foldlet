@@ -175,7 +175,7 @@ export async function assemblyPdf(project: Project, model: Model) {
   for (let start = 0; start < pages.length; start += 6) {
     const { text, map } = addPage("Photo print maps");
     text(
-      "Use these IDs to pair each front with its back. Keep the pieces in place as you cut.",
+      "Copy the numbers and prime marks before cutting. Keep the pieces in place as you cut.",
       margin,
       106,
       10,
@@ -194,8 +194,8 @@ export async function assemblyPdf(project: Project, model: Model) {
     }
   }
   const { text, map } = addPage("Tile list");
-  text(tileListHint, margin, 106, 10, body, muted);
-  const tiles = tileList(model, n);
+  text(tileListHint(project), margin, 106, 10, body, muted);
+  const tiles = tileList(model, project);
   const rowHeight = 665 / Math.ceil(tiles.length / 4);
   const photoWidth = Math.min(88, (rowHeight - 9) / 0.87);
   for (const [i, { pic, number, face }] of tiles.entries()) {

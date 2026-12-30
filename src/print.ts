@@ -575,13 +575,19 @@ export function geometry(model: Model, n: Variant, board: Board = packing(n)): P
     return [{ ...t, pts: winding(cell) === winding(t.pts) ? cell : [a, c, b] }];
   });
 }
-// The front is the side facing up in the unfolded chain. Some packed
-// sections are flipped, so their local "back" flag is not a side identifier.
-export function pieceNumbers(model: Model, n: Variant) {
+// Taping splits the first piece into two single-sided ends.
+export function tapeEnd(n: Variant) {
+  return 3 * n + 1;
+}
+
+export function pieceNumbers(model: Model, { n, printStyle }: Pick<Size, "n" | "printStyle">) {
   const numbers = new Map<Picture, string>();
   flatStrip(n, model.initial).forEach(({ id, sign }, i) => {
     numbers.set(model.pictures[id * sign], String(i + 1));
-    numbers.set(model.pictures[-id * sign], i + 1 + "′");
+    numbers.set(
+      model.pictures[-id * sign],
+      printStyle === "taping" && i === 0 ? String(tapeEnd(n)) : i + 1 + "′",
+    );
   });
   return numbers;
 }
@@ -751,7 +757,7 @@ export function sheet(
   for (const strip of strips)
     for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale, 0.7 / scale);
   if (guide) {
-    const numbers = pieceNumbers(model, n);
+    const numbers = pieceNumbers(model, project);
     for (const strip of strips) drawKey(c, strip, project.printStyle === "taping", numbers);
   } else drawFinish(c, board, strips, size.scale);
   if ("flap" in board && board.flap) {

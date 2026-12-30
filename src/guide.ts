@@ -11,6 +11,7 @@ import {
   formats,
   geometry,
   pieceNumbers,
+  tapeEnd,
   sideBadge,
   runCount,
 } from "./print";
@@ -19,7 +20,7 @@ import { H, path, triangle } from "./render";
 export function guideLegend(style: Project["printStyle"]) {
   const tape = style === "taping";
   return [
-    ["1 / 1′", "1 and 1′ are two sides of the same piece"],
+    ["2 / 2′", "2 and 2′ are two sides of the same piece"],
     ["A3", "A3 means Face A, triangle 3 in the editor"],
     ["dot", "Match ringed dots when gluing both sides"],
     ["arc", "The arc marks the tip at the centre of the face"],
@@ -105,11 +106,12 @@ export function instructions(project: Project, model: Model) {
   const pieces = geometry(model, n).flat();
   const flapId = pages.flatMap((page) => ("flap" in page && page.flap ? [page.flap.name] : []))[0];
   const flap = pieces.find((t) => t.name === flapId);
-  const numbers = pieceNumbers(model, n);
+  const numbers = pieceNumbers(model, project);
   const last = 3 * n + (n === 3 ? "′" : "");
   const pocket = flapId?.startsWith("C") ? "1" : last;
+  const end = tapeEnd(n);
   const pairCaption = tape
-    ? "Overlap the two single sheets, 1 and 1′. Check both faces before you glue."
+    ? `Overlap 1 and ${end}. Check both faces before you glue.`
     : "Match both sides before gluing the flap. The blue line shows the final seam.";
   const prep: Step[] = [
     [
@@ -134,16 +136,16 @@ export function instructions(project: Project, model: Model) {
         `Line up your ruler with two opposite marks. Cut straight across the sheet. Keep the pieces and margins in place for the next cut. You’ll have ${6 * n} triangles in all.`,
       ],
       [
-        "Keep 1 and 1′ separate",
-        `Set 1 and 1′ aside. Put 2′ face down and lay 2 face up on top. Line up their ringed dots and glue the blank backs together. Repeat through ${3 * n} and ${3 * n}′.`,
+        `Keep 1 and ${end} separate`,
+        `1 and ${end} have no matching backs. Glue them to each other only after folding. Put 2′ face down and lay 2 face up on top. Line up their ringed dots and glue the blank backs together. Repeat through ${3 * n} and ${3 * n}′.`,
       ],
       [
         "Lay out the chain",
-        `Start with 1 photo side up. Lay out 2 through ${3 * n} in order, numbers without primes facing up. At the far right, place 1′ ${n === 3 ? "photo side up" : "blank side up, with the photo against the table"}. Match the dots to the diagram.`,
+        `Start with 1 photo side up. Lay out 2 through ${3 * n} in order, numbers without primes facing up. At the far right, place ${end} ${n === 3 ? "photo side up" : "blank side up, with the photo against the table"}. Match the dots to the diagram.`,
       ],
       [
         "Tape neighbouring edges",
-        `Tape 1 to 2, then work along the chain to the joint between ${3 * n} and 1′. Leave a tiny gap at each joint. Tape one side only and stop short of the tips. Leave both ends unglued.`,
+        `Tape 1 to 2, then work along the chain to the joint between ${3 * n} and ${end}. Leave a tiny gap at each joint. Tape one side only and stop short of the tips. Leave both ends unglued.`,
       ],
     );
   else
@@ -193,14 +195,14 @@ export function instructions(project: Project, model: Model) {
     ? [
         [
           "Overlap the ends without glue",
-          `Hold the hexagon as shown. ${n === 6 ? "In the lower right stack, slide 1′ between 1 and 2." : "Slide 1′ underneath 1 in the lower right stack."} The blank backs of 1 and 1′ should touch. Line up all three corners.`,
+          `Hold the hexagon as shown. ${n === 6 ? `In the lower right stack, slide ${end} between 1 and 2.` : `Slide ${end} underneath 1 in the lower right stack.`} The blank backs of 1 and ${end} should touch. Line up all three corners.`,
         ],
         [
           "Check both faces",
           "Hold the two ends together. Compare the top with Face A and the underside with Face B. If a photo is out of place, check the folds before you glue.",
         ],
         [
-          "Glue 1 to 1′",
+          `Glue 1 to ${end}`,
           "Separate just the two blank backs. Spread a thin layer of glue on one, clear of the hinges. Press them together and let the hexagon dry flat. Peel off the labels as they come into view.",
         ],
       ]
@@ -220,7 +222,7 @@ export function instructions(project: Project, model: Model) {
       ];
   const orientation =
     tape && n === 3
-      ? "Both 1 and 1′ start photo side up. Folding brings their blank backs together."
+      ? `Both 1 and ${end} start photo side up. Folding brings their blank backs together.`
       : "Flip the chain top to bottom to check the other side.";
   return { prep, chain, folds, pairCaption, orientation };
 }
@@ -233,7 +235,7 @@ export function joinDiagram(project: Project, model: Model) {
   const c = canvas.getContext("2d")!;
   c.fillStyle = "white";
   c.fillRect(0, 0, canvas.width, canvas.height);
-  const numbers = pieceNumbers(model, project.n);
+  const numbers = pieceNumbers(model, project);
   for (const face of [0, 1]) {
     c.save();
     c.translate(400 + 800 * face, 365);
@@ -284,7 +286,7 @@ export const adaptation = [
 ];
 export function chainDiagrams(project: Project, model: Model) {
   const n = project.n;
-  const numbers = pieceNumbers(model, n);
+  const numbers = pieceNumbers(model, project);
   const [flat, step3, step4] = stripStages(n, model.initial);
   return [flat, flat, step3, step4].map((stage, index) => {
     const tape = project.printStyle === "taping";
@@ -341,11 +343,16 @@ export function chainDiagrams(project: Project, model: Model) {
 }
 export const chainCaptions = ["Before folding", "Flip over", "After step 3", "After step 4"];
 
-export const tileListHint =
-  "Each pair shows both sides of one piece. Turn the ringed dot up to match your photo.";
+export function tileListHint({ n, printStyle }: Project) {
+  const hint =
+    printStyle === "taping"
+      ? `Glue 1 and ${tapeEnd(n)} together last.`
+      : "Each pair shows both sides of one piece.";
+  return hint + " Turn the ringed dot up to match your photo.";
+}
 
-export function tileList(model: Model, n: Variant) {
-  return Array.from(pieceNumbers(model, n), ([pic, number]) => ({
+export function tileList(model: Model, project: Project) {
+  return Array.from(pieceNumbers(model, project), ([pic, number]) => ({
     pic,
     number,
     face: triangleName(pic),
