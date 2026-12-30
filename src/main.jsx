@@ -48,6 +48,7 @@ import {
   decode,
   discardImports,
   initial,
+  storageBlocked,
   WorkspaceConflict,
   reset,
   save,
@@ -83,10 +84,21 @@ function reportMissing(name) {
   toast.error("Could not load " + name);
 }
 
+function Opening() {
+  const [blocked] = useAtom(storageBlocked);
+  return (
+    <div className="loading" role="status">
+      {blocked
+        ? "Close other fotoflex tabs on this device to finish opening your photos. This tab will continue automatically."
+        : "Opening fotoflex…"}
+    </div>
+  );
+}
+
 const root = createRootRoute({
   component: App,
   notFoundComponent: DesignView,
-  pendingComponent: () => <div className="loading">Opening fotoflex…</div>,
+  pendingComponent: Opening,
   pendingMs: 150,
   staleTime: Infinity,
   async loader() {
@@ -563,7 +575,7 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
   useEffect(() => {
     if (undoToast != null) return () => toast.dismiss(undoToast);
   }, [undoToast]);
-  if (!ready) return <div className="loading">Opening fotoflex…</div>;
+  if (!ready) return <Opening />;
   function showDesign() {
     if (view !== "/") navigate({ to: "/" });
     if (matchMedia("(max-width:680px)").matches) window.scrollTo(0, 0);

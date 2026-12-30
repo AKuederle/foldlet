@@ -580,6 +580,10 @@ form input {
   flex: 1;
 }
 .loading {
+  max-width: 32rem;
+  padding: 1.5rem;
+  margin: auto;
+  text-align: center;
   display: grid;
   place-items: center;
   height: 90dvh;

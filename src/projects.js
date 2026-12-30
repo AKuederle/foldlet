@@ -1,7 +1,9 @@
+import { createAtom } from "@tanstack/react-store";
 import { blankFace, sampleFace } from "./triangles.js";
 
 const projectKey = "fotoflex.workspace";
 export const THUMB_MAX_SIDE = 320;
+export const storageBlocked = createAtom(false);
 let db;
 const pendingPhotos = new Map();
 const pendingThumbnails = new Map();
@@ -44,13 +46,25 @@ export function drawThumbnailBlob(source, mimeType) {
 async function database() {
   db ??= new Promise((resolve, reject) => {
     const req = indexedDB.open("fotoflex", 2);
+    req.onblocked = () => storageBlocked.set(true);
     req.onupgradeneeded = () => {
       const result = req.result;
       if (!result.objectStoreNames.contains("photos")) result.createObjectStore("photos");
       if (!result.objectStoreNames.contains("thumbnails")) result.createObjectStore("thumbnails");
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      storageBlocked.set(false);
+      const connection = req.result;
+      connection.onversionchange = () => {
+        connection.close();
+        db = undefined;
+      };
+      resolve(connection);
+    };
+    req.onerror = () => {
+      storageBlocked.set(false);
+      reject(req.error);
+    };
   });
   return db;
 }
