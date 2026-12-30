@@ -38,6 +38,7 @@ import {
   FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Library } from "./Library";
 import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
@@ -112,6 +113,15 @@ function App() {
     [targets, setTargets] = useState([]),
     [hover, setHover] = useState(null),
     [folder, setFolder] = useState([]);
+  const [wide, setWide] = useState(() => matchMedia("(min-width: 961px)").matches);
+  useEffect(() => {
+    const mq = matchMedia("(min-width: 961px)");
+    const update = () => setWide(mq.matches);
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  const desktop = wide && mode === 0;
+  const libraryDrag = useRef();
   const files = useRef(),
     directory = useRef(),
     slot = useRef(),
@@ -185,7 +195,7 @@ function App() {
       setSelection(selection.includes(i) ? selection.filter((j) => j !== i) : [...selection, i]);
     } else {
       selectTile(i);
-      if (!swapFrom && face.tiles[i].empty) choose([i]);
+      if (!desktop && !swapFrom && face.tiles[i].empty) choose([i]);
     }
   }
   function edit(patch, group) {
@@ -220,6 +230,11 @@ function App() {
       onContextMenu: (e) => e.preventDefault(),
       onPointerDown(e) {
         tapped.current = null;
+        if (desktop && e.shiftKey && face.split) {
+          const j = i ?? tileAt(e);
+          if (j != null) setSelection([j]);
+          return;
+        }
         events.onPointerDown(e);
         if (hold.current || !e.isPrimary || e.button !== 0) {
           cancelHold();
@@ -253,7 +268,7 @@ function App() {
         events.onPointerUp(e);
       },
       onClick(e) {
-        if (tapped.current != null) choose([tapped.current]);
+        if (!desktop && tapped.current != null) choose([tapped.current]);
         tapped.current = null;
         events.onClick?.(e);
       },
@@ -310,6 +325,16 @@ function App() {
   }
   const latest = useRef();
   latest.current = { p, record };
+  useEffect(() => {
+    const known = new Set(p.library?.map((t) => t.id));
+    const added = [];
+    for (const { id, name } of faces.flatMap((a) => [a, ...(a.tiles ?? [])])) {
+      if (!id || known.has(id)) continue;
+      added.push({ id, name });
+      known.add(id);
+    }
+    if (added.length) change({ library: [...added, ...(p.library ?? [])] });
+  }, [faces]);
   useEffect(() => {
     try {
       save(projects);
@@ -441,7 +466,58 @@ function App() {
     const list = [...items].filter((f) => f.type.startsWith("image/"));
     if (!list.length) return toast.error("No supported images in this folder.");
     setFolder(list);
-    show("Folder photos");
+    if (!desktop) show("Folder photos");
+  }
+  async function place(item, target) {
+    const ids = face.split
+      ? selection?.length && (target == null || selection.includes(target))
+        ? selection
+        : members(face, target ?? tile)
+      : [];
+    try {
+      const data = { ...reset, id: item.file ? crypto.randomUUID() : item.id, name: item.name };
+      const image = item.img ? { ...data, img: item.img } : await decode(data, item.file);
+      const now = latest.current.p;
+      if (now.id !== p.id || now.faces[index] !== face || now.index !== index) return;
+      const updated = face.split ? assign(face, ids, image) : { ...face, ...image };
+      updateFace(updated);
+      setSelection(null);
+      setPending(null);
+    } catch {
+      toast.error("Could not place this photo. Try another image.");
+    }
+  }
+  function desktopEvents(i) {
+    if (!desktop) return {};
+    return {
+      onDoubleClick() {
+        if (!selection && !swapFrom) openEditor();
+      },
+      onDragOver(e) {
+        if (!libraryDrag.current && !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        if (face.split) setHover(i ?? tileAt(e));
+        else setHover(-1);
+      },
+      onDragLeave() {
+        setHover(null);
+      },
+      onDrop(e) {
+        if (e.dataTransfer.files.length > 1) {
+          setHover(null);
+          return;
+        }
+        const file = e.dataTransfer.files[0];
+        const item = libraryDrag.current ?? (file && { file, name: file.name });
+        if (!item) return;
+        e.preventDefault();
+        e.stopPropagation();
+        libraryDrag.current = null;
+        setHover(null);
+        place(item, i ?? tileAt(e));
+      },
+    };
   }
   function swap(i, j) {
     if (i == null || j < 0 || j >= n) return;
@@ -487,6 +563,7 @@ function App() {
     }
   }
   function chooseProject(next) {
+    setFolder([]);
     store([next, ...projects.filter((a) => a.id !== next.id)]);
     show("");
     go(0);
@@ -627,15 +704,17 @@ function App() {
               );
             })}
           </div>
-          <div className="uploads">
-            <button id="add" onClick={() => pick()}>
-              <ImagePlus />
-              {face.split ? "Add triangle photos" : "Add photos"}
-            </button>
-            <button title="Open photo folder" aria-label="Open photo folder" onClick={browse}>
-              <FolderOpen />
-            </button>
-          </div>
+          {!desktop && (
+            <div className="uploads">
+              <button id="add" onClick={() => pick()}>
+                <ImagePlus />
+                {face.split ? "Add triangle photos" : "Add photos"}
+              </button>
+              <button title="Open photo folder" aria-label="Open photo folder" onClick={browse}>
+                <FolderOpen />
+              </button>
+            </div>
+          )}
           <input
             id="files"
             ref={files}
@@ -703,11 +782,18 @@ function App() {
                       <div id="object">
                         <Photo
                           id="hex"
+                          className={hover === -1 ? "dropPhoto" : ""}
+                          {...desktopEvents()}
                           face={
                             face.split
                               ? {
                                   ...face,
-                                  highlight: selection ?? (hover == null ? active : [hover]),
+                                  highlight:
+                                    hover != null && hover >= 0 && desktop
+                                      ? selection?.includes(hover)
+                                        ? selection
+                                        : members(face, hover)
+                                      : (selection ?? (hover == null ? active : [hover])),
                                   selecting: !!selection,
                                 }
                               : face
@@ -852,6 +938,7 @@ function App() {
                                   aria-label={"Triangle " + (j + 1)}
                                   aria-pressed={(selection ?? active).includes(j)}
                                   data-tile={j}
+                                  {...desktopEvents(j)}
                                   {...(selection
                                     ? {
                                         onPointerDown: (e) => {
@@ -880,9 +967,13 @@ function App() {
                     )}
                     <span id="hint">
                       <Move />
-                      {face.split
-                        ? "Hold to select multiple · Drag thumbnails to swap"
-                        : "Hold to edit · Drag to move · Pinch to zoom"}
+                      {desktop
+                        ? face.split
+                          ? "Shift-click to select triangles · Double-click to edit"
+                          : "Drag to move · Scroll to zoom · Double-click to edit"
+                        : face.split
+                          ? "Hold to select multiple · Drag thumbnails to swap"
+                          : "Hold to edit · Drag to move · Pinch to zoom"}
                     </span>
                   </div>
                 )}
@@ -905,6 +996,19 @@ function App() {
             </>
           )}
         </section>
+        {desktop && (
+          <Library
+            key={p.id}
+            project={p}
+            store={store}
+            folder={folder}
+            browse={browse}
+            clear={() => setFolder([])}
+            drag={libraryDrag}
+            apply={place}
+            active={f}
+          />
+        )}
       </main>
       {modal === "photo" && (
         <PhotoEditor

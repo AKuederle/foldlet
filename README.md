@@ -4,6 +4,8 @@
 
 Create 3-, 4- and 6-face photo hexaflexagons. Select photos, arrange them by dragging the rows or using Alt + arrow keys, and adjust crops. Select the project name to create or rename a project. Switching to fewer faces preserves inactive slots.
 
+On desktop, add files to the photo library or open a folder, then drag a photo onto the canvas or click to fill the selection. Shift-click triangles to group them and double-click to edit. Imported photos stay in the project. Open folders are temporary until you place an image.
+
 Hold a whole-face photo or select the crop icon to edit. The bright cutout shows the printed area. Drag to pan, pinch to zoom and twist to rotate, or use the sliders. Done saves the edit as one undo step.
 
 Open the … menu for a face to choose Whole face or Triangles. An untouched sample starts with empty triangles. Splitting a custom photo preserves its crop. Tap an empty triangle to select a device photo, reuse a project photo, or copy a triangle from another face. Hold a triangle and tap others on the same face, then choose **Select photo** to crop one image across them. Grouped thumbnails share a border. **Ungroup** preserves each individual crop. Tap any wedge to edit it or load up to six photos clockwise from the top. Drag a thumbnail onto another thumbnail or wedge to swap them. Alternatively, select Swap and choose a destination, including on another triangle face. A half turn keeps the exact cutout when swapping up- and down-pointing wedges. Undo and redo apply to the current editing session.

@@ -1663,3 +1663,122 @@ dialog:has(.options) {
     padding: 5px;
   }
 }
+@media (min-width: 961px) {
+  main:has(.library) {
+    grid-template-columns: clamp(244px, 21vw, 310px) minmax(0, 1fr) clamp(242px, 22vw, 340px);
+  }
+  main:has(.library) aside,
+  .library {
+    padding: 24px clamp(14px, 1.5vw, 24px);
+  }
+  main:has(.library) #rows {
+    max-height: calc(100dvh - 298px);
+  }
+  main:has(.library) #hint {
+    font-size: 13px;
+    text-align: center;
+    padding: 0 12px;
+  }
+  .library {
+    min-width: 0;
+    border-left: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 0;
+    height: max(690px, calc(100dvh - 76px));
+  }
+  .library.receiving {
+    background: #fff5ee;
+    outline: 2px dashed var(--accent);
+    outline-offset: -6px;
+  }
+  .libraryActions {
+    display: flex;
+    gap: 8px;
+    margin: 18px 0 10px;
+  }
+  .libraryActions button {
+    border: 1px solid var(--line);
+    padding: 11px 12px;
+  }
+  .libraryActions .primary {
+    flex: 1;
+    border: 0;
+  }
+  .library p {
+    font-size: 13px;
+    line-height: 1.45;
+    margin: 2px 0 20px;
+  }
+  .libraryScroll {
+    overflow: auto;
+    min-height: 0;
+    padding: 4px;
+    margin: -4px;
+  }
+  .library h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    letter-spacing: -0.25px;
+    margin: 0 0 12px;
+  }
+  .library h3 small {
+    background: #efefeb;
+    padding: 2px 7px;
+    border-radius: 20px;
+    margin: 0;
+    font-weight: 600;
+  }
+  .libraryGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+  .libraryGrid button {
+    position: relative;
+    overflow: hidden;
+    padding: 0;
+    cursor: grab;
+    aspect-ratio: 1.04;
+    background: #eeedea;
+    border-radius: 10px;
+  }
+  .libraryGrid img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+  }
+  .libraryGrid button:hover {
+    outline: 2px solid #474743;
+    outline-offset: 2px;
+  }
+  .libraryGrid button[aria-pressed="true"] {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .libraryGrid span {
+    position: absolute;
+    bottom: 7px;
+    right: 7px;
+    background: #1a1b1acc;
+    color: white;
+    border-radius: 50%;
+    width: 21px;
+    height: 21px;
+    display: grid;
+    place-items: center;
+  }
+  .libraryGrid span svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 3;
+  }
+  #hex.dropPhoto {
+    filter: brightness(0.7);
+  }
+}

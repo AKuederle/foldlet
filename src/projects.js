@@ -4,7 +4,7 @@ const db = new Promise((resolve, reject) => {
   req.onsuccess = () => resolve(req.result);
   req.onerror = () => reject(req.error);
 });
-async function photo(id, file) {
+export async function photo(id, file) {
   const store = (await db)
     .transaction("photos", file ? "readwrite" : "readonly")
     .objectStore("photos");
@@ -15,6 +15,9 @@ async function photo(id, file) {
   });
 }
 export const reset = { zoom: 100, x: 0, y: 0, r: 0, flip: 1 };
+export const samples = ["Dolomites", "Desert", "Coast", "Alpine", "Forest", "Peak"].map((n) => ({
+  name: n + ".jpg",
+}));
 export function create(name) {
   return {
     name,
@@ -22,10 +25,7 @@ export function create(name) {
     n: 3,
     index: 0,
     format: 2,
-    faces: ["Dolomites", "Desert", "Coast", "Alpine", "Forest", "Peak"].map((n) => ({
-      ...reset,
-      name: n + ".jpg",
-    })),
+    faces: samples.map((t) => ({ ...reset, ...t })),
   };
 }
 export async function decode(data, file) {
