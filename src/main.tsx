@@ -1542,12 +1542,26 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
   const { prep, chain, folds, pairCaption } = instructions(p, model);
   const diagram = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
+  const sides = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     diagram.current!.replaceChildren(joinDiagram(p, model));
     chainDiagrams(p, model).forEach((canvas, i) =>
-      band.current!.children[i].lastElementChild!.replaceChildren(canvas),
+      (i < 2 ? sides : band).current!.children[i % 2].lastElementChild!.replaceChildren(canvas),
     );
   }, [p, model]);
+  const diagrams = (overview: boolean) => (
+    <div
+      className={overview ? "chainDiagram chainSides" : "chainDiagram"}
+      ref={overview ? sides : band}
+    >
+      {(overview ? chainCaptions.slice(0, 2) : chainCaptions.slice(2)).map((label) => (
+        <figure key={label}>
+          <figcaption>{label}</figcaption>
+          <div />
+        </figure>
+      ))}
+    </div>
+  );
   const steps = (items: typeof prep) => (
     <ol className="guideSteps">
       {items.map(([title, text]) => (
@@ -1561,28 +1575,25 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
   return (
     <>
       {fits ? (
-        <>
-          <AssemblyDownload p={p} model={model} />
-          <h3>Photo print maps</h3>
-          <Page p={p} model={model} guide />
-        </>
+        <AssemblyDownload p={p} model={model} />
       ) : (
         <p>
           Select a compatible diameter and paper size in Print to see the individual print maps.
         </p>
       )}
       <h3>Match the photos</h3>
+      <p>Flip the chain top to bottom to check the back.</p>
+      {diagrams(true)}
+      {fits && (
+        <>
+          <h3>Photo print maps</h3>
+          <Page p={p} model={model} guide />
+        </>
+      )}
 
       {steps(prep)}
       <h3>Fold the chain</h3>
-      <div className="chainDiagram" ref={band}>
-        {chainCaptions.map((label) => (
-          <figure key={label}>
-            <figcaption>{label}</figcaption>
-            <div />
-          </figure>
-        ))}
-      </div>
+      {diagrams(false)}
       {steps(chain)}
       <h3>Close the loop and flex</h3>
       <div ref={diagram} className="joinDiagram" />

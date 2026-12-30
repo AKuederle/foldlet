@@ -11,6 +11,7 @@ try {
     const proto = CanvasRenderingContext2D.prototype,
       draw = proto.fillText;
     proto.fillText = function (text, x, y, ...rest) {
+      this.canvas.dataset.codes = (this.canvas.dataset.codes ?? "") + text + " ";
       if (this.canvas.width === 1600 && this.canvas.height === 780) {
         const { x: u, y: v } = this.getTransform().transformPoint({ x, y });
         const data = this.canvas.dataset;
@@ -27,6 +28,24 @@ try {
       draw.call(this, text, x, y, ...rest);
     };
   });
+  async function checkSides(n: number, tape: boolean) {
+    const canvases = page.locator(".chainSides canvas");
+    await canvases.first().waitFor();
+    const codes = await canvases.evaluateAll((items) =>
+      items.map((item) => item.getAttribute("data-codes")!.trim().split(" ")),
+    );
+    assert.equal(codes.length, 2);
+    for (const [side, labels] of codes.entries()) {
+      assert.equal(labels.length, 2 * (3 * n + Number(tape)));
+      for (let i = 0; i < 3 * n; i++)
+        assert.equal(labels[2 * i], String(i + 1) + (side && (!tape || i !== 0) ? "′" : ""));
+      if (tape) {
+        assert.equal(labels.at(-2), "1′");
+        assert.equal(labels[1] === "blank", side === 1);
+        assert.equal(labels.at(-1) === "blank", n === 3 ? side === 1 : side === 0);
+      }
+    }
+  }
   async function checkDiagram(n: number) {
     const canvas = page.locator(".joinDiagram canvas");
     await canvas.waitFor();
@@ -84,7 +103,7 @@ try {
     let index = 1;
     for (const [i, p] of pdf.getPages().entries()) {
       const images = p.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
-      const count = i < 3 ? (i === 1 ? 3 : 1) : Math.min(6, prints - index + 1);
+      const count = i < 3 ? (i === 1 ? 3 : i === 0 ? 2 : 1) : Math.min(6, prints - index + 1);
       assert.equal(images.keys().length, count);
 
       const streams = p.node.Contents();
@@ -139,7 +158,7 @@ try {
     await page.click("#help");
     await page.waitForSelector("#diagram canvas");
 
-    assert.equal(await page.locator(".chainDiagram canvas").count(), 3);
+    assert.equal(await page.locator(".chainDiagram canvas").count(), 4);
     assert.deepEqual(
       await page
         .locator(".guideSource")
@@ -150,6 +169,7 @@ try {
       ],
     );
     await checkDiagram(3);
+    await checkSides(3, name === "Taping");
     assert.equal(await page.locator(".faceKey").count(), 0);
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
     assert(guide.includes("Fold 2 onto 1"));
@@ -174,6 +194,9 @@ try {
     await page.keyboard.press("Escape");
     for (const name of ["Taping", "Folding"]) {
       await page.getByRole("radio", { name }).click();
+      await page.click("#help");
+      await checkSides(n, name === "Taping");
+      await page.keyboard.press("Escape");
       const event = page.waitForEvent("download");
       await page.getByRole("button", { name: "Assembly guide (A4 PDF)", exact: true }).click();
       const file = await event;

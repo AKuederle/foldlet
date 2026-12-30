@@ -295,3 +295,15 @@ dialog:has(.chainDiagram) > .between {
   color: #006799;
   padding: 8px 0;
 }
+
+.chainSides {
+  overflow-x: auto;
+}
+.chainSides figure {
+  min-width: 420px;
+}
+.chainSides figcaption {
+  position: sticky;
+  left: 0;
+  width: fit-content;
+}

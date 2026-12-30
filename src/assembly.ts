@@ -90,7 +90,7 @@ export async function assemblyPdf(project: Project, model: Model) {
   for (const [heading, caption, diagram, steps] of [
     [
       "Match the photos",
-      "Use the maps from page 4 to cut your prints. Lay out the pieces as shown here.",
+      "Use the maps from page 4 to cut your prints. Flip the chain top to bottom to check the back.",
       "pairs",
       prep,
     ],
@@ -104,16 +104,22 @@ export async function assemblyPdf(project: Project, model: Model) {
   ] as const) {
     const { text, map, page } = addPage(heading);
     text(caption, margin, 106, 10, body, muted);
-    if (diagram === "chain") {
-      for (const [i, view] of views.entries()) {
-        const x = margin + (i === 2 ? inner / 2 : 0),
+    if (diagram === "pairs") {
+      for (const i of [0, 1]) {
+        const top = 117 + i * 104;
+        text(chainCaptions[i], margin, top + 51, 11, bold);
+        await map(views[i], margin + 38, top, inner - 38, 98);
+      }
+    } else if (diagram === "chain") {
+      for (const i of [0, 2, 3]) {
+        const x = margin + (i === 3 ? inner / 2 : 0),
           top = i === 0 ? 135 : 318;
         text(chainCaptions[i], x, top, 11, bold);
-        await map(view, x, top + 7, i ? inner / 2 - 8 : inner, 148);
+        await map(views[i], x, top + 7, i ? inner / 2 - 8 : inner, 148);
       }
-    } else await map(diagram === "pairs" ? views[0] : diagram, margin, 116, inner, 180);
-    let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 320;
-    const size = diagram === "pairs" ? 12 : 10.5;
+    } else await map(diagram, margin, 116, inner, 180);
+    let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 345;
+    const size = diagram === "pairs" ? 11 : 10.5;
     for (const [i, [step, copy]] of steps.entries()) {
       text(String(i + 1).padStart(2, "0"), margin, y, 12, bold, accent);
       text(step, margin + 27, y, 12, bold);
@@ -123,7 +129,7 @@ export async function assemblyPdf(project: Project, model: Model) {
         const next = line ? line + " " + word : word;
         if (body.widthOfTextAtSize(next.replaceAll("′", "'"), size) > inner - 27) {
           text(line, margin + 27, y, size);
-          y += diagram === "pairs" ? 16 : 14;
+          y += 14;
           line = word;
         } else line = next;
       }

@@ -32,7 +32,7 @@ export function instructions(project: Project, model: Model) {
     ],
     [
       "1 and 1′ are the two sides of one triangle",
-      "Match each print to its map. Copy the large numbers and prime marks onto removable labels. Stick them clear of folds and edges. Mark the orange corners. The small code A3 means triangle 3 on Face A.",
+      "Match each print to its map. Copy the large numbers and prime marks onto removable labels. Stick them clear of folds and edges. Mark the orange corners. A3 means Face A, triangle 3.",
     ],
   ];
   if (tape)
@@ -73,7 +73,7 @@ export function instructions(project: Project, model: Model) {
   const chain: Step[] = [
     [
       tape || !joins.length ? "Check the chain" : "Join the pieces",
-      `Match the top picture, starting at 1 on the left. ` +
+      `Start with the front facing up and 1 on the left. ` +
         (!tape && joins.length ? `Tape ${joins.join(" and ")} edge to edge. ` : "") +
         "Leave both ends free.",
     ],
@@ -212,68 +212,73 @@ export const adaptation = [
 export function chainDiagrams(project: Project, model: Model) {
   const n = project.n;
   const numbers = pieceNumbers(model, n);
-  return stripStages(n, model.initial)
-    .slice(0, 3)
-    .map((stage, index) => {
-      const tape = project.printStyle === "taping";
-      const { items, width, height } = horizontal(tape ? tapeChain(stage) : stage);
-      const canvas = document.createElement("canvas");
-      const scale = 220;
-      canvas.width = Math.ceil((width + 0.14) * scale);
-      canvas.height = Math.ceil((height + 0.14) * scale);
-      const c = canvas.getContext("2d")!;
-      c.fillStyle = "white";
-      c.fillRect(0, 0, canvas.width, canvas.height);
-      c.scale(scale, scale);
-      c.translate(0.07, 0.07);
-      c.textAlign = "center";
-      c.textBaseline = "middle";
-      for (const t of [...items].sort((a, b) => a.layer - b.layer)) {
-        path(c, t.pts);
-        c.fillStyle = "white";
-        c.fill();
-        const closing = tape && t === items.at(-1);
-        const pic = model.pictures[closing ? -t.id : t.id * t.sign];
-        const blank = closing && t.sign === 1;
-        if (!blank) triangle(c, t.pts, pic, project.faces, scale);
-        path(c, t.pts);
-        c.strokeStyle = "#444";
-        c.lineWidth = 0.012;
-        c.stroke();
-        const x = t.pts.reduce((a, p) => a + p[0] / 3, 0),
-          y = t.pts.reduce((a, p) => a + p[1] / 3, 0);
-        sideBadge(c, x, y, numbers.get(pic)!, pic, blank);
+  const [flat, step3, step4] = stripStages(n, model.initial);
+  return [flat, flat, step3, step4].map((stage, index) => {
+    const tape = project.printStyle === "taping";
+    const { items, width, height } = horizontal(tape ? tapeChain(stage) : stage);
+    if (index === 1)
+      for (const t of items) {
+        t.pts = t.pts.map(([x, y]) => [x, height - y]);
+        t.sign = -t.sign;
       }
-      for (const [i, t] of items.entries()) {
-        if (index === 0 && project.printStyle === "taping" && i > 0 && i < items.length - 1) {
-          const [a, b, d] = t.pts;
-          c.beginPath();
-          c.arc(
-            a[0] * 0.9 + (b[0] + d[0]) * 0.05,
-            a[1] * 0.9 + (b[1] + d[1]) * 0.05,
-            0.038,
-            0,
-            Math.PI * 2,
-          );
-          c.fillStyle = "#ff5429";
-          c.fill();
-        }
-        if (i !== 0 && i !== items.length - 1) continue;
-        const a = t.pts[0],
-          b = t.pts[i === 0 ? 1 : 2];
+    const canvas = document.createElement("canvas");
+    const scale = 220;
+    canvas.width = Math.ceil((width + 0.14) * scale);
+    canvas.height = Math.ceil((height + 0.14) * scale);
+    const c = canvas.getContext("2d")!;
+    c.fillStyle = "white";
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    c.scale(scale, scale);
+    c.translate(0.07, 0.07);
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    for (const t of [...items].sort((a, b) => a.layer - b.layer)) {
+      path(c, t.pts);
+      c.fillStyle = "white";
+      c.fill();
+      const closing = tape && t === items.at(-1);
+      const starting = tape && t === items[0];
+      const pic = model.pictures[closing ? -t.id : starting ? t.id : t.id * t.sign];
+      const blank = (closing && t.sign === 1) || (starting && t.sign === -1);
+      if (!blank) triangle(c, t.pts, pic, project.faces, scale);
+      path(c, t.pts);
+      c.strokeStyle = "#444";
+      c.lineWidth = 0.012;
+      c.stroke();
+      const x = t.pts.reduce((a, p) => a + p[0] / 3, 0),
+        y = t.pts.reduce((a, p) => a + p[1] / 3, 0);
+      sideBadge(c, x, y, numbers.get(pic)!, pic, blank);
+    }
+    for (const [i, t] of items.entries()) {
+      if (index <= 1 && tape) {
+        const [a, b, d] = t.pts;
         c.beginPath();
-        c.moveTo(...a);
-        c.lineTo(...b);
-        c.strokeStyle = "#006799";
-        c.lineWidth = 0.04;
-        c.stroke();
-        c.beginPath();
-        c.arc(...a, 0.05, 0, 2 * Math.PI);
+        c.arc(
+          a[0] * 0.9 + (b[0] + d[0]) * 0.05,
+          a[1] * 0.9 + (b[1] + d[1]) * 0.05,
+          0.038,
+          0,
+          Math.PI * 2,
+        );
         c.fillStyle = "#ff5429";
         c.fill();
       }
-      canvas.setAttribute("aria-label", chainCaptions[index]);
-      return canvas;
-    });
+      if (tape || (i !== 0 && i !== items.length - 1)) continue;
+      const a = t.pts[0],
+        b = t.pts[i === 0 ? 1 : 2];
+      c.beginPath();
+      c.moveTo(...a);
+      c.lineTo(...b);
+      c.strokeStyle = "#006799";
+      c.lineWidth = 0.04;
+      c.stroke();
+      c.beginPath();
+      c.arc(...a, 0.05, 0, 2 * Math.PI);
+      c.fillStyle = "#ff5429";
+      c.fill();
+    }
+    canvas.setAttribute("aria-label", chainCaptions[index]);
+    return canvas;
+  });
 }
-export const chainCaptions = ["One continuous chain", "After step 3", "After step 4"];
+export const chainCaptions = ["Front", "Back", "After step 3", "After step 4"];
