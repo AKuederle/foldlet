@@ -28,8 +28,6 @@ import {
   Redo2,
   Hexagon,
   ArrowLeftRight,
-  ArrowLeft,
-  ArrowRight,
   Ellipsis,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -55,6 +53,8 @@ import { draw, wedgeAt } from "./render";
 import { PrintSize } from "./PrintSize";
 import { formats, sheet, instructions, finishedSize } from "./print";
 import { design } from "./model";
+import { FaceOrder } from "./FaceOrder";
+import { arrayMove } from "@dnd-kit/sortable";
 import { Preview } from "./Preview";
 import "./style.css";
 
@@ -175,8 +175,17 @@ function App() {
     if (remember) record(patch);
     else change(patch);
   }
+  useEffect(() => {
+    const row = document.querySelector(".row.selected");
+    if (!row) return;
+    const list = row.parentElement;
+    const box = row.getBoundingClientRect(),
+      view = list.getBoundingClientRect();
+    if (box.right > view.right || box.left < view.left) list.scrollLeft += box.left - view.left - 6;
+    if (box.bottom > view.bottom || box.top < view.top) list.scrollTop += box.top - view.top - 6;
+  }, [index, mode, p.id, faces.length, ready]);
   const swapFrom =
-    pending && mode === 0 && pending.id === p.id && pending.index < n ? pending : null;
+    pending && mode === 0 && pending.id === p.id && pending.index < faces.length ? pending : null;
   useEffect(() => {
     if (!pending && !selection) return;
     function cancel(e) {
@@ -196,6 +205,7 @@ function App() {
     if (!pending) return;
     const source = faces[pending.index];
     if (
+      !source ||
       source.selected !== pending.tile ||
       members(source, pending.tile).length !== 1 ||
       source.tiles[pending.tile] !== pending.photo
@@ -399,10 +409,10 @@ function App() {
     if (
       modal ||
       current.id !== p.id ||
-      start >= current.n ||
-      current.faces[start].tiles !== faces[start].tiles
+      (start >= current.n && start < n) ||
+      current.faces[start]?.tiles !== faces[start].tiles
     ) {
-      toast.error("The destination changed. Select an active face and try again.");
+      toast.error("The destination changed. Select a face and try again.");
       return false;
     }
     // Another decode can finish in this same tick. Publish the project and
@@ -535,11 +545,17 @@ function App() {
       },
     };
   }
-  function swap(i, j) {
-    if (i == null || j < 0 || j >= n) return;
-    const copy = faces.slice();
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-    record({ faces: copy, index: j });
+  function moveFace(i, j) {
+    if (i < 0 || j < 0 || i >= faces.length || j >= faces.length || i === j) return;
+    const updated = arrayMove(faces, i, j);
+    setSelection(null);
+    record({ faces: updated, index: updated.indexOf(face) });
+  }
+  function addFace() {
+    setSelection(null);
+    setPending(null);
+    const blank = { selected: 0, tiles: allTiles.map(() => ({ empty: true })) };
+    record({ faces: faces.toSpliced(n, 0, blank), index: n });
   }
   async function download() {
     const name = p.name + "-" + formats[format][0] + "-" + size.value + "mm";
@@ -626,8 +642,6 @@ function App() {
               const value = +e.target.value;
               change({
                 n: value,
-                max: Math.max(p.max, value),
-                index: Math.min(index, value - 1),
               });
             }}
           >
@@ -650,68 +664,75 @@ function App() {
               <Ellipsis />
             </button>
           </div>
-          <div id="rows" className={p.max > 3 ? "expanded" : ""}>
-            {faces.map((a, i) => {
-              const disabled = i >= n;
-              if (disabled && i >= p.max) return null;
-              return (
-                <div
-                  key={i}
-                  className={
-                    "row " + (index === i ? "selected " : "") + (disabled ? "inactive" : "")
-                  }
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (!disabled) add(e.dataTransfer.files, i);
-                  }}
-                  onKeyDown={(e) => {
-                    if (!disabled && e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) {
-                      e.preventDefault();
-                      swap(i, i + (e.key === "ArrowUp" ? -1 : 1));
+          <div className="faceStrip">
+            <div id="rows" className="expanded">
+              {faces.map((a, i) => {
+                const inactive = i >= n;
+
+                return (
+                  <div
+                    key={i}
+                    className={
+                      "row " + (index === i ? "selected " : "") + (inactive ? "inactive" : "")
                     }
-                  }}
-                >
-                  <button
-                    aria-pressed={i === index}
-                    disabled={disabled}
-                    onClick={() => {
-                      change({ index: i });
-                      go(0);
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      add(e.dataTransfer.files, i);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) {
+                        e.preventDefault();
+                        moveFace(i, i + (e.key === "ArrowUp" ? -1 : 1));
+                      }
                     }}
                   >
-                    <Photo face={a} thumb />
-                    <span>
-                      <span className="faceLabel">Face </span>
-                      {i + 1}
-                      <small>
-                        {members(a, 0).length === 6
-                          ? a.tiles[0].name
-                          : a.tiles.filter((t) => !t.empty).length + " of 6 filled"}
-                      </small>
-                    </span>
-                  </button>
-                  {disabled ? (
-                    <LockKeyhole />
-                  ) : (
-                    <>
-                      <button
-                        className="replace"
-                        aria-label={"Face " + (i + 1) + " options"}
-                        title={"Face " + (i + 1) + " options"}
-                        onClick={() => {
-                          change({ index: i });
-                          go(0);
-                          show("Face options");
-                        }}
-                      >
-                        <Ellipsis />
-                      </button>
-                    </>
-                  )}
-                </div>
-              );
-            })}
+                    <button
+                      aria-pressed={i === index}
+                      aria-label={"Face " + (i + 1) + (inactive ? ", inactive" : "")}
+                      title={inactive ? "Inactive face · Edit" : "Edit face"}
+                      onClick={() => {
+                        change({ index: i });
+                        go(0);
+                      }}
+                    >
+                      <Photo face={a} thumb />
+                      <span>
+                        <span className="faceLabel">Face </span>
+                        {i + 1}
+                        <small>
+                          {members(a, 0).length === 6
+                            ? a.tiles[0].name
+                            : a.tiles.filter((t) => !t.empty).length + " of 6 filled"}
+                        </small>
+                      </span>
+                    </button>
+                    <button
+                      className="replace"
+                      aria-label={"Face " + (i + 1) + " options"}
+                      onClick={() => {
+                        change({ index: i });
+                        go(0);
+                        show("Face options");
+                      }}
+                    >
+                      <Ellipsis />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <button
+              className="quickAdd"
+              aria-label="Add face"
+              title="Add face"
+              onClick={() => {
+                addFace();
+                go(0);
+              }}
+            >
+              <Plus />
+            </button>
           </div>
           {mode === 0 && !desktop && <PhotoActions {...actions} />}
           <input
@@ -745,7 +766,12 @@ function App() {
             ))}
           </nav>
           {mode === 1 ? (
-            <Preview key={p.id + n + ":" + index} model={model} faces={faces} index={index} />
+            <Preview
+              key={p.id + n + ":" + index}
+              model={model}
+              faces={faces}
+              index={index < n ? index : 0}
+            />
           ) : (
             <>
               <div className="space">
@@ -887,9 +913,11 @@ function App() {
                       })}
                     </div>
                     <span id="hint">
-                      {desktop
-                        ? "Shift-click to select multiple · Double-click to edit"
-                        : "Hold a triangle to select multiple"}
+                      {index >= n
+                        ? "Inactive face · Excluded from preview and print"
+                        : desktop
+                          ? "Shift-click to select multiple · Double-click to edit"
+                          : "Hold a triangle to select multiple"}
                     </span>
                   </div>
                 )}
@@ -960,13 +988,15 @@ function App() {
         />
       )}
       <dialog
-        className={modal === "Select photo" ? "sourcePicker" : ""}
+        className={
+          modal === "Select photo" ? "sourcePicker" : modal === "Face options" ? "faceSheet" : ""
+        }
         ref={dialog}
         onCancel={() => show("")}
         aria-label={modal}
       >
         <div className="between">
-          <h2>{modal}</h2>
+          <h2>{modal === "Face options" ? "Edit faces" : modal}</h2>
           <button title="Close" onClick={() => show("")}>
             <X />
           </button>
@@ -1071,46 +1101,28 @@ function App() {
             </>
           )}
           {modal === "Face options" && (
-            <div className="options">
-              <p>Face {index + 1}</p>
-              <button
-                onClick={() => {
-                  show("");
-                  setSelection([tile]);
-                }}
-              >
-                Select triangles
-              </button>
-              <button
-                onClick={() => {
-                  updateFace(assign(face, allTiles, { empty: true }));
-                  show("");
-                  go(0);
-                }}
-              >
-                Clear face
-              </button>
-              <button
-                disabled={!index}
-                onClick={() => {
-                  swap(index, index - 1);
-                  show("");
-                }}
-              >
-                <ArrowLeft />
-                Move earlier
-              </button>
-              <button
-                disabled={index === n - 1}
-                onClick={() => {
-                  swap(index, index + 1);
-                  show("");
-                }}
-              >
-                <ArrowRight />
-                Move later
-              </button>
-            </div>
+            <FaceOrder
+              faces={faces}
+              index={index}
+              n={n}
+              move={moveFace}
+              add={addFace}
+              thumbnail={(face) => <Photo face={face} thumb />}
+              edit={(i) => {
+                change({ index: i });
+                show("");
+                go(0);
+              }}
+              select={() => {
+                show("");
+                setSelection([tile]);
+              }}
+              clear={() => {
+                updateFace(assign(face, allTiles, { empty: true }));
+                show("");
+                go(0);
+              }}
+            />
           )}
           {modal === "Projects" && (
             <>

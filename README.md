@@ -2,7 +2,7 @@
 
 [Open Foldlet](https://akuederle.github.io/foldlet/)
 
-Create 3-, 4- and 6-face photo hexaflexagons. Select the project name to create or rename a project. Switching to fewer faces preserves inactive faces. Reorder faces from their **…** menus or with Alt + arrow keys.
+Create 3-, 4- and 6-face photo hexaflexagons. Select the project name to create or rename a project. The first 3, 4 or 6 faces are used for printing and 3D preview. All other faces stay editable. On mobile, swipe the face strip to browse and tap **+** to add a blank face just below the active set. Open **…** to drag faces into order or add another face. You can also use Alt + Up or Down on a face.
 
 Each face has six triangles. Hold a triangle or Shift-click it, then choose additional triangles or **Select all**. Choose **Select photo** to crop one image across the selection. Grouped thumbnails share a border. **Ungroup** preserves each crop. Select the triangles again and choose **Group** to restore a shared crop. If the photos or crops differ, preview the first selected photo across the group and confirm or cancel. To exchange individual triangles, choose **Swap** and tap the destination, including on another face.
 
@@ -22,7 +22,7 @@ Projects and settings use the `foldlet.workspace` key in localStorage. Imported 
 
 Use Node 24, npm ci, npm run dev, npm test and npm run build. Vite+ emits a static dist directory. The Publish Foldlet workflow tests and builds main, then publishes dist using GitHub Pages Actions. Hash routing keeps deep links on static hosting.
 
-For editor interaction tests, install Chromium with `npx playwright install chromium`, run `npm run build` and `npm run preview`, then run `node editor.test.mjs` in another terminal. Pass the preview URL as an argument if the port differs from 4173.
+For editor interaction tests, install Chromium with `npx playwright install chromium`, run `npm run build` and `npm run preview`, then run `node editor.test.mjs` and `node faces.test.mjs` in another terminal. Pass the preview URL as an argument if the port differs from 4173.
 
 ## References
 

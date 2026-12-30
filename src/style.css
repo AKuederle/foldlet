@@ -1037,23 +1037,6 @@ dialog {
     gap: 5px;
   }
 }
-dialog:has(.options) {
-  width: min(410px, 94%);
-}
-.options {
-  overflow-wrap: anywhere;
-}
-#body .options > button {
-  width: 100%;
-  margin: 2px 0;
-  justify-content: start;
-  padding: 12px;
-  border: 0;
-}
-#body .options > button:first-of-type {
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-}
 @media (max-width: 680px) {
   #stage[data-edit="true"] {
     height: clamp(335px, 50svh, 540px);
@@ -1761,4 +1744,216 @@ dialog:has(.options) {
   color: #b12a1d;
   background: #fff2ed;
   border-color: #ffc6b8;
+}
+.row.inactive.selected {
+  filter: none;
+  opacity: 1;
+  background: #fff7f2;
+}
+.faceSheet[open] {
+  width: min(440px, 96%);
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 18px 20px 14px;
+}
+.faceSheet #body,
+.faceOrder {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#body .faceOrder p {
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+.faceScroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 2px 3px;
+}
+.sortFace {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  position: relative;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin-bottom: 6px;
+  padding: 3px 8px 3px 0;
+}
+.sortFace[data-current="true"] {
+  border-color: var(--accent);
+  background: #fff7f1;
+}
+.sortFace.moving {
+  z-index: 3;
+  box-shadow: 0 6px 24px #44271226;
+  border-color: var(--accent);
+  background: white;
+}
+#body .sortFace button,
+#body .faceTools button {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-height: 44px;
+}
+#body .sortFace .grip {
+  touch-action: none;
+  width: 44px;
+  min-height: 50px;
+  cursor: grab;
+  color: #898780;
+  flex-shrink: 0;
+}
+.sortFace .grip:active {
+  cursor: grabbing;
+}
+#body .sortFace .faceEdit {
+  flex: 1;
+  display: flex;
+  justify-content: start;
+  min-width: 0;
+  text-align: left;
+  gap: 12px;
+}
+#body .sortFace canvas {
+  width: 47px;
+  height: 47px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.sortFace.saved canvas {
+  filter: grayscale(0.85);
+  opacity: 0.7;
+}
+.faceEdit span {
+  min-width: 0;
+  line-height: 1.3;
+}
+.faceEdit svg {
+  color: var(--accent);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.savedLine {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--gray);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 0 12px;
+}
+.savedLine:after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed #c7c3bb;
+}
+.faceTools {
+  padding-top: 12px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+#body .faceTools button {
+  font-size: 13px;
+  gap: 5px;
+  padding: 0 10px;
+}
+#body .faceTools button:last-child {
+  width: 44px;
+}
+.faceTools .primary {
+  border-radius: 12px;
+  background: var(--accent);
+  color: white;
+}
+@media (max-width: 680px) {
+  .faceSheet[open] {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: 91dvh;
+    border-radius: 22px 22px 0 0;
+    padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+    animation: rise 0.19s ease-out;
+  }
+  .faceSheet:before {
+    content: "";
+    background: #d9d7d1;
+    width: 36px;
+    height: 4px;
+    flex-shrink: 0;
+    border-radius: 5px;
+    align-self: center;
+  }
+  .faceSheet > .between {
+    min-height: 44px;
+  }
+  #body .faceTools button {
+    font-size: 12px;
+    padding: 0 7px;
+  }
+}
+@media (max-width: 360px) {
+  .faceTools button:nth-child(2) svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rise {
+    from {
+      transform: translateY(50px);
+      opacity: 0.6;
+    }
+  }
+}
+.faceStrip {
+  min-height: 0;
+  min-width: 0;
+}
+.quickAdd {
+  display: none;
+}
+@media (max-width: 680px) {
+  .faceStrip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  .faceStrip #rows {
+    flex: 1;
+    min-width: 0;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    overflow-y: hidden;
+  }
+  .faceStrip #rows::-webkit-scrollbar {
+    display: none;
+  }
+  .faceStrip .row {
+    scroll-snap-align: start;
+  }
+  .quickAdd {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: clamp(45px, 13vw, 65px);
+    aspect-ratio: 1;
+    border: 1.5px dashed #e2a38e;
+    color: var(--accent);
+    border-radius: 11px;
+    background: #fff7f2;
+    padding: 0;
+  }
 }

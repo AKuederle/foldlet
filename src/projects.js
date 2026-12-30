@@ -41,7 +41,6 @@ export function create(name) {
     n: 3,
     index: 0,
     format: 2,
-    max: 3,
     diameter: null,
     library: samples,
     faces: samples.map((sample) => sampleFace({ ...reset, ...sample })),

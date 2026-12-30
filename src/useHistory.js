@@ -19,7 +19,7 @@ export function useHistory(project, change, enabled) {
 
     to.push({ faces: project.faces, index: project.index });
     const previous = from.pop();
-    change({ faces: previous.faces, index: Math.min(project.n - 1, previous.index) });
+    change({ faces: previous.faces, index: previous.index });
   }
   const undo = () => move(h.past, h.future),
     redo = () => move(h.future, h.past);
