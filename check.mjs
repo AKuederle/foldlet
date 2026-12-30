@@ -140,7 +140,7 @@ assert.deepEqual(members(moved[0], 0), [0, 2, 3, 5]);
 assert.deepEqual(exchange(moved, b, a)[0].tiles, second.tiles);
 
 // The browser serializes local framing and group membership, never decoded images.
-const storage = new Map();
+const storage = new Map([["foldlet.projects", '[{"name":"old"}]']]);
 Object.defineProperty(globalThis, "localStorage", {
   configurable: true,
   value: {
@@ -156,6 +156,8 @@ save([
   },
 ]);
 assert.deepEqual(initial(), JSON.parse(JSON.stringify([project])));
+assert(storage.has("foldlet.workspace"));
+assert.equal(storage.get("foldlet.projects"), '[{"name":"old"}]');
 delete globalThis.localStorage;
 
 // A six-triangle group uses the same framing as any smaller selection.

@@ -107,6 +107,7 @@ export function draw(canvas, f, thumb = false, wedge) {
     const c = canvas.getContext("2d"),
       s = canvas.width;
     c.setTransform(s, 0, 0, s, s / 2, s / 2);
+    c.clearRect(-0.5, -0.5, 1, 1);
     drawPhoto(c, f, wedge);
     path(c, outline(wedge));
     c.rect(-1, -1, 2, 2);

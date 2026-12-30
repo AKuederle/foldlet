@@ -327,9 +327,10 @@ function App() {
     files.current.multiple = true;
     files.current.click();
   }
-  async function add(list) {
+  async function add(list, start = index) {
     if (!list.length) return;
-    const start = index;
+    const picked = start === index ? selection : null;
+    if (list.length === 1 && picked?.length === 0) return toast.error("Select a triangle first.");
     const destination = faces[start];
     const firstTile = list.length >= 6 ? 0 : destination.selected;
     const limit = 6;
@@ -340,16 +341,22 @@ function App() {
           .map((file) => decode({ ...reset, id: crypto.randomUUID(), name: file.name }, file)),
       );
       const current = latest.current.p;
-      if (current.id !== p.id || current.faces[start] !== destination) return;
+      if (
+        current.id !== p.id ||
+        start >= current.n ||
+        current.faces[start].tiles !== destination.tiles
+      )
+        return toast.error("The destination changed. Select an active face and try again.");
       const copy = current.faces.slice();
       if (result.length === 1) {
-        copy[start] = assign(destination, members(destination, firstTile), result[0]);
+        copy[start] = assign(destination, picked ?? members(destination, firstTile), result[0]);
       } else {
         const tiles = destination.tiles.slice();
         result.forEach((v, i) => (tiles[(firstTile + i) % 6] = v));
         copy[start] = { tiles, selected: firstTile };
       }
       latest.current.record({ faces: copy, index: start });
+      setSelection(null);
       toast.success(
         "Updated " +
           result.length +
@@ -385,6 +392,7 @@ function App() {
     if (!desktop) show("Folder photos");
   }
   async function place(item, target) {
+    if (selection?.length === 0 && target == null) return;
     const ids =
       selection?.length && (target == null || selection.includes(target))
         ? selection
@@ -558,6 +566,11 @@ function App() {
                   className={
                     "row " + (index === i ? "selected " : "") + (disabled ? "inactive" : "")
                   }
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!disabled) add(e.dataTransfer.files, i);
+                  }}
                   onKeyDown={(e) => {
                     if (!disabled && e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) {
                       e.preventDefault();

@@ -20,6 +20,8 @@ Projects and settings use the `foldlet.workspace` key in localStorage. Imported 
 
 Use Node 24, npm ci, npm run dev, npm test and npm run build. Vite+ emits a static dist directory. The Publish Foldlet workflow tests and builds main, then publishes dist using GitHub Pages Actions. Hash routing keeps deep links on static hosting.
 
+For editor interaction tests, install Chromium with `npx playwright install chromium`, run `npm run build` and `npm run preview`, then run `node editor.test.mjs` in another terminal. Pass the preview URL as an argument if the port differs from 4173.
+
 ## References
 
 - [Think Maths construction guide](https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf)

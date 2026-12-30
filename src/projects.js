@@ -53,7 +53,7 @@ export const initial = () =>
 export const save = (projects) =>
   localStorage.setItem(
     projectKey,
-    JSON.stringify(projects, (k, v) => (k === "img" ? undefined : v)),
+    JSON.stringify(projects, (k, v) => (k === "img" ? undefined : (v?.unavailable ?? v))),
   );
 
 // A single project can use the same photo across many groups.
@@ -73,7 +73,8 @@ export async function restoreFaces(faces, onError) {
           }),
       );
     const img = await images.get(key);
-    return img ? { ...tile, img } : { empty: true };
+    // A transient read failure must not overwrite the saved crop on autosave.
+    return img ? { ...tile, img } : { empty: true, unavailable: tile };
   }
   return Promise.all(
     faces.map(async ({ selected, tiles }) => ({
