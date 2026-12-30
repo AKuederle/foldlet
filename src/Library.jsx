@@ -22,18 +22,21 @@ export function Thumbnail({ item }) {
   const [entry, setEntry] = useState(() => cached);
 
   useEffect(() => {
-    if (!cacheKey) return;
+    if (!cacheKey) {
+      setEntry(null);
+      return;
+    }
     let alive = true;
     let held = null;
     const hit = peekThumbnail(item);
     let observer;
+    setEntry(hit);
     if (hit) {
       held = acquireThumbnail(hit);
-      setEntry(hit);
     } else if (item.file && placeholder.current && window.IntersectionObserver) {
       observer = new IntersectionObserver(
-        ([record]) => {
-          if (!alive || !record.isIntersecting) return;
+        (records) => {
+          if (!alive || !records.at(-1).isIntersecting) return;
           observer.disconnect();
           load();
         },
@@ -114,6 +117,7 @@ function PhotoPreview({ item }) {
         const probe = new Image();
         probe.src = loaded.url;
         await probe.decode();
+        loaded.decoded = true;
         if (!alive) return;
         setView({ key: cacheKey, url: loaded.url });
       })

@@ -242,23 +242,31 @@ export async function restoreFaces(faces, onError) {
       for (const [, tile] of local) onError(tile.name);
       local.length = 0;
     }
-    for (const [key, tile] of local) {
+    async function restorePhoto([key, tile]) {
       const blob = blobs.get(key);
       if (!blob) {
         onError(tile.name);
-        continue;
+        return;
       }
       const img = new Image();
       const url = URL.createObjectURL(blob);
-      img.src = url;
       try {
-        await img.decode();
+        // Wait for the original to load without pinning every decoded bitmap.
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+          img.src = url;
+        });
         images.set(key, img);
       } catch {
         onError(tile.name);
       } finally {
+        img.onload = img.onerror = null;
         URL.revokeObjectURL(url);
       }
+    }
+    for (let i = 0; i < local.length; i += 3) {
+      await Promise.all(local.slice(i, i + 3).map(restorePhoto));
     }
   }
   await Promise.all(staticTasks);

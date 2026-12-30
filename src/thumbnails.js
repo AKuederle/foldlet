@@ -162,7 +162,8 @@ export function peekThumbnail(item) {
 
 export function peekFullPhoto(item) {
   const key = previewKey(item);
-  return key ? fullCache.peek(key) : null;
+  const entry = key && fullCache.peek(key);
+  return entry?.decoded ? entry : null;
 }
 
 export function acquireThumbnail(entry) {
