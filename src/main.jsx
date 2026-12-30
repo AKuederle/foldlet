@@ -161,6 +161,12 @@ function App() {
     setPending(null);
     setHover(null);
   }, [mode, n, p.id, modal]);
+  useLayoutEffect(() => {
+    if (!pending) return;
+    const source = faces[pending.index];
+    if (source.selected !== pending.tile || source.tiles[pending.tile] !== pending.photo)
+      setPending(null);
+  }, [faces, pending]);
   function swapTiles(from, i) {
     setPending(null);
     if (from.index === index && from.tile === i) return;
@@ -359,11 +365,6 @@ function App() {
         index: switched ? current.index : start,
       });
       if (!switched) setSelection(null);
-      setPending((from) =>
-        from?.index === start && updated.tiles[from.tile] !== current.faces[start].tiles[from.tile]
-          ? null
-          : from,
-      );
     });
     return true;
   }
@@ -778,7 +779,11 @@ function App() {
                                 </button>
                               ) : (
                                 !f.empty && (
-                                  <button onClick={() => setPending({ index, tile, id: p.id })}>
+                                  <button
+                                    onClick={() =>
+                                      setPending({ index, tile, id: p.id, photo: face.tiles[tile] })
+                                    }
+                                  >
                                     <ArrowLeftRight />
                                     Swap
                                   </button>
