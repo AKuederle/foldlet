@@ -34,7 +34,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Library, PhotoActions, ProjectPhotos, Thumbnail, usePhotoUpload } from "./Library";
-import { evictFiles } from "./thumbnails";
+import { createAtom, useAtom } from "@tanstack/react-store";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { evictFiles, photoQueries } from "./thumbnails";
 import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
@@ -76,7 +78,25 @@ import "./tools-polish.css";
 import "./setup.css";
 
 const Workspace = React.createContext(null);
-const root = createRootRoute({ component: App, notFoundComponent: DesignView });
+function reportMissing(name) {
+  toast.error("Could not load " + name);
+}
+
+const root = createRootRoute({
+  component: App,
+  notFoundComponent: DesignView,
+  pendingComponent: () => <div className="loading">Opening fotoflex…</div>,
+  pendingMs: 150,
+  staleTime: Infinity,
+  async loader() {
+    const projects = initial();
+    const missing = [];
+    if (projects.length)
+      projects[0].faces = await restoreFaces(projects[0].faces, (name) => missing.push(name));
+    // Keep a single editable workspace across all child routes.
+    return { workspace: createAtom(projects), missing };
+  },
+});
 const views = [
   { path: "/", label: "Design", Icon: Hexagon, component: DesignView },
   { path: "/preview", label: "3D preview", Icon: Box, component: PreviewView },
@@ -90,7 +110,11 @@ const router = createRouter({
     ),
   ),
 });
-createRoot(document.getElementById("root")).render(<RouterProvider router={router} />);
+createRoot(document.getElementById("root")).render(
+  <QueryClientProvider client={photoQueries}>
+    <RouterProvider router={router} />
+  </QueryClientProvider>,
+);
 
 const Photo = React.memo(function Photo({
   face,
@@ -169,7 +193,11 @@ function Brand() {
   );
 }
 function App() {
-  const [projects, store] = useState(initial);
+  const { workspace, missing } = root.useLoaderData();
+  const [projects, store] = useAtom(workspace);
+  useEffect(() => {
+    missing.forEach(reportMissing);
+  }, [missing]);
   const [folder, setFolderState] = useState([]);
   const uploads = usePhotoUpload(projects[0], store);
   function setFolder(next) {
@@ -482,7 +510,7 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
   useEffect(() => {
     let alive = true;
     if (!ready) {
-      restoreFaces(faces, (name) => toast.error("Could not load " + name)).then((list) => {
+      restoreFaces(faces, reportMissing).then((list) => {
         if (alive) change({ faces: list });
       });
     }

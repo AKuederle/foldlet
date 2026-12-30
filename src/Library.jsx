@@ -1,68 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check, X, Trash2, ArrowLeft } from "lucide-react";
 import { decode, projectPhotos, photoKey as key, usesPhoto } from "./projects";
-import {
-  evictFullPhoto,
-  acquireFullPhoto,
-  acquireThumbnail,
-  loadFullPhoto,
-  loadThumbnail,
-  peekFullPhoto,
-  peekThumbnail,
-  previewKey,
-  releaseFullPhoto,
-  releaseThumbnail,
-} from "./thumbnails";
+import { useQuery } from "@tanstack/react-query";
+import { previewOptions } from "./thumbnails";
 import { toast } from "sonner";
 
-export function Thumbnail({ item }) {
-  const cacheKey = previewKey(item);
-  const cached = cacheKey ? peekThumbnail(item) : null;
-  const placeholder = useRef();
-  const [entry, setEntry] = useState(() => cached);
-
+function usePreview(item, full, enabled = true) {
+  const { data, error } = useQuery({ ...previewOptions(item, full), enabled });
+  const name = item.name ?? item.file?.name;
   useEffect(() => {
-    if (!cacheKey) {
-      setEntry(null);
-      return;
-    }
-    let alive = true;
-    let held = null;
-    const hit = peekThumbnail(item);
-    let observer;
-    setEntry(hit);
-    if (hit) {
-      held = acquireThumbnail(hit);
-    } else if (item.file && placeholder.current && window.IntersectionObserver) {
-      observer = new IntersectionObserver(
-        (records) => {
-          if (!alive || !records.at(-1).isIntersecting) return;
-          observer.disconnect();
-          load();
-        },
-        { rootMargin: "200px" },
-      );
-      observer.observe(placeholder.current);
-    } else load();
-    function load() {
-      loadThumbnail(item)
-        .then((loaded) => {
-          if (!alive || !loaded) return;
-          held = acquireThumbnail(loaded);
-          setEntry(loaded);
-        })
-        .catch(() => {
-          if (alive) toast.error("Could not load " + (item.name ?? item.file?.name ?? "photo"));
-        });
-    }
-    return () => {
-      alive = false;
-      observer?.disconnect();
-      releaseThumbnail(held);
-    };
-  }, [cacheKey]);
+    if (error) toast.error("Could not load " + name);
+  }, [error, name]);
+  return data;
+}
 
-  if (!cacheKey) {
+export function Thumbnail({ item }) {
+  if (!item.id && !item.file)
     return (
       <img
         draggable={false}
@@ -72,74 +25,41 @@ export function Thumbnail({ item }) {
         alt=""
       />
     );
-  }
-  const active = entry?.key === cacheKey ? entry : cached;
-  if (!active?.url) return <i ref={placeholder} className="thumbPending" aria-hidden="true" />;
-  return <img draggable={false} loading="lazy" decoding="async" src={active.url} alt="" />;
+  return <LocalThumbnail item={item} />;
+}
+
+function LocalThumbnail({ item }) {
+  const placeholder = useRef();
+  const [visible, setVisible] = useState(null);
+  const enabled = !item.file || !window.IntersectionObserver || visible === item.file;
+  const src = usePreview(item, false, enabled);
+  useEffect(() => {
+    if (enabled || src) return;
+    const observer = new IntersectionObserver(
+      (records) => {
+        if (records.at(-1).isIntersecting) {
+          observer.disconnect();
+          setVisible(item.file);
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(placeholder.current);
+    return () => observer.disconnect();
+  }, [enabled, src, item.file]);
+  if (!src) return <i ref={placeholder} className="thumbPending" aria-hidden="true" />;
+  return <img draggable={false} loading="lazy" decoding="async" src={src} alt="" />;
 }
 
 function PhotoPreview({ item }) {
-  const cacheKey = previewKey(item);
-  const initialFull = cacheKey ? peekFullPhoto(item) : null;
-  const initialThumb = cacheKey && !initialFull ? peekThumbnail(item) : null;
-  const [view, setView] = useState(() => ({
-    key: cacheKey,
-    url: initialFull?.url ?? initialThumb?.url ?? null,
-  }));
-
-  useEffect(() => {
-    if (!cacheKey) return;
-    let alive = true;
-    let heldThumb = null;
-    let heldFull = null;
-
-    const fullHit = peekFullPhoto(item);
-    if (fullHit) {
-      heldFull = acquireFullPhoto(fullHit);
-      setView({ key: cacheKey, url: fullHit.url });
-      return () => {
-        alive = false;
-        releaseFullPhoto(heldFull);
-      };
-    }
-
-    const thumbHit = peekThumbnail(item);
-    if (thumbHit) {
-      heldThumb = acquireThumbnail(thumbHit);
-      setView({ key: cacheKey, url: thumbHit.url });
-    }
-
-    loadFullPhoto(item)
-      .then(async (loaded) => {
-        if (!alive || !loaded) return;
-        heldFull = acquireFullPhoto(loaded);
-        // Decode the full-size image before swapping src so the thumbnail stays visible with no blank flash.
-        const probe = new Image();
-        probe.src = loaded.url;
-        await probe.decode();
-        loaded.decoded = true;
-        if (!alive) return;
-        setView({ key: cacheKey, url: loaded.url });
-      })
-      .catch(() => {
-        if (alive) {
-          evictFullPhoto(item);
-          toast.error("Could not load " + item.name);
-        }
-      });
-
-    return () => {
-      alive = false;
-      releaseThumbnail(heldThumb);
-      releaseFullPhoto(heldFull);
-    };
-  }, [cacheKey]);
-
-  if (!cacheKey) {
+  if (!item.id && !item.file)
     return <img draggable={false} src={import.meta.env.BASE_URL + item.name} alt="" />;
-  }
-  const src = view.key === cacheKey ? view.url : (initialFull?.url ?? initialThumb?.url ?? null);
-  if (!src) return <i className="thumbPending" aria-hidden="true" />;
+  return <LocalPhotoPreview item={item} />;
+}
+
+function LocalPhotoPreview({ item }) {
+  const src = usePreview(item, true);
+  if (!src) return <Thumbnail item={item} />;
   return <img draggable={false} decoding="async" src={src} alt="" />;
 }
 

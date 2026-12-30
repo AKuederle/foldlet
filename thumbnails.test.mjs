@@ -198,6 +198,7 @@ try {
   assert.equal(modalWarm.idbGets.thumbnails, 0);
   assert.equal(modalWarm.urls, 0);
 
+  await page.context().setOffline(true);
   // 4. Open detail view -> upgrades cleanly to full 3200x2400 original.
   await page.evaluate(() => window.__resetCounters());
   await page.locator(".projectGrid button").first().click();
@@ -209,6 +210,7 @@ try {
     idbGets: { ...window.__counters.idbGets },
   }));
   assert.equal(detailMetrics.idbGets.photos, 1);
+  await page.context().setOffline(false);
 
   // 5. Return to grid ("All photos") -> 0 IDB reads, 0 new object URLs.
   await page.evaluate(() => window.__resetCounters());
@@ -359,6 +361,17 @@ try {
   assert.equal(pickerMetrics.idbGets.thumbnails, 0);
   assert.equal(pickerMetrics.urls, 0);
 
+  // A direct link restores the workspace once. Sibling routes reuse the loaded photos.
+  await page.click('[title="Close"]');
+  await page.getByRole("link", { name: "3D preview" }).click();
+  await page.reload();
+  await page.waitForSelector(".preview canvas");
+  assert.equal(await page.evaluate(() => window.__counters.idbGets.photos), 1);
+  await page.getByRole("link", { name: "Print", exact: true }).click();
+  await page.waitForSelector("#layout canvas");
+  await page.getByRole("link", { name: "Design" }).click();
+  await page.waitForSelector("#hex");
+  assert.equal(await page.evaluate(() => window.__counters.idbGets.photos), 1);
   assert.deepEqual(errors, []);
   console.log("thumbnails.test.mjs passed");
 } finally {
