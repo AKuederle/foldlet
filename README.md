@@ -15,7 +15,7 @@ npm run dev
 - `npm run build` builds the static site in `dist/` with Vite+. TanStack Router uses hash history for static hosting.
 - [GitHub Actions](.github/workflows/pages.yml) tests and deploys `main` to GitHub Pages.
 
-For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, and `node thumbnails.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
+For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, `node print.test.ts`, and `node thumbnails.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
 
 Run `node perf.bench.ts` against the same preview to measure desktop and CPU-throttled mobile interactions with twelve generated 12 MP photos. It accepts the same URL argument.
 
@@ -26,7 +26,7 @@ Run `node perf.bench.ts` against the same preview to measure desktop and CPU-thr
 [sources.ts](src/sources.ts) separates folder navigation, photo downloads and project transfers. Provider credentials stay in the session. [backup.ts](src/backup.ts) validates the versioned JSON manifest and ZIP entries before opening a local copy.
 
 - [model.ts](src/model.ts) defines the flexagon variants and fold operations. [render.ts](src/render.ts) draws the faces and 3D preview.
-- [print.ts](src/print.ts) handles print sizes, sheet layouts, and assembly maps.
+- [print.ts](src/print.ts) handles print sizes, folding layouts and assembly maps. [taping.ts](src/taping.ts) packs loose triangles and calculates ruler marks. [assembly.ts](src/assembly.ts) generates the separate A4 guide with pdf-lib.
 - [projects.ts](src/projects.ts) stores project state in localStorage (`fotoflex.workspace`) and photos in IndexedDB (database `fotoflex`, stores `photos` and `thumbnails`).
 
 ## References

@@ -261,3 +261,14 @@ dialog:has(#diagram) > .between {
   max-height: 44dvh;
   object-fit: contain;
 }
+#footer .assemblyDownload,
+#body .assemblyDownload {
+  width: 100%;
+  font-size: 13px;
+  min-height: 40px;
+  background: #f4f3ef;
+}
+#footer .assemblyDownload:hover,
+#body .assemblyDownload:hover {
+  background: #eae9e5;
+}

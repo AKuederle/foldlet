@@ -1,3 +1,4 @@
+import { downloadFile } from "./download";
 import type { Project, Restore } from "./domain";
 import { useState, useEffect, useRef } from "react";
 import { Cloud, Download, FolderOpen, HardDrive, X } from "lucide-react";
@@ -77,11 +78,7 @@ export function ProjectCopies({
   async function device(signal: AbortSignal) {
     if (!saving) return;
     const file = await makeBackup(project, signal);
-    const anchor = document.createElement("a");
-    anchor.download = file.name;
-    anchor.href = URL.createObjectURL(file);
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(anchor.href), 30000);
+    downloadFile(file, file.name);
     return "Download requested. Check your downloads for " + file.name;
   }
   async function google(signal: AbortSignal) {

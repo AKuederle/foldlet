@@ -1,3 +1,4 @@
+import { downloadFile } from "./download";
 import { six } from "./domain";
 import type {
   WorkspaceProject,
@@ -916,11 +917,7 @@ function Editor({
         }
         file = new Blob([zipSync(files, { level: 0 })], { type: "application/zip" });
       } else file = await jpeg(0);
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(file);
-      a.download = name + (multi ? ".zip" : ".jpg");
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      downloadFile(file, name + (multi ? ".zip" : ".jpg"));
     } catch {
       toast.error("Could not export photos. Try saving as PDF.");
     }
@@ -1367,6 +1364,7 @@ function Editor({
                   <Page p={p} model={model} guide="strips" />
                 </>
               )}
+              {size.fits && <AssemblyDownload p={p} model={model} />}
               <ol className="guideSteps">
                 {instructions(n, p.printStyle).map(([title, text]) => (
                   <li key={title}>
@@ -1565,6 +1563,26 @@ function PreviewView() {
     />
   );
 }
+function AssemblyDownload({ p, model }: { p: Project; model: Model }) {
+  const [busy, setBusy] = useState(false);
+  async function download() {
+    setBusy(true);
+    try {
+      const { assemblyPdf } = await import("./assembly");
+      downloadFile(await assemblyPdf(p, model), p.name + "-" + p.printStyle + "-assembly.pdf");
+    } catch {
+      toast.error("Could not create the assembly guide.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button className="assemblyDownload" disabled={busy} onClick={download}>
+      <Download />
+      {busy ? "Preparing guide…" : "Assembly guide (A4 PDF)"}
+    </button>
+  );
+}
 function PrintView() {
   const { p, model, size, change, download } = useWorkspace();
   const { format } = p;
@@ -1594,6 +1612,7 @@ function PrintView() {
             {size.pages.length > 1 ? "JPEGs (ZIP)" : "JPEG"}
           </button>
         </div>
+        {size.fits && <AssemblyDownload p={p} model={model} />}
         <small>
           {formats[format][4]
             ? "At dm, order the matching JPEG size without cropping."
