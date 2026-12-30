@@ -6,8 +6,7 @@
     "build": "vp build",
     "dev": "vp dev",
     "preview": "vp preview",
-    "test": "node check.mjs",
-    "deploy": "npm run build && gh-pages -d dist --nojekyll"
+    "test": "node check.mjs"
   },
   "keywords": [],
   "author": "",
@@ -28,8 +27,5 @@
     "tailwindcss": "^4.3.5",
     "three": "^0.188.0",
     "vite-plus": "^1.12.0"
-  },
-  "devDependencies": {
-    "gh-pages": "^6.3.0"
   }
 }

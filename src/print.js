@@ -1,5 +1,5 @@
 import { section } from "./model";
-import { triangle, path, H } from "./render";
+import { triangle } from "./render";
 export const formats = [
   ["A4", 297, 210],
   ["US Letter", 279.4, 215.9],
@@ -79,7 +79,7 @@ function panel(c, model, faces, j, x, y, w, h, back = false, guide = false) {
       [o, l, i > 0],
       [o, r, i < n - 1],
     ]) {
-      if ((a === l && b === r) || (a === o && b === l && i === 0) || (a === o && b === r)) {
+      if (b !== l || i === 0) {
         c.beginPath();
         c.moveTo(...a);
         c.lineTo(...b);

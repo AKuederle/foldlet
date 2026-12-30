@@ -111,7 +111,7 @@ function App() {
             return await decode(a);
           } catch {
             toast.error("Could not load " + a.name);
-            return decode(create("").faces[0]);
+            return { ...a, img: (await decode(create("").faces[0])).img };
           }
         }),
       ).then((list) => {
@@ -291,7 +291,7 @@ function App() {
           </select>
           <h2>Faces</h2>
           <p>Select a face to edit its photo.</p>
-          <div id="rows">
+          <div id="rows" className={p.max > 3 ? "expanded" : ""}>
             {faces.map((a, i) => {
               const disabled = i >= n;
               if (disabled && i >= (p.max || 3) && !a.id) return null;
@@ -438,7 +438,7 @@ function App() {
             ))}
           </nav>
           {mode === 1 ? (
-            <Preview key={p.id + n} model={model} faces={faces} />
+            <Preview key={p.id + n} model={model} faces={faces} index={index} />
           ) : (
             <>
               <div className="space">
@@ -587,8 +587,9 @@ function App() {
           {modal === "Print template" && (
             <>
               <p>
-                Print one-sided in landscape at actual size, with headers and footers off. Use thin
-                paper that folds easily.
+                In the system print dialog, check that{" "}
+                <strong>{formats[format][0]} landscape</strong> is selected. Print one-sided at
+                actual size with headers and footers off.
               </p>
               <label htmlFor="format">Paper or photo size</label>
               <select

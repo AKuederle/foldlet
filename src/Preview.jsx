@@ -1,13 +1,13 @@
 import { useRef, useState, useEffect, useLayoutEffect } from "react";
-import { flip, signature, pinch, choices, top, key } from "./model";
+import { flip, signature, pinch, choices } from "./model";
 import { render3d } from "./render";
 import { Button } from "@/components/ui/button";
 import { FlipVertical2, Undo2 } from "lucide-react";
-export function Preview({ model, faces }) {
+export function Preview({ model, faces, index }) {
   const ref = useRef(),
     drag = useRef(),
     frame = useRef();
-  const [state, set] = useState(model.initial),
+  const [state, set] = useState(model.views[index]),
     [tilt, rotate] = useState([-0.24, 0.12]),
     [anim, update] = useState(null);
   const active = anim?.after ? anim.next : state;
@@ -69,10 +69,10 @@ export function Preview({ model, faces }) {
       <div className="controls">
         {choices(state).map((k) => (
           <div key={k} className="foldrow">
-            <span>Corners {k === 0 ? "2 · 4 · 6" : "1 · 3 · 5"}</span>
             {[false, true].map((b) => (
               <Button variant="outline" key={String(b)} disabled={!!anim} onClick={() => run(k, b)}>
-                {b ? "Fold back" : "Fold forward"} · {number(pinch(state, k, b))}
+                {b ? "Fold back" : "Fold forward"}{" "}
+                <span>{k === Number(b) ? "2·4·6" : "1·3·5"}</span>
               </Button>
             ))}
           </div>
@@ -86,7 +86,7 @@ export function Preview({ model, faces }) {
             variant="ghost"
             disabled={!!anim}
             onClick={() => {
-              set(model.initial);
+              set(model.views[index]);
               rotate([-0.24, 0.12]);
             }}
           >

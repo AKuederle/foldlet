@@ -42,6 +42,7 @@ export const signature = (s) =>
 export const point = (i) => [Math.cos((i * Math.PI) / 3), Math.sin((i * Math.PI) / 3)];
 export function design(n) {
   const pictures = {},
+    views = [],
     ids = new Map(),
     initial = start(n),
     queue = [initial];
@@ -52,6 +53,7 @@ export function design(n) {
       if (ids.has(sig)) continue;
       const face = ids.size;
       ids.set(sig, face);
+      views.push(s);
       s.forEach((t, i) => {
         const l = top(t),
           uv = [];
@@ -61,7 +63,7 @@ export function design(n) {
     }
     for (const k of choices(state)) queue.push(pinch(state, k), pinch(state, k, true));
   }
-  return { pictures, ids, initial };
+  return { pictures, ids, initial, views };
 }
 // Unroll a stack along its outer edge. Each leaf lists the common corner
 // of its two hinges first, then the entry and exit corners.
@@ -90,12 +92,13 @@ export function section(s, j) {
       const opposite = prev.pts[prev.order[1]];
       pts[exit] = opposite.map((z, k) => pts[center][k] + pts[enter][k] - z);
     }
+    const [[x, y], [a, b], [u, v]] = pts;
     prev = {
       id,
       order,
       refs,
       pts,
-      sign: (i % 2 ? -1 : 1) * (i >= items.length - (items.length === 3 ? 1 : 2) ? -1 : 1),
+      sign: Math.sign((a - x) * (v - y) - (b - y) * (u - x)),
     };
     return prev;
   });

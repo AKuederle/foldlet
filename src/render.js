@@ -124,4 +124,22 @@ export function render3d(canvas, model, faces, state, tilt, fold) {
       c.strokeStyle = "#ffffffae";
       c.stroke();
     });
+
+  if (!spin && !amount) {
+    for (let i = 0; i < 6; i++) {
+      const v = vertex(i).multiplyScalar(0.91);
+      c.beginPath();
+      c.arc(v.x, v.y, 0.066, 0, Math.PI * 2);
+      c.fillStyle = "#fff";
+      c.fill();
+      c.save();
+      c.translate(v.x, v.y);
+      c.scale(0.001, 0.001);
+      c.font = "bold 80px DM, sans-serif";
+      c.textAlign = "center";
+      c.fillStyle = "#292923";
+      c.fillText(i + 1, 0, 28);
+      c.restore();
+    }
+  }
 }

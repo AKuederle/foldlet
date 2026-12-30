@@ -681,3 +681,47 @@ form input {
     padding: 9px 7px;
   }
 }
+.foldrow button span {
+  font-variant-numeric: tabular-nums;
+  color: #65645f;
+}
+@media (min-width: 681px) {
+  #rows.expanded {
+    max-height: 355px;
+  }
+  .expanded .row {
+    padding-block: 5px;
+    margin-bottom: 6px;
+  }
+  .expanded .row canvas {
+    width: 39px;
+    height: 39px;
+  }
+}
+@media (max-width: 680px) {
+  .foldrow button {
+    min-height: 40px;
+  }
+  .row .reorder {
+    flex-direction: row;
+  }
+  .row .reorder button {
+    min-height: 40px;
+  }
+}
+@media (max-width: 370px) {
+  header {
+    padding-inline: 7px;
+  }
+  header .primary {
+    padding: 10px 7px;
+    gap: 4px;
+  }
+  .foldrow button {
+    padding-inline: 5px;
+    gap: 4px;
+  }
+  nav button {
+    padding-inline: 6px;
+  }
+}

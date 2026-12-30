@@ -10,8 +10,8 @@ async function photo(id, file) {
     .objectStore("photos");
   return new Promise((resolve, reject) => {
     const req = file ? store.put(file, id) : store.get(id);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    store.transaction.oncomplete = () => resolve(req.result);
+    store.transaction.onabort = () => reject(store.transaction.error);
   });
 }
 export const reset = { zoom: 100, x: 0, y: 0, r: 0, flip: 1 };
@@ -22,7 +22,7 @@ export function create(name) {
     n: 3,
     index: 0,
     format: 0,
-    faces: ["Dolomites", "Desert", "Coast", "Coast", "Dolomites", "Desert"].map((n) => ({
+    faces: ["Dolomites", "Desert", "Coast", "Alpine", "Forest", "Peak"].map((n) => ({
       ...reset,
       name: n + ".jpg",
     })),
