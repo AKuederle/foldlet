@@ -1,10 +1,14 @@
+import assert from "node:assert/strict";
 import type { Page } from "playwright";
 import { workspaceSchema, type SavedProject } from "./src/domain.ts";
 export async function savedProjects(page: Page): Promise<SavedProject[]> {
   const json = await page.evaluate(() =>
     navigator.locks.request("fotoflex.workspace", () => localStorage.getItem("fotoflex.workspace")),
   );
-  return workspaceSchema.parse(JSON.parse(json ?? "[]"));
+  const raw: unknown = JSON.parse(json ?? "[]");
+  const projects = workspaceSchema.parse(raw);
+  assert.deepEqual(raw, projects, "Workspace contains fields outside the saved project schema");
+  return projects;
 }
 import { create, samples, reset } from "./src/projects.ts";
 import { sampleFace } from "./src/triangles.ts";
