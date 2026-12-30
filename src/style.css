@@ -341,7 +341,7 @@ dialog::backdrop {
 }
 #body canvas,
 #layout canvas,
-#paper canvas {
+#paper img {
   display: block;
   width: 100%;
 }
@@ -458,10 +458,10 @@ dialog::backdrop {
   #paper {
     display: block !important;
   }
-  #paper canvas {
+  #paper img {
     break-after: page;
   }
-  #paper canvas:last-child {
+  #paper img:last-child {
     break-after: auto;
   }
 }
@@ -1325,5 +1325,157 @@ dialog:has(.options) {
   .floating button {
     padding-right: 10px;
     gap: 4px;
+  }
+}
+#footer {
+  max-width: 96%;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.printSize {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 6px 20px;
+  width: min(486px, 100%);
+  background: white;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.printSize label {
+  font-weight: 600;
+  font-size: 13px;
+}
+.printSize .stock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.printSize .stock select,
+#body .printSize select,
+#footer .printSize select {
+  margin: 0;
+  width: 100%;
+  height: 42px;
+  padding: 8px;
+  flex: none;
+  font-size: 14px;
+}
+.diameter {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0 6px;
+  align-items: center;
+}
+.dimension {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid #d5d4ce;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.dimension:focus-within {
+  outline: 2px solid var(--accent);
+}
+.dimension span {
+  font-size: 12px;
+  color: #686761;
+}
+.dimension input {
+  width: 63px;
+  font: inherit;
+  font-weight: 600;
+  background: white;
+  color: inherit;
+  padding: 0;
+  border: 0;
+  outline: none;
+}
+.diameter .fit,
+#body .diameter .fit {
+  padding: 7px;
+  gap: 4px;
+  font-size: 13px;
+  margin: 0;
+  border: none;
+}
+.fit svg {
+  width: 15px;
+}
+.fit[aria-pressed="true"] {
+  color: #a63611;
+  background: #fff0e8;
+}
+.diameter input[type="range"] {
+  grid-column: 1/-1;
+  margin: 12px 0 8px;
+}
+.sizeNote,
+.sizeWarning {
+  grid-column: 1/-1;
+  font-size: 12px;
+  color: #61615d;
+}
+.sizeWarning {
+  color: #a63611;
+}
+.sizeWarning button,
+#body .sizeWarning button {
+  padding: 5px 8px;
+  margin: 0 4px;
+  border: 1px solid var(--line);
+  text-decoration: underline;
+}
+.invalidSize {
+  max-width: 280px;
+  text-align: center;
+  line-height: 1.55;
+}
+@media (max-width: 940px) {
+  #footer .printSize {
+    gap: 4px 12px;
+    padding: 10px 12px;
+  }
+  #footer .diameter label {
+    grid-column: 1/-1;
+  }
+  #footer .stock {
+    gap: 8px;
+  }
+  #footer .diameter {
+    grid-template-columns: 1fr auto;
+  }
+  #footer .dimension input {
+    width: 100%;
+    min-width: 0;
+  }
+  #footer .sizeNote {
+    font-size: 11px;
+  }
+}
+@media (max-width: 680px) {
+  #stage:has(.printSize) {
+    height: clamp(510px, 72svh, 740px);
+  }
+  #body .printSize {
+    display: block;
+    padding: 10px;
+  }
+  #body .stock {
+    margin-bottom: 10px;
+  }
+  #body .dimension input {
+    width: 50px;
+  }
+  #footer {
+    width: min(94%, 450px);
+  }
+  #footer > button {
+    height: 40px;
+    font-size: 13px;
+    gap: 6px;
   }
 }

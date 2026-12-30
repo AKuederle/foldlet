@@ -49,7 +49,8 @@ import { layout, exchange } from "./triangles";
 import { useHistory } from "./useHistory";
 import { useCrop } from "./useCrop";
 import { crop, draw, centerOf, wedgeAt } from "./render";
-import { formats, sheet, instructions } from "./print";
+import { PrintSize } from "./PrintSize";
+import { formats, sheet, instructions, finishedSize } from "./print";
 import { design } from "./model";
 import { Preview } from "./Preview";
 import "./style.css";
@@ -101,6 +102,7 @@ function App() {
     tile = face.split ? face.selected : null,
     f = face.split ? face.tiles[tile] : face,
     model = useMemo(() => design(n), [n]),
+    size = finishedSize(p),
     ready = faces.every((x) => x.img);
   const change = (patch) => store((all) => [{ ...all[0], ...patch }, ...all.slice(1)]);
   const { record, undo, redo, canUndo, canRedo } = useHistory(p, change, mode === 0 && !modal);
@@ -222,15 +224,15 @@ function App() {
     function prepare() {
       const [, w, h] = formats[format];
       const style = document.createElement("style");
-      style.textContent =
-        "@page{size:" +
-        w +
-        "mm " +
-        h +
-        "mm;margin:0} @media print{#paper canvas{height:" +
-        (h - 0.6) +
-        "mm}}";
-      paper.current.replaceChildren(style, sheet(p, model));
+      if (!size.fits) {
+        paper.current.replaceChildren();
+        return;
+      }
+      style.textContent = `@page{size:${w}mm ${h}mm;margin:0} @media print{#paper {height:${h - 0.5}mm;overflow:hidden}#paper img{width:${w}mm;height:${h}mm}}`;
+      // A raster image avoids Chromium rounding the vector canvas scale during print.
+      const image = new Image();
+      image.src = sheet(p, model).toDataURL();
+      paper.current.replaceChildren(style, image);
     }
     function clear() {
       paper.current.replaceChildren();
@@ -340,7 +342,7 @@ function App() {
       (blob) => {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = p.name + "-" + formats[format][0] + ".jpg";
+        a.download = p.name + "-" + formats[format][0] + "-" + size.value + "mm.jpg";
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
       },
@@ -586,7 +588,13 @@ function App() {
             <>
               <div className="space">
                 {mode === 2 ? (
-                  <Page p={p} model={model} />
+                  size.fits ? (
+                    <Page p={p} model={model} />
+                  ) : (
+                    <div className="invalidSize">
+                      Choose a diameter that fits the paper or select Fit.
+                    </div>
+                  )
                 ) : (
                   <div className="editor">
                     <div className="cropArea">
@@ -678,20 +686,8 @@ function App() {
               </div>
               {mode === 2 && (
                 <div id="footer">
-                  <select
-                    aria-label="Print layout size"
-                    value={format}
-                    onChange={(e) => {
-                      change({ format: +e.target.value });
-                    }}
-                  >
-                    {formats.map(([name], i) => (
-                      <option key={i} value={i}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                  <button title="Download current JPEG" onClick={download}>
+                  <PrintSize project={p} change={change} />
+                  <button disabled={!size.fits} title="Download current JPEG" onClick={download}>
                     <Download />
                     JPEG
                   </button>
@@ -840,23 +836,10 @@ function App() {
             <>
               <p>
                 In the system print dialog, check that{" "}
-                <strong>{formats[format][0]} landscape</strong> is selected. Print one-sided at
-                actual size with headers and footers off.
+                <strong>{formats[format][0]} landscape</strong> is selected. Print one-sided at 100%
+                scale with headers, footers and automatic fitting off.
               </p>
-              <label htmlFor="format">Paper or photo size</label>
-              <select
-                id="format"
-                value={format}
-                onChange={(e) => {
-                  change({ format: +e.target.value });
-                }}
-              >
-                {formats.map(([name], i) => (
-                  <option key={name} value={i}>
-                    {name} · One print
-                  </option>
-                ))}
-              </select>
+              <PrintSize project={p} change={change} dialog />
               <p>
                 All six pieces fit on one print. Choose thin matte paper and turn off automatic
                 cropping. The assembly guide stays here in Foldlet.
@@ -873,6 +856,7 @@ function App() {
               </Button>
               <Button
                 id="go"
+                disabled={!size.fits}
                 onClick={() => {
                   show("");
                   setTimeout(() => window.print(), 100);
@@ -881,7 +865,7 @@ function App() {
                 <Printer />
                 Print / Save PDF
               </Button>
-              <Button variant="outline" id="download" onClick={download}>
+              <Button variant="outline" id="download" disabled={!size.fits} onClick={download}>
                 <Download />
                 Download JPEG
               </Button>

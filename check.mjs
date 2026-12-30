@@ -38,7 +38,7 @@ for (let n of [3, 4, 6]) {
   console.log(n, vis.size);
 }
 
-import { geometry, packing } from "./src/print.js";
+import { geometry, packing, finishedSize, formats } from "./src/print.js";
 import { centerOf, wedgeAt } from "./src/render.js";
 import { layout, exchange } from "./src/triangles.js";
 
@@ -57,6 +57,23 @@ for (const n of [3, 4, 6]) {
   const m = design(n);
   const pieces = geometry(m, n).flat();
   const { width, height } = packing(n);
+  for (const format of formats.keys()) {
+    const { max, value, scale } = finishedSize({ n, format });
+    const [, w, h] = formats[format];
+    assert.equal(value, max);
+    assert(width * scale <= w * 0.95 && height * scale <= h * 0.95);
+    assert(!finishedSize({ n, format, diameter: max + 0.1 }).fits);
+    assert(!finishedSize({ n, format, diameter: 0 }).fits);
+    for (const diameter of [max, 35.5]) {
+      const size = finishedSize({ n, format, diameter });
+      assert(size.fits);
+      for (const {
+        pts: [[x, y], [a, b]],
+      } of pieces) {
+        assert(Math.abs(2 * Math.hypot(x - a, y - b) * size.scale - diameter) < 1e-8);
+      }
+    }
+  }
   assert.equal(new Set(pieces.map((p) => p.pic)).size, n * 6);
   for (let i = 0; i < pieces.length; i++) {
     const { pts, pic } = pieces[i];

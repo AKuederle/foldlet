@@ -88,6 +88,21 @@ export function packing(n) {
     ]),
   };
 }
+// Scale relates the triangle lattice to the physical paper in millimeters.
+// Shrinking each strip for the cutting gap also shortens its finished edge.
+const stripScale = 0.975;
+export function finishedSize({ n, format, diameter }) {
+  const [, w, h] = formats[format];
+  const { width, height } = packing(n);
+  const max = Math.floor(10 * 2 * stripScale * 0.95 * Math.min(w / width, h / height)) / 10;
+  const value = diameter ?? max;
+  return {
+    max,
+    value,
+    fits: Number.isFinite(value) && value >= 0.1 && value <= max,
+    scale: value / (2 * stripScale),
+  };
+}
 export function geometry(model, n) {
   const { width, height, rotate, items } = packing(n);
   return items.map(([j, back, k, u, v]) => {
@@ -104,7 +119,8 @@ export function geometry(model, n) {
     const all = pieces.flatMap((t) => t.pts.map(place));
     const mid = [0, 1].map((d) => all.reduce((total, t) => total + t[d], 0) / all.length);
     // Leave a narrow gutter so identical adjacent photographs remain separable.
-    const transform = (point) => place(point).map((value, d) => mid[d] + (value - mid[d]) * 0.975);
+    const transform = (point) =>
+      place(point).map((value, d) => mid[d] + (value - mid[d]) * stripScale);
     return pieces.map(({ id, sign, pts, order }, i) => ({
       pts: pts.map(transform),
       order,
@@ -166,7 +182,11 @@ export function sheet(project, model, dpi = 300, guide = false) {
   c.fillStyle = "white";
   c.fillRect(0, 0, canvas.width, canvas.height);
   const { width, height } = packing(n);
-  const scale = 0.95 * Math.min(canvas.width / width, canvas.height / height);
+  const size = finishedSize(project);
+  if (!guide && !size.fits) throw new RangeError("Diameter does not fit the selected paper");
+  const scale = guide
+    ? 0.95 * Math.min(canvas.width / width, canvas.height / height)
+    : (size.scale * dpi) / 25.4;
   c.translate((canvas.width - width * scale) / 2, (canvas.height - height * scale) / 2);
   c.scale(scale, scale);
   const strips = geometry(model, n);
