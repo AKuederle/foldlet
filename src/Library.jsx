@@ -1,5 +1,6 @@
+import { ConnectFolder, FolderBrowser } from "./Folder";
 import { useEffect, useRef, useState } from "react";
-import { FolderOpen, ImagePlus, Check, X, Trash2, ArrowLeft } from "lucide-react";
+import { FolderOpen, ImagePlus, Check, Trash2, ArrowLeft } from "lucide-react";
 import { decode, imageFiles, projectPhotos, photoKey as key, usesPhoto } from "./projects";
 import { useQuery } from "@tanstack/react-query";
 import { previewId, previewOptions } from "./thumbnails";
@@ -20,6 +21,7 @@ function usePreview(item, full, enabled = true) {
 }
 
 export function Thumbnail({ item }) {
+  if (item.download) return <CloudThumbnail item={item} />;
   if (!item.id && !item.file)
     return (
       <img
@@ -33,13 +35,11 @@ export function Thumbnail({ item }) {
   return <LocalThumbnail key={previewId(item)} item={item} />;
 }
 
-function LocalThumbnail({ item }) {
+function useVisible(enabled = false) {
   const placeholder = useRef();
-  const [visible, setVisible] = useState(false);
-  const enabled = !item.file || visible;
-  const src = usePreview(item, false, enabled);
+  const [visible, setVisible] = useState(enabled);
   useEffect(() => {
-    if (enabled || src) return;
+    if (visible || !placeholder.current) return;
     const observer = new IntersectionObserver(
       (records) => {
         if (records.at(-1).isIntersecting) {
@@ -51,7 +51,42 @@ function LocalThumbnail({ item }) {
     );
     observer.observe(placeholder.current);
     return () => observer.disconnect();
-  }, [enabled, src]);
+  }, [visible]);
+  return [placeholder, visible];
+}
+
+function CloudThumbnail({ item }) {
+  const [ref, visible] = useVisible();
+  const { data } = useQuery({
+    queryKey: ["folder", item.source.id, item.key, "thumbnail"],
+    enabled: visible && !!item.thumbnail,
+    retry: false,
+    staleTime: Infinity,
+    queryFn: async ({ signal }) => {
+      const blob = await item.thumbnail(signal);
+      if (!blob.type.startsWith("image/")) throw Error("No preview");
+      return blob;
+    },
+  });
+  const [src, set] = useState("");
+  useEffect(() => {
+    if (!data) return;
+    const url = URL.createObjectURL(data);
+    set(url);
+    return () => URL.revokeObjectURL(url);
+  }, [data]);
+  return src ? (
+    <img draggable={false} src={src} alt={item.name} onError={() => set("")} />
+  ) : (
+    <b ref={ref} className="fileLabel">
+      {item.name}
+    </b>
+  );
+}
+
+function LocalThumbnail({ item }) {
+  const [placeholder, visible] = useVisible(!item.file);
+  const src = usePreview(item, false, visible);
   if (!src) return <i ref={placeholder} className="thumbPending" aria-hidden="true" />;
   return <img draggable={false} loading="lazy" decoding="async" src={src} alt="" />;
 }
@@ -149,7 +184,7 @@ export function PhotoActions({ busy, upload, manage, desktop = false }) {
   );
 }
 
-export function ProjectPhotos({ project, browse, remove, busy }) {
+export function ProjectPhotos({ project, children, remove, busy }) {
   const [selected, select] = useState(null);
   const [confirm, ask] = useState(false);
   const items = projectPhotos(project);
@@ -161,11 +196,8 @@ export function ProjectPhotos({ project, browse, remove, busy }) {
           <span>
             {items.length} {items.length === 1 ? "photo" : "photos"}
           </span>
-          <button onClick={browse}>
-            <FolderOpen />
-            Open device folder
-          </button>
         </div>
+        {children}
         {items.length === 0 && <p>Add photos or open a folder to get started.</p>}
         <div className="projectGrid">
           {items.map((t) => (
@@ -232,7 +264,7 @@ export function ProjectPhotos({ project, browse, remove, busy }) {
   );
 }
 
-export function Library({ project, actions, folder, clear, drag, apply, active }) {
+export function Library({ project, actions, folder, connect, drag, apply, active }) {
   const [over, setOver] = useState(false);
   const used = project.faces
     .slice(0, project.n)
@@ -243,11 +275,11 @@ export function Library({ project, actions, folder, clear, drag, apply, active }
     return (
       <div className="libraryGrid">
         {list.map((item) => {
-          const chosen = !active.empty && !item.file && key(item) === key(active);
-          const placed = !item.file && used.some((t) => key(t) === key(item));
+          const chosen = !active.empty && !item.source && key(item) === key(active);
+          const placed = !item.source && used.some((t) => key(t) === key(item));
           return (
             <button
-              key={item.file ? previewId(item) : key(item)}
+              key={item.source ? item.key : key(item)}
               title={item.name}
               aria-label={"Place " + item.name}
               aria-pressed={chosen}
@@ -298,20 +330,18 @@ export function Library({ project, actions, folder, clear, drag, apply, active }
         Project photos <small>{items.length}</small>
       </h2>
       <PhotoActions {...actions} desktop />
-      {(items.length > 0 || folder.length > 0) && <p>Click or drag a photo into place.</p>}
+      {(items.length > 0 || folder) && <p>Click or drag a photo into place.</p>}
       <div className="libraryScroll">
-        {folder.length > 0 && (
+        {folder ? (
           <>
-            <div className="between">
-              <h3>Device folder</h3>
-              <button title="Close folder" onClick={clear}>
-                <X />
-              </button>
-            </div>
-            {grid(folder.map((file) => ({ file, name: file.name })))}
+            <FolderBrowser key={folder.id} folder={folder} connect={connect}>
+              {grid}
+            </FolderBrowser>
+            <h3>Project photos</h3>
           </>
+        ) : (
+          <ConnectFolder connect={connect} />
         )}
-        {folder.length > 0 && <h3>Project photos</h3>}
         {items.length === 0 && <p>No photos in this project yet.</p>}
         {grid(items)}
       </div>

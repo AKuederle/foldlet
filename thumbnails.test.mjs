@@ -263,6 +263,7 @@ try {
 
   // 7. Folder privacy: browsing a local folder renders downsized 320x240 thumbnails,
   // never writes to IDB, and revokes folder URLs when closed.
+  await page.getByRole("button", { name: "Connect folder" }).click();
   await page.locator("input[webkitdirectory]").setInputFiles(folderDir);
   await page.getByText("Device folder", { exact: true }).waitFor();
   await page.waitForFunction(() => {

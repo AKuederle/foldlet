@@ -211,11 +211,6 @@
   width: 24px;
   height: 24px;
 }
-@media (max-width: 960px) {
-  .setupFolder {
-    display: none;
-  }
-}
 @media (max-width: 500px) {
   .welcome {
     background: white;
@@ -235,4 +230,44 @@
     padding: 10px;
     gap: 7px;
   }
+}
+.folderChoice,
+.folderBrowser {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.folderChoice input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 8px;
+  font-size: 16px;
+}
+.folderChoice button,
+.folderBrowser > button,
+.connectFolder {
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+}
+.folderChoice small,
+.folderBrowser small {
+  color: #62625d;
+  font-size: 13px;
+}
+.folderBrowser button {
+  overflow: hidden;
+}
+.folderBrowser .fileLabel {
+  display: block;
+  font-size: 12px;
+  padding: 4px;
+  overflow-wrap: anywhere;
+  max-height: 100%;
+  overflow: hidden;
 }
