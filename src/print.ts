@@ -15,7 +15,7 @@ type ChainBoard = {
 };
 type Board = StripBoard | ChainBoard | TapePage;
 type Piece = ReturnType<typeof stripGeometry>[number][number];
-import { horizontal, stripStages } from "./strip.ts";
+import { flatStrip, horizontal } from "./strip.ts";
 import { design, start, section } from "./model.ts";
 import { triangle, H } from "./render.ts";
 const din = "DIN paper",
@@ -395,7 +395,7 @@ const usableFraction = 0.95 * 0.975;
 // Keep original hinges whenever that costs no additional photo prints.
 // Same-length mirrored runs have identical cuts on both sides.
 function connectedPlans(n: Variant) {
-  const flat = stripStages(n, start(n))[0];
+  const flat = flatStrip(n, start(n));
   return [3 * n, 2 * n].flatMap((split) => {
     const runs = [0, split]
       .filter((offset) => offset < flat.length)
