@@ -1,3 +1,5 @@
+import { useAtom } from "@tanstack/react-store";
+import { storageBlocked, blockedMessage } from "./projects";
 import { downloadFile } from "./download";
 import type { Project, Restore } from "./domain";
 import { useState, useEffect, useRef } from "react";
@@ -36,6 +38,7 @@ export function ProjectCopies({
   type Mode = "" | "Open project" | "Save a copy";
   const [mode, setMode] = useState<Mode>("");
   const [provider, select] = useState<"" | "nextcloud" | "google" | "ready">("");
+  const [blocked] = useAtom(storageBlocked);
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   const [message, report] = useState("");
@@ -204,7 +207,13 @@ export function ProjectCopies({
                 <>
                   <label>
                     Public folder link
-                    <input type="url" autoComplete="off" spellCheck="false" ref={link} />
+                    <input
+                      disabled={busy}
+                      type="url"
+                      autoComplete="off"
+                      spellCheck="false"
+                      ref={link}
+                    />
                   </label>
                   <Button disabled={busy} onClick={() => run(share)}>
                     {saving ? "Save to Nextcloud" : "Browse Nextcloud"}
@@ -219,7 +228,7 @@ export function ProjectCopies({
               Continue with Google
             </Button>
           )}
-          {busy && <small role="status">Working…</small>}
+          {busy && <small role="status">{blocked ? blockedMessage : "Working…"}</small>}
           {error && <p role="alert">{error}</p>}
         </>
       )}

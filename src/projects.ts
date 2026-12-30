@@ -20,6 +20,8 @@ import { blankFace, sampleFace } from "./triangles.ts";
 
 const projectKey = "fotoflex.workspace";
 export const THUMB_MAX_SIDE = 320;
+export const blockedMessage =
+  "Close other fotoflex tabs on this device to finish opening your photos. This tab will continue automatically.";
 export const storageBlocked = createAtom(false);
 let db: Promise<IDBDatabase> | undefined;
 const pendingPhotos = new Map<string, Blob>();

@@ -76,6 +76,7 @@ import {
   decode,
   discardImports,
   initial,
+  blockedMessage,
   storageBlocked,
   WorkspaceConflict,
   reset,
@@ -149,8 +150,6 @@ function editable(project: WorkspaceProject): project is Project {
   return project.faces.every((face) => face.tiles.every((t) => t.empty || "img" in t));
 }
 
-const blockedMessage =
-  "Close other fotoflex tabs on this device to finish opening your photos. This tab will continue automatically.";
 function Opening() {
   const [blocked] = useAtom(storageBlocked);
   return (
