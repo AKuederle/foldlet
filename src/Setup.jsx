@@ -1,3 +1,4 @@
+import { ProjectCopies } from "./ProjectCopies";
 import { ConnectFolder, FolderHeader } from "./Folder";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ArrowLeft, Check, ImagePlus, LockKeyhole, Plus, X } from "lucide-react";
@@ -40,7 +41,7 @@ function Sample({ open }) {
   );
 }
 
-export function Setup({ brand, cancel, start }) {
+export function Setup({ brand, cancel, start, restore }) {
   const [step, go] = useState(0);
   const [name, setName] = useState("");
   const [n, setN] = useState(3);
@@ -87,6 +88,7 @@ export function Setup({ brand, cancel, start }) {
             <Plus />
             Start blank
           </button>
+          {restore && <ProjectCopies open={restore} />}
         </>
       ) : (
         <>

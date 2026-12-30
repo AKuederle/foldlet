@@ -14,17 +14,18 @@ export async function mockGoogle(page, handler) {
       contentType: "text/javascript",
       body: `window.gapi = { load(_,opts) {
       class Builder {
+        constructor(kind){ this.project=kind==="files" }
         setAppId(){return this} setDeveloperKey(){return this} setOAuthToken(){return this}
         enableFeature(){return this} setIncludeFolders(){return this} setSelectFolderEnabled(){return this}
         setParent(){this.child=true;return this} setMimeTypes(){return this}
-        addView(v){this.child=v.child;return this} setCallback(cb){this.cb=cb;return this}
+        addView(v){this.project=v.project;this.child=v.child;return this} setCallback(cb){this.cb=cb;return this}
         build(){return this} dispose(){} setVisible(){
-          this.cb({action:'picked',docs:[this.child ?
+          this.cb({action:'picked',docs:[this.project ? {id:'backup',name:'test.fotoflex'} : this.child ?
             {id:'mock-file',name:'Selected.jpg',mimeType:'image/jpeg'} :
             {id:'mock-folder',name:'Trips',mimeType:'application/vnd.google-apps.folder'}]});
         }
       }
-      (window.google ??= {}).picker={PickerBuilder:Builder, DocsView:Builder, ViewId:{},Feature:{},Action:{PICKED:'picked'}};
+      (window.google ??= {}).picker={PickerBuilder:Builder, DocsView:Builder, ViewId:{DOCS:"files"},Feature:{},Action:{PICKED:'picked'}};
       opts.callback();
     } };`,
     }),

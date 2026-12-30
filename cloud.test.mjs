@@ -136,7 +136,7 @@ try {
     await page.locator(".folderBrowser img").waitFor();
     assert.equal(await page.getByLabel("Place Hidden.jpg").count(), 0);
     await click("Inside");
-    await page.getByText(/No accessible photos/).waitFor();
+    await page.getByText(/No accessible files/).waitFor();
     await click("Choose files in Drive");
     await click("Place Selected.jpg");
     await page.waitForFunction(

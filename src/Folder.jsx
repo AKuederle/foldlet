@@ -195,7 +195,15 @@ export function FolderBrowser({ folder, connect, children }) {
           </Button>
         </p>
       )}
-      {query.data?.length === 0 && <p>No accessible photos or folders here.</p>}
+      {query.data?.some((item) => item.unreadable) && (
+        <p role="alert">
+          Some files could not be read.{" "}
+          <Button variant="outline" onClick={() => query.refetch()}>
+            Retry
+          </Button>
+        </p>
+      )}
+      {query.data?.length === 0 && <p>No accessible files or folders here.</p>}
       {query.data
         ?.filter((item) => item.folder)
         .map((item) => (
@@ -207,7 +215,7 @@ export function FolderBrowser({ folder, connect, children }) {
       {query.data &&
         children(
           query.data
-            .filter((item) => !item.folder)
+            .filter((item) => !item.folder && !item.unreadable)
             .map((item) => ({ ...item, revision: query.dataUpdatedAt, source: folder })),
         )}
     </div>

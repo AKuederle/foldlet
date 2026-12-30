@@ -37,7 +37,11 @@ export async function pickDirectory() {
         else {
           const file = await entry.getFile().catch(() => null);
           signal.throwIfAborted();
-          if (!file?.type.startsWith("image/")) continue;
+          if (!file) {
+            children.push({ key: key + name, name, unreadable: true });
+            continue;
+          }
+          if (!file.type.startsWith("image/")) continue;
           children.push({ key: key + name, name, file });
         }
       }
@@ -101,9 +105,9 @@ export async function original(item, signal) {
 const corsHelp =
   "Cannot reach Nextcloud. Check the link and connection. Ask the administrator to allow CORS for " +
   location.origin +
-  " (OPTIONS, PROPFIND, GET, Depth and X-Requested-With), or download the folder and use Device folder.";
+  " (OPTIONS, PROPFIND, GET, PUT, Depth, Content-Type, If-None-Match and X-Requested-With), or download the folder and use Device folder.";
 
-export function nextcloud(link) {
+export function nextcloud(link, projects = false) {
   const invalid = Error("Paste an HTTPS Nextcloud public folder link ending in /s/shareToken.");
   if (!URL.canParse(link)) throw invalid;
   const url = new URL(link);
@@ -120,55 +124,70 @@ export function nextcloud(link) {
       throw error;
     }
   }
-  return source("Nextcloud", { key: "", name: "Public folder" }, async ({ key }, signal) => {
-    const response = await access(dav + key, signal, {
-      method: "PROPFIND",
-      headers: {
-        Depth: "1",
-        "X-Requested-With": "XMLHttpRequest",
-        "Content-Type": "application/xml",
+  return source(
+    "Nextcloud",
+    { key: "", name: "Public folder" },
+    async ({ key }, signal) => {
+      const response = await access(dav + key, signal, {
+        method: "PROPFIND",
+        headers: {
+          Depth: "1",
+          "X-Requested-With": "XMLHttpRequest",
+          "Content-Type": "application/xml",
+        },
+        body: '<propfind xmlns="DAV:"><prop><resourcetype/><getcontenttype/></prop></propfind>',
+      });
+      const xml = new DOMParser().parseFromString(await response.text(), "application/xml");
+      const nodes = (el, tag) => [...el.getElementsByTagNameNS("DAV:", tag)];
+      if (!nodes(xml, "multistatus").length)
+        throw Error("Expected a Nextcloud folder. Check the public link.");
+      const entries = [];
+      const parent = decodeURIComponent(new URL(dav + key).pathname);
+      for (const node of nodes(xml, "response")) {
+        const href = nodes(node, "href")[0]?.textContent;
+        if (!href) continue;
+        const path = decodeURIComponent(new URL(href, dav + key).pathname);
+        if (!path.startsWith(parent)) continue;
+        const name = path.slice(parent.length).replace(/\/$/, "");
+        if (!name || name.includes("/") || name.includes("\\") || name === "." || name === "..")
+          continue;
+        const folder = !!nodes(node, "collection").length;
+        const type = nodes(node, "getcontenttype")[0]?.textContent || "";
+        if (!folder && (projects ? !/\.fotoflex$/i.test(name) : !type.startsWith("image/")))
+          continue;
+        const entry = key + encodeURIComponent(name) + (folder ? "/" : "");
+        const params = new URLSearchParams({
+          file: "/" + decodeURIComponent(entry),
+          x: 320,
+          y: 320,
+          a: 1,
+        });
+        entries.push({
+          key: entry,
+          name,
+          folder,
+          type,
+          thumbnail: async (signal) =>
+            (
+              await access(
+                base + "/index.php/apps/files_sharing/publicpreview/" + token + "?" + params,
+                signal,
+              )
+            ).blob(),
+          read: (signal) => access(dav + entry, signal),
+          download: async (signal) => (await access(dav + entry, signal)).blob(),
+        });
+      }
+      return entries;
+    },
+    {
+      async upload(file, signal) {
+        await access(dav + encodeURIComponent(file.name), signal, {
+          method: "PUT",
+          headers: { "If-None-Match": "*", "X-Requested-With": "XMLHttpRequest" },
+          body: file,
+        });
       },
-      body: '<propfind xmlns="DAV:"><prop><resourcetype/><getcontenttype/></prop></propfind>',
-    });
-    const xml = new DOMParser().parseFromString(await response.text(), "application/xml");
-    const nodes = (el, tag) => [...el.getElementsByTagNameNS("DAV:", tag)];
-    if (!nodes(xml, "multistatus").length)
-      throw Error("Expected a Nextcloud folder. Check the public link.");
-    const entries = [];
-    const parent = decodeURIComponent(new URL(dav + key).pathname);
-    for (const node of nodes(xml, "response")) {
-      const href = nodes(node, "href")[0]?.textContent;
-      if (!href) continue;
-      const path = decodeURIComponent(new URL(href, dav + key).pathname);
-      if (!path.startsWith(parent)) continue;
-      const name = path.slice(parent.length).replace(/\/$/, "");
-      if (!name || name.includes("/") || name.includes("\\") || name === "." || name === "..")
-        continue;
-      const folder = !!nodes(node, "collection").length;
-      const type = nodes(node, "getcontenttype")[0]?.textContent || "";
-      if (!folder && !type.startsWith("image/")) continue;
-      const entry = key + encodeURIComponent(name) + (folder ? "/" : "");
-      const params = new URLSearchParams({
-        file: "/" + decodeURIComponent(entry),
-        x: 320,
-        y: 320,
-        a: 1,
-      });
-      entries.push({
-        key: entry,
-        name,
-        folder,
-        type,
-        thumbnail: async (signal) =>
-          (
-            await access(
-              base + "/index.php/apps/files_sharing/publicpreview/" + token + "?" + params,
-              signal,
-            )
-          ).blob(),
-        download: async (signal) => (await access(dav + entry, signal)).blob(),
-      });
-    }
-    return entries;
-  });
+    },
+  );
 }

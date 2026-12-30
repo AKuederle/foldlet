@@ -30,7 +30,7 @@ export function loadGoogle() {
   }));
 }
 
-export async function connectDrive(signal) {
+async function authorize(signal) {
   const token = await new Promise((resolve, reject) => {
     const fail = () =>
       reject(Error("Google sign-in failed or was cancelled. Allow pop-ups and try again."));
@@ -47,45 +47,52 @@ export async function connectDrive(signal) {
   signal.throwIfAborted();
   const headers = { Authorization: "Bearer " + token };
   const picker = window.google.picker;
+  const builder = () =>
+    new picker.PickerBuilder().setAppId(appId).setDeveloperKey(apiKey).setOAuthToken(token);
+  return { headers, picker, builder };
+}
+
+function select(builder, signal) {
+  const picker = window.google.picker;
+  return new Promise((resolve, reject) => {
+    // Picker appends its iframe to body, outside any native modal's active subtree.
+    const modal = document.querySelector("dialog[open]");
+    const instance = builder
+      .setCallback((result) => {
+        if (result.action === picker.Action.PICKED) finish(result.docs);
+        else if (result.action === picker.Action.CANCEL) finish();
+      })
+      .build();
+    function cancel() {
+      finish();
+    }
+    function finish(docs) {
+      signal.removeEventListener("abort", cancel);
+      instance.dispose();
+      if (modal?.isConnected && !modal.open) modal.showModal();
+      if (docs?.length) resolve(docs);
+      else reject(Error("Selection cancelled."));
+    }
+    signal.addEventListener("abort", cancel);
+    modal?.close();
+    instance.setVisible(true);
+  });
+}
+
+export async function connectDrive(signal) {
+  const { headers, picker, builder: build } = await authorize(signal);
   function pick(signal, parent) {
-    return new Promise((resolve, reject) => {
-      const photos = new picker.DocsView(picker.ViewId.DOCS_IMAGES).setIncludeFolders(true);
-      if (parent) photos.setParent(parent);
-      const builder = new picker.PickerBuilder()
-        .setAppId(appId)
-        .setDeveloperKey(apiKey)
-        .setOAuthToken(token)
-        .enableFeature(picker.Feature.MULTISELECT_ENABLED);
-      if (!parent)
-        builder.addView(
-          new picker.DocsView(picker.ViewId.FOLDERS)
-            .setIncludeFolders(true)
-            .setSelectFolderEnabled(true)
-            .setMimeTypes(folderType),
-        );
-      // Picker appends its iframe to body, outside any native modal's active subtree.
-      const modal = document.querySelector("dialog[open]");
-      const instance = builder
-        .addView(photos)
-        .setCallback((result) => {
-          if (result.action === picker.Action.PICKED) finish(result.docs);
-          else if (result.action === picker.Action.CANCEL) finish();
-        })
-        .build();
-      function cancel() {
-        finish();
-      }
-      function finish(docs) {
-        signal.removeEventListener("abort", cancel);
-        instance.dispose();
-        if (modal?.isConnected && !modal.open) modal.showModal();
-        if (docs?.length) resolve(docs);
-        else reject(Error("Selection cancelled."));
-      }
-      signal.addEventListener("abort", cancel);
-      modal?.close();
-      instance.setVisible(true);
-    });
+    const photos = new picker.DocsView(picker.ViewId.DOCS_IMAGES).setIncludeFolders(true);
+    if (parent) photos.setParent(parent);
+    const builder = build().enableFeature(picker.Feature.MULTISELECT_ENABLED);
+    if (!parent)
+      builder.addView(
+        new picker.DocsView(picker.ViewId.FOLDERS)
+          .setIncludeFolders(true)
+          .setSelectFolderEnabled(true)
+          .setMimeTypes(folderType),
+      );
+    return select(builder.addView(photos), signal);
   }
   function entry({ id, name, mimeType, thumbnailLink }) {
     return {
@@ -158,4 +165,76 @@ export async function connectDrive(signal) {
     },
     { choose: async (signal, key) => selection(await pick(signal, key)) },
   );
+}
+
+export async function openDriveProject(signal) {
+  const { headers, picker, builder } = await authorize(signal);
+  const view = new picker.DocsView(picker.ViewId.DOCS).setIncludeFolders(true);
+  const [file] = await select(builder().addView(view), signal);
+  if (!file.name.toLowerCase().endsWith(".fotoflex")) throw Error("Choose a .fotoflex project.");
+  return request(
+    api + "/" + encodeURIComponent(file.id) + "?alt=media&supportsAllDrives=true",
+    signal,
+    { headers },
+  );
+}
+
+export async function saveDriveProject(signal, makeFile) {
+  const { headers } = await authorize(signal);
+  const file = await makeFile();
+  const response = await request(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable",
+    signal,
+    {
+      method: "POST",
+      headers: {
+        ...headers,
+        "Content-Type": "application/json",
+        "X-Upload-Content-Type": file.type,
+        "X-Upload-Content-Length": String(file.size),
+      },
+      body: JSON.stringify({ name: file.name, mimeType: file.type }),
+    },
+  );
+  const session = new URL(response.headers.get("Location"));
+  if (session.origin !== "https://www.googleapis.com")
+    throw Error("Unexpected Drive upload location.");
+  let offset = 0;
+  let retries = 0;
+  let probe = false;
+  while (offset < file.size) {
+    const end = Math.min(file.size, offset + 8 * 1024 * 1024);
+    let result;
+    try {
+      result = await fetch(session, {
+        method: "PUT",
+        signal,
+        credentials: "omit",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        headers: {
+          ...headers,
+          "Content-Range": probe
+            ? "bytes */" + file.size
+            : "bytes " + offset + "-" + (end - 1) + "/" + file.size,
+        },
+        body: probe ? null : file.slice(offset, end, file.type),
+      });
+      if (result.ok) return file;
+      if (result.status === 308) {
+        const range = result.headers.get("Range")?.match(/^bytes=0-(\d+)$/);
+        const next = range ? Number(range[1]) + 1 : 0;
+        if (next > file.size || (next <= offset && ++retries > 3)) break;
+        offset = next;
+        probe = false;
+        continue;
+      }
+      if (result.status < 500) break;
+    } catch {
+      signal.throwIfAborted();
+    }
+    if (++retries > 3) break;
+    probe = true;
+  }
+  throw Error("Drive upload incomplete. Check your connection, storage and permissions.");
 }

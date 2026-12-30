@@ -1,3 +1,5 @@
+import { zipSync } from "fflate";
+import { ProjectCopies } from "./ProjectCopies";
 import { ConnectFolder, FolderBrowser } from "./Folder";
 import { original } from "./sources";
 import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from "react";
@@ -100,6 +102,11 @@ function Opening() {
     </div>
   );
 }
+
+if (import.meta.env.PROD && "serviceWorker" in navigator)
+  navigator.serviceWorker
+    .register("./sw.js")
+    .catch(() => toast.warning("Offline startup unavailable."));
 
 const root = createRootRoute({
   component: App,
@@ -233,15 +240,28 @@ function App() {
     store((all) => [project, ...all]);
     if (files.length) uploads.upload(files, project);
   }
+  async function restore(project, signal) {
+    const all = workspace.get();
+    try {
+      await save([project, ...all], signal);
+    } catch (error) {
+      throw Error(
+        error instanceof WorkspaceConflict
+          ? "Another tab changed the workspace. Reload before opening."
+          : "Could not save this project. Check browser storage.",
+      );
+    }
+    start(project, [], null);
+  }
   if (!projects.length)
     return (
       <div className="welcome">
-        <Setup brand={<Brand />} start={start} />
+        <Setup brand={<Brand />} start={start} restore={restore} />
       </div>
     );
-  return <Editor {...{ projects, store, folder, setFolder, uploads, start }} />;
+  return <Editor {...{ projects, store, folder, setFolder, uploads, start, restore }} />;
 }
-function Editor({ projects, store, folder, setFolder, uploads, start }) {
+function Editor({ projects, store, folder, setFolder, uploads, start, restore }) {
   const navigate = useNavigate(),
     view = useMatches({ select: (matches) => matches.at(-1).routeId }),
     printing = view === "/print";
@@ -762,7 +782,6 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
       const multi = size.pages.length > 1;
       let file;
       if (multi) {
-        const { zipSync } = await import("fflate");
         const files = {};
         for (const page of size.pages.keys()) {
           files[`Print ${page + 1} of ${size.pages.length}.jpg`] = new Uint8Array(
@@ -1127,6 +1146,15 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
           {modal === "Projects" && (
             <>
               <p>Saved automatically in this browser.</p>
+              <ProjectCopies
+                project={p}
+                disabled={uploads.busy || !ready}
+                open={async (project, signal) => {
+                  await restore(project, signal);
+                  show("");
+                  showDesign();
+                }}
+              />
               {projects.map((a) => (
                 <button
                   key={a.id}
