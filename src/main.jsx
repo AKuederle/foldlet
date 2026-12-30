@@ -231,7 +231,7 @@ function App() {
     cancelDraft();
     show((value) => (value === "photo" || value === "Select photo" ? "" : value));
     setTargets([]);
-  }, [index, mode, p.id]);
+  }, [index, mode, p.id, faces.length]);
   function cancelDraft() {
     const imported = draftImport.current;
     draftImport.current = null;
@@ -369,6 +369,10 @@ function App() {
     if (modal && modal !== "photo") dialog.current.showModal();
     else dialog.current?.close();
   }, [modal]);
+  useEffect(() => {
+    if (modal === "Face options")
+      dialog.current.querySelector("[data-current=true]")?.scrollIntoView({ block: "nearest" });
+  }, [modal, faces.length]);
   useEffect(() => {
     if (!ready) return;
     function prepare() {
@@ -683,7 +687,11 @@ function App() {
                     onKeyDown={(e) => {
                       if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) {
                         e.preventDefault();
-                        moveFace(i, i + (e.key === "ArrowUp" ? -1 : 1));
+                        const next = i + (e.key === "ArrowUp" ? -1 : 1);
+                        moveFace(i, next);
+                        e.currentTarget.parentElement.children[next]
+                          ?.querySelector("button")
+                          ?.focus();
                       }
                     }}
                   >
@@ -1070,7 +1078,7 @@ function App() {
                   </button>
                 ))}
               </div>
-              {faces.slice(0, n).map((other, j) => {
+              {faces.map((other, j) => {
                 if (j === index || !other.tiles.some((t) => !t.empty)) return null;
                 return (
                   <div key={j}>

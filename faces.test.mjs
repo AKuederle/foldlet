@@ -2,7 +2,11 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch();
 try {
-  const p = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
+  const p = await browser.newPage({
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
   p.setDefaultTimeout(3000);
   const errors = [];
   p.on("pageerror", (error) => errors.push(error));
@@ -58,6 +62,65 @@ try {
   assert.equal((await state()).index, 7);
   await p.click('[aria-label="Edit photo"]');
   await p.waitForSelector("#detailPhoto");
+  await p.getByText("Cancel", { exact: true }).click();
+  await p.setViewportSize({ width: 360, height: 580 });
+  await open();
+  const current = await p.locator(".sortFace[data-current=true]").boundingBox();
+  const list = await p.locator(".faceScroll").boundingBox();
+  assert(current.y >= list.y - 1 && current.y + current.height <= list.y + list.height + 1);
+  await p.click('[title="Close"]');
+  const before = await state();
+  await p.locator(".row button:first-child").nth(3).focus();
+  await p.keyboard.press("Alt+ArrowUp");
+  await p.keyboard.press("Alt+ArrowUp");
+  assert.deepEqual((await state()).faces[1], before.faces[3]);
+  async function drop(wait = false) {
+    await p.evaluate(async (wait) => {
+      const dt = new DataTransfer();
+      dt.items.add(
+        new File([await (await fetch("Forest.jpg")).blob()], "test.jpg", { type: "image/jpeg" }),
+      );
+      if (wait) {
+        const decode = Image.prototype.decode;
+        Image.prototype.decode = async function () {
+          await new Promise((resolve) => (window.release = resolve));
+          return decode.call(this);
+        };
+      }
+      document
+        .querySelectorAll(".row")[3]
+        .dispatchEvent(
+          new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }),
+        );
+    }, wait);
+  }
+  await drop();
+  await p.waitForFunction(() =>
+    JSON.parse(localStorage["foldlet.workspace"])[0].faces[3].tiles.some(
+      (t) => t.name === "test.jpg",
+    ),
+  );
+  const prior = await state();
+  await plus.tap();
+  await drop(true);
+  await p.waitForFunction(() => window.release);
+  await p.click('[aria-label="Undo"]');
+  await p.evaluate(() => window.release());
+  await p.getByText(/destination changed/).waitFor();
+  assert.deepEqual((await state()).faces, prior.faces);
+  await p.waitForFunction(
+    () =>
+      new Promise((resolve) => {
+        const db = indexedDB.open("foldlet");
+        db.onsuccess = () => {
+          const req = db.result.transaction("photos").objectStore("photos").count();
+          req.onsuccess = () => {
+            db.result.close();
+            resolve(req.result === 1);
+          };
+        };
+      }),
+  );
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

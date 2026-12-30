@@ -1,4 +1,4 @@
-import { useRef, useLayoutEffect } from "react";
+import { useRef } from "react";
 import {
   DndContext,
   closestCenter,
@@ -73,15 +73,22 @@ export function FaceOrder({ faces, n, index, move, add, edit, select, clear, thu
     if (!keys.current.has(face)) keys.current.set(face, crypto.randomUUID());
     return keys.current.get(face);
   });
-  const list = useRef();
-  useLayoutEffect(() => {
-    list.current.querySelector("[data-current=true]")?.scrollIntoView({ block: "nearest" });
-  }, [faces.length]);
+  const position = (target) => {
+    const i = ids.indexOf(target.id);
+    return "position " + (i + 1) + (i < n ? ", active" : ", inactive");
+  };
+  const announcements = {
+    onDragStart: ({ active }) => "Picked up face " + (ids.indexOf(active.id) + 1),
+    onDragOver: ({ over }) => (over ? "Over " + position(over) : "Outside the face list"),
+    onDragEnd: ({ over }) => (over ? "Dropped at " + position(over) : "Move canceled"),
+    onDragCancel: () => "Move canceled",
+  };
   return (
     <div className="faceOrder">
       <p>Drag to reorder. Only the first {n} faces appear in preview and print.</p>
-      <div className="faceScroll" ref={list}>
+      <div className="faceScroll">
         <DndContext
+          accessibility={{ announcements }}
           sensors={sensors}
           collisionDetection={closestCenter}
           onDragEnd={({ active, over }) => {
