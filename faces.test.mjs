@@ -88,9 +88,12 @@ try {
   const original = await state();
   const remove = async (i) => {
     await p.click('[aria-label="Actions for face ' + i + '"]');
-    await p.click('[aria-label="Delete face ' + i + '"]');
+    const trash = p.locator('[aria-label="Delete face ' + i + '"]');
+    const box = await trash.boundingBox();
+    await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await p
       .locator(".faceSheet [data-sonner-toast]")
+      .filter({ hasText: "Face " + i + " deleted" })
       .first()
       .getByText("Undo", { exact: true })
       .waitFor();

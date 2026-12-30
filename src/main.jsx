@@ -372,7 +372,7 @@ function App() {
     return null;
   }
   const latest = useRef();
-  latest.current = { p, record, modal, undo };
+  latest.current = { p, record, modal, undo, cancelDraft };
   // Native modal dialogs make every element outside them inert. Move the
   // shared toast host without remounting Sonner or losing pending actions.
   const [toastHost] = useState(() => document.createElement("div"));
@@ -614,13 +614,15 @@ function App() {
     const remaining = fillFaces(faces.toSpliced(i, 1), n);
     if (deletion.current) toast.dismiss(deletion.current.id);
     const id = toast("Face " + (i + 1) + " deleted", {
+      position: "top-center",
       action: {
         label: "Undo",
         onClick: () => {
-          if (latest.current.p.faces !== remaining) return;
+          if (deletion.current?.id !== id || latest.current.p.faces !== deletion.current.faces)
+            return;
           if (latest.current.modal === "Select photo" || latest.current.modal === "photo") {
             show("");
-            cancelDraft();
+            latest.current.cancelDraft();
           }
           latest.current.undo();
         },

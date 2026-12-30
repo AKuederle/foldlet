@@ -1999,6 +1999,10 @@ dialog {
   border-radius: 0;
   opacity: 1;
 }
+/* Let the revealed action receive taps even while the row is sliding. */
+#body .removeFace:enabled {
+  z-index: 2;
+}
 .removeFace:focus-visible {
   outline: 2px solid #222;
   outline-offset: -4px;

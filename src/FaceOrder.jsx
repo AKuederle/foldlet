@@ -29,7 +29,37 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, ex
     isDragging,
   } = useSortable({ id });
   const drag = useRef(),
-    suppress = useRef(false);
+    suppress = useRef(false),
+    trash = useRef();
+  // Browsers may suppress click after a swipe, or retarget it to the
+  // next row when the tapped one disappears. Handle a stationary tap once.
+  useLayoutEffect(() => {
+    if (!expanded) return;
+    const button = trash.current;
+    let start;
+    function begin(e) {
+      start = e.touches.length === 1 ? e.touches[0] : null;
+    }
+    function finish(e) {
+      if (!e.cancelable) return;
+      e.preventDefault();
+      const end = e.changedTouches[0];
+      if (
+        start &&
+        end.identifier === start.identifier &&
+        Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) < 10 &&
+        button.contains(document.elementFromPoint(end.clientX, end.clientY))
+      )
+        button.click();
+      start = null;
+    }
+    button.addEventListener("touchstart", begin, { passive: true });
+    button.addEventListener("touchend", finish, { passive: false });
+    return () => {
+      button.removeEventListener("touchstart", begin);
+      button.removeEventListener("touchend", finish);
+    };
+  }, [expanded]);
   const [offset, setOffset] = useState(null);
 
   function swipeStart(e) {
@@ -132,6 +162,7 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, ex
         aria-label={"Delete face " + (i + 1)}
         hidden={!expanded && !offset}
         disabled={!expanded}
+        ref={trash}
         onClick={remove}
       >
         <Trash2 />
