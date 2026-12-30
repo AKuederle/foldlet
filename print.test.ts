@@ -7,6 +7,54 @@ const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
   page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    const proto = CanvasRenderingContext2D.prototype,
+      draw = proto.fillText;
+    proto.fillText = function (text, x, y, ...rest) {
+      if (this.canvas.width === 1600 && this.canvas.height === 780) {
+        const { x: u, y: v } = this.getTransform().transformPoint({ x, y });
+        const data = this.canvas.dataset;
+        data.labels = (data.labels ?? "") + text + " ";
+        const color = (x: number, y: number) =>
+          Array.from(this.getImageData(x, y, 1, 1).data)
+            .slice(0, 3)
+            .join(",");
+        if (u < 800) {
+          if (color(u, v) === "255,229,207") data.backs = (data.backs ?? "") + text + " ";
+          if (color(u, v) === "179,53,18") data.pinch = (data.pinch ?? "") + text + " ";
+        }
+      }
+      draw.call(this, text, x, y, ...rest);
+    };
+  });
+  async function checkDiagram(pair: string[]) {
+    const canvas = page.locator(".joinDiagram canvas");
+    await canvas.waitFor();
+    const ids = ["A", "B", "C"].flatMap((letter) => pair.map((id) => letter + id));
+    const data = await canvas.evaluate((canvas) => {
+      const c = (canvas as HTMLCanvasElement).getContext("2d")!;
+      const joins = Array.from({ length: 6 }, (_, i) => {
+        const angle = (i * Math.PI) / 3;
+        return (
+          Array.from(
+            c.getImageData(400 + 145 * Math.cos(angle), 390 + 145 * Math.sin(angle), 1, 1).data,
+          ).join(",") === "0,103,153,255"
+        );
+      });
+      const { labels, backs, pinch } = (canvas as HTMLCanvasElement).dataset;
+      return { labels, backs, pinch, joins };
+    });
+    assert.deepEqual(
+      data.labels
+        ?.trim()
+        .split(" ")
+        .filter((t) => t.length > 1),
+      ids,
+    );
+    assert.equal(data.backs?.trim() ?? "", ids.filter((id) => id.includes("′")).join(" "));
+    assert.equal(data.pinch?.trim(), "2 4 6");
+    assert.deepEqual(data.joins, [true, false, true, false, true, false]);
+  }
   await page.goto(process.argv[2] ?? "http://localhost:4173/");
   await page.getByRole("button", { name: "Open example" }).click();
   await page.getByRole("link", { name: "Print", exact: true }).click();
@@ -65,7 +113,7 @@ try {
     await page.click("#help");
     await page.waitForSelector("#diagram canvas");
     assert.equal(await page.locator("#stripMap canvas").count(), 1);
-    await page.locator(".joinDiagram canvas").waitFor();
+    await checkDiagram(["′2", "′3"]);
     assert((await page.locator(".guideSteps").allInnerTexts()).join(" ").includes("A3 to B1"));
     await page.keyboard.press("Escape");
   }
@@ -77,6 +125,9 @@ try {
       localStorage[key] = JSON.stringify([{ ...project, n, format: 0, diameter: 80 }]);
     }, n);
     await page.reload();
+    await page.click("#help");
+    await checkDiagram(n === 4 ? ["′2", "4"] : ["3", "6"]);
+    await page.keyboard.press("Escape");
     for (const name of ["Taping", "Folding"]) {
       await page.getByRole("radio", { name }).click();
       const event = page.waitForEvent("download");

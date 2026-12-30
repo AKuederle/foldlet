@@ -1,6 +1,6 @@
 import type { Project } from "./domain";
 import { type Model, point } from "./model";
-import { finishedSize, formats, geometry } from "./print";
+import { finishedSize, formats, geometry, panelColor } from "./print";
 import { path, projectPanels, triangle } from "./render";
 
 type Step = [string, string];
@@ -139,11 +139,11 @@ export function joinDiagram(project: Project, model: Model) {
         const [a, b] = point(i + 0.5);
         c.beginPath();
         c.arc(a * 0.57, b * 0.57, 0.17, 0, 2 * Math.PI);
-        c.fillStyle = "white";
+        const panel = pieces.find(({ pic }) => pic.face === 0 && pic.sector === i)!;
+        c.fillStyle = panelColor(panel.back);
         c.fill();
         c.fillStyle = "#262626";
         c.font = "bold .145px sans-serif";
-        const panel = pieces.find(({ pic }) => pic.face === 0 && pic.sector === i)!;
         c.fillText(panel.name, a * 0.57, b * 0.57);
       }
       if (folded && i % 2 === 0) continue;

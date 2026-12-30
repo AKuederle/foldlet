@@ -473,6 +473,9 @@ export function geometry(model: Model, n: Variant, board: Board = packing(n)): P
     return [{ ...t, pts: winding(cell) === winding(t.pts) ? cell : [a, c, b] }];
   });
 }
+export function panelColor(back: boolean) {
+  return back ? "#ffe5cf" : "white";
+}
 function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
   strip.forEach(({ order, pts, name, back }, i) => {
     const [o, l, r] = order.map((v) => pts[v]);
@@ -514,7 +517,7 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
     }
     c.beginPath();
     c.arc(x, y, 0.182, 0, 2 * Math.PI);
-    c.fillStyle = back ? "#ffe5cf" : "white";
+    c.fillStyle = panelColor(back);
     c.fill();
     label(c, name, x, y + 0.05, 0.145, true, true);
   });
