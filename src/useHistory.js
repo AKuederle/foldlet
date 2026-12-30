@@ -33,7 +33,8 @@ export function useHistory(project, change, enabled, onMove) {
         !(e.ctrlKey || e.metaKey) ||
         e.altKey ||
         e.key.toLowerCase() !== "z" ||
-        e.target.isContentEditable
+        e.target.isContentEditable ||
+        e.target.matches?.("input, textarea")
       )
         return;
       e.preventDefault();

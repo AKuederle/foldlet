@@ -16,14 +16,14 @@ export function source(label, root, list, extra = {}) {
     disconnect() {
       controller.abort();
       photoQueries.removeQueries({ queryKey: ["folder", id] });
-      if (extra.files) evictFiles(extra.files);
+      extra.cleanup?.();
     },
   };
 }
 
 export async function pickDirectory() {
   const handle = await window.showDirectoryPicker({ mode: "read" });
-  const files = [];
+  const listings = new Map();
   return source(
     "Device folder",
     { key: "", name: handle.name, handle },
@@ -34,16 +34,21 @@ export async function pickDirectory() {
         const { name } = entry;
         if (entry.kind === "directory")
           children.push({ key: key + name + "/", name, folder: true, handle: entry });
-        else if (/\.(jpe?g|png|webp|avif|gif)$/i.test(name)) {
-          const file = await entry.getFile();
+        else {
+          const file = await entry.getFile().catch(() => null);
           signal.throwIfAborted();
-          files.push(file);
+          if (!file?.type.startsWith("image/")) continue;
           children.push({ key: key + name, name, file });
         }
       }
+      evictFiles(listings.get(key) ?? []);
+      listings.set(
+        key,
+        children.filter((item) => item.file).map((item) => item.file),
+      );
       return children;
     },
-    { files },
+    { cleanup: () => listings.forEach(evictFiles) },
   );
 }
 
@@ -66,7 +71,7 @@ export function deviceFolder(selection) {
       }
       return [...children.values()];
     },
-    { files },
+    { cleanup: () => evictFiles(files) },
   );
 }
 

@@ -21,7 +21,7 @@ function usePreview(item, full, enabled = true) {
 }
 
 export function Thumbnail({ item }) {
-  if (item.download) return <CloudThumbnail item={item} />;
+  if (item.download) return <CloudThumbnail key={item.revision} item={item} />;
   if (!item.id && !item.file)
     return (
       <img
@@ -58,7 +58,7 @@ function useVisible(enabled = false) {
 function CloudThumbnail({ item }) {
   const [ref, visible] = useVisible();
   const { data } = useQuery({
-    queryKey: ["folder", item.source.id, item.key, "thumbnail"],
+    queryKey: ["folder", item.source.id, item.key, "thumbnail", item.revision],
     enabled: visible && !!item.thumbnail,
     retry: false,
     staleTime: Infinity,

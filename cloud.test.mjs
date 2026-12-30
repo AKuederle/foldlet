@@ -39,10 +39,37 @@ try {
       .fill("https://nc.example/root/index.php/s/" + token);
     await click("Connect Nextcloud");
   }
+  await page.route("https://lh3.googleusercontent.com/**", (route) => route.fulfill(jpeg));
   await mockGoogle(page, (route, url) => {
-    if (url.pathname.endsWith("/mock-file")) return route.fulfill(jpeg);
+    if (url.pathname.endsWith("/mock-file"))
+      return url.searchParams.has("fields")
+        ? route.fulfill({
+            headers,
+            json: { thumbnailLink: "https://lh3.googleusercontent.com/photo" },
+          })
+        : route.fulfill(jpeg);
+    if (url.searchParams.get("q")?.includes("nested"))
+      return route.fulfill({ headers, json: { files: [] } });
+    if (url.searchParams.get("pageToken") === "next")
+      return route.fulfill({
+        headers,
+        json: {
+          files: [
+            { id: "nested", name: "Inside", mimeType: "application/vnd.google-apps.folder" },
+            { id: "mock-file", name: "Allowed.jpg", mimeType: "image/jpeg" },
+          ],
+        },
+      });
     assert.match(url.searchParams.get("q"), /mock-folder/);
-    return route.fulfill({ headers, json: { files: [] } });
+    return route.fulfill({
+      headers,
+      json: {
+        nextPageToken: "next",
+        files: [
+          { name: "Hidden.jpg", mimeType: "image/jpeg", capabilities: { canDownload: false } },
+        ],
+      },
+    });
   });
   await page.goto(url);
   await click("Start blank");
@@ -60,12 +87,40 @@ try {
   await page.getByLabel("Preview Cloud peak.jpg").waitFor();
   assert.equal(requests.at(-1)[1], "/root/public.php/dav/files/privateToken/Trip/Cloud%20peak.jpg");
   await click("Disconnect folder");
+  await connect("cancel");
+  await click("Trip");
+  const pending = Promise.withResolvers();
+  await page.route("**/cancel/Trip/*.jpg", (route) => pending.resolve(route));
+  await click("Import Cloud peak.jpg");
+  const held = await pending.promise;
+  await click("Disconnect folder");
+  await held.fulfill(jpeg);
   await connect("blocked");
   await page.getByText(/allow CORS/).waitFor();
   await click("Disconnect folder");
   assert.doesNotMatch(
     await page.evaluate(() => JSON.stringify(localStorage)),
     /privateToken|nc.example/,
+  );
+  assert.deepEqual(
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve) => {
+        const req = indexedDB.open("fotoflex");
+        req.onsuccess = () => resolve(req.result);
+      });
+      const counts = await Promise.all(
+        ["photos", "thumbnails"].map(
+          (name) =>
+            new Promise((resolve) => {
+              const req = db.transaction(name).objectStore(name).count();
+              req.onsuccess = () => resolve(req.result);
+            }),
+        ),
+      );
+      db.close();
+      return counts;
+    }),
+    [1, 1],
   );
   await page.reload();
   await click("Project photos");
@@ -78,6 +133,9 @@ try {
     assert(!process.env.REQUIRE_DRIVE, "Supply the test Google build variables");
   } else {
     await click("Continue with Google");
+    await page.locator(".folderBrowser img").waitFor();
+    assert.equal(await page.getByLabel("Place Hidden.jpg").count(), 0);
+    await click("Inside");
     await page.getByText(/No accessible photos/).waitFor();
     await click("Choose files in Drive");
     await click("Place Selected.jpg");

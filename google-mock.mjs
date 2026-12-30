@@ -3,10 +3,10 @@ export async function mockGoogle(page, handler) {
   await page.route("https://accounts.google.com/gsi/client", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: `window.google = { accounts: { oauth2: { initTokenClient(opts) {
+      body: `(window.google ??= {}).accounts = { oauth2: { initTokenClient(opts) {
       if (opts.scope !== 'https://www.googleapis.com/auth/drive.file') throw Error('scope');
       return { requestAccessToken() { opts.callback({access_token:'mock-token'}) } };
-    } } } };`,
+    } } };`,
     }),
   );
   await page.route("https://apis.google.com/js/api.js", (route) =>
@@ -24,7 +24,7 @@ export async function mockGoogle(page, handler) {
             {id:'mock-folder',name:'Trips',mimeType:'application/vnd.google-apps.folder'}]});
         }
       }
-      window.google.picker={PickerBuilder:Builder, DocsView:Builder, ViewId:{},Feature:{},Action:{PICKED:'picked'}};
+      (window.google ??= {}).picker={PickerBuilder:Builder, DocsView:Builder, ViewId:{},Feature:{},Action:{PICKED:'picked'}};
       opts.callback();
     } };`,
     }),

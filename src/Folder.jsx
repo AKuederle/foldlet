@@ -71,6 +71,11 @@ export function ConnectFolder({ connect }) {
             <HardDrive />
             Device folder
           </Button>
+          {window.showDirectoryPicker && (
+            <Button variant="ghost" onClick={() => input.current.click()}>
+              Use directory input
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() => {
@@ -201,7 +206,9 @@ export function FolderBrowser({ folder, connect, children }) {
         ))}
       {query.data &&
         children(
-          query.data.filter((item) => !item.folder).map((item) => ({ ...item, source: folder })),
+          query.data
+            .filter((item) => !item.folder)
+            .map((item) => ({ ...item, revision: query.dataUpdatedAt, source: folder })),
         )}
     </div>
   );
