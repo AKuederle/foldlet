@@ -400,7 +400,7 @@ function connectedPlans(n: Variant) {
     return [[board([false, true])], [board([false]), board([true])]];
   });
 }
-export function runCount(pages: Board[]) {
+function runCount(pages: Board[]) {
   return (
     pages.reduce(
       (count, page) =>
@@ -414,6 +414,12 @@ export function runCount(pages: Board[]) {
     ) / 2
   );
 }
+export function foldingJoins(n: Variant, pages: Board[]) {
+  if (!pages.length || "triangles" in pages[0]) return [];
+  if ("items" in pages[0]) return [n, 2 * n, 3 * n];
+  return runCount(pages) === 2 ? [2 * n] : [];
+}
+
 const plans = new Map<string, { pages: (StripBoard | ChainBoard)[]; max: number }[]>();
 function layouts(n: Variant, format: number) {
   const key = n + "-" + format;
@@ -628,10 +634,12 @@ export function cornerMarks(
 function drawKey(
   c: CanvasRenderingContext2D,
   strip: Piece[],
-  loose: boolean,
+  joins: number[],
   numbers: Map<Picture, string>,
 ) {
   strip.forEach(({ order, pts, pic }, i) => {
+    const number = numbers.get(pic)!;
+    const position = parseInt(number, 10);
     const [o, l, r] = order.map((v) => pts[v]);
     for (const [a, b, crease] of [
       [l, r, false],
@@ -646,7 +654,7 @@ function drawKey(
       c.lineWidth = 0.022;
       c.strokeStyle = "white";
       c.stroke();
-      if (strip.length > 1 && a === o && !crease) {
+      if (a === o && !crease && joins.includes(b === l ? position - 1 : position)) {
         c.lineWidth = 0.035;
         c.strokeStyle = "#006799";
         c.stroke();
@@ -660,8 +668,8 @@ function drawKey(
     c.setLineDash([]);
     const x = (o[0] + l[0] + r[0]) / 3,
       y = (o[1] + l[1] + r[1]) / 3;
-    cornerMarks(c, pts, pic, loose || i === 0 || i === strip.length - 1);
-    sideBadge(c, x, y, numbers.get(pic)!, pic);
+    cornerMarks(c, pts, pic, true);
+    sideBadge(c, x, y, number, pic);
   });
 }
 function drawFinish(c: CanvasRenderingContext2D, board: Board, strips: Piece[][], scale: number) {
@@ -723,7 +731,8 @@ export function sheet(
     for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale, 0.7 / scale);
   if (guide) {
     const numbers = pieceNumbers(model, project);
-    for (const strip of strips) drawKey(c, strip, project.printStyle === "taping", numbers);
+    const joins = foldingJoins(n, size.pages);
+    for (const strip of strips) drawKey(c, strip, joins, numbers);
   } else drawFinish(c, board, strips, size.scale);
   return canvas;
 }

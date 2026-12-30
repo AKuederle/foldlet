@@ -12,7 +12,7 @@ import {
   pieceNumbers,
   endNumber,
   sideBadge,
-  runCount,
+  foldingJoins,
 } from "./print";
 import { H, path, triangle } from "./render";
 
@@ -30,7 +30,7 @@ export function guideLegend(style: Project["printStyle"]) {
         ]
       : [
           ["fold", "Fold along thin lines. Keep triangles attached."],
-          ["end", "Thick line at the end of a piece to join"],
+          ["end", "Tape these edges together"],
           ["blank", "Unprinted side of an end piece"],
           ["cut", "Cut around the outside of each piece"],
         ]),
@@ -89,7 +89,7 @@ export function instructions(project: Project, model: Model) {
   const { n, printStyle, format } = project;
   const { pages, value, fits } = finishedSize(project);
   const tape = printStyle === "taping";
-  const count = tape || !fits ? 3 : runCount(pages);
+  const joins = foldingJoins(n, pages);
   const numbers = pieceNumbers(model, project);
   const end = endNumber(n);
   const pairCaption = `Overlap 1 and ${end}. Check both faces before you glue.`;
@@ -97,7 +97,7 @@ export function instructions(project: Project, model: Model) {
   const prep: Step[] = [
     [
       "What you’ll need",
-      `Thin paper, scissors, a ruler, removable paper labels and a glue stick${count > 1 ? " plus narrow, flexible tape" : ""}. Thick photo paper can be hard to fold.`,
+      `Thin paper, scissors, a ruler, removable paper labels and a glue stick${tape || joins.length ? " plus narrow, flexible tape" : ""}. Thick photo paper can be hard to fold.`,
     ],
     [
       "Print the photos at actual size",
@@ -133,7 +133,7 @@ export function instructions(project: Project, model: Model) {
     prep.push(
       [
         "Cut around the outside",
-        `Keep triangles connected along the thin lines. Crease each line both ways.${count === 3 ? ` Cut out ${end} on its own.` : ""}`,
+        `Keep triangles connected along the thin lines. Crease each line both ways.${joins.includes(3 * n) ? ` Cut out ${end} on its own.` : ""}`,
       ],
       [`Keep 1 and ${end} separate`, loose],
       [
@@ -141,13 +141,12 @@ export function instructions(project: Project, model: Model) {
         `Lay 2′ photo side down. Place 2 face up on top. Match each number to its primed partner through ${3 * n}. Align the creases and glue the blank backs of the matched pairs. Keep glue off the creases and both ends. Let dry flat.`,
       ],
     );
-  const joins = [n, 2 * n].slice(3 - count);
-  if (count === 3) joins.push(3 * n);
+
   const chain: Step[] = [
     [
-      tape || !joins.length ? "Check the chain" : "Join the pieces",
+      !joins.length ? "Check the chain" : "Join the pieces",
       `Start as shown under “Before folding”, with 1 on the left. ` +
-        (!tape && joins.length
+        (joins.length
           ? `Tape ${joins.map((i) => i + " to " + (i + 1)).join(", ")} edge to edge. `
           : "") +
         "Leave both ends free.",

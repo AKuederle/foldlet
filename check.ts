@@ -466,6 +466,7 @@ for (const [diameter, lengths] of [
 }
 const labels: string[] = [];
 const strokes: Point[][] = [];
+let blue = 0;
 let path: Point[] = [];
 
 const draws: { source: { width: number }; bounds: number[] }[] = [];
@@ -486,7 +487,9 @@ const ctx = new Proxy(
     lineTo(x: number, y: number) {
       path.push([x, y]);
     },
+    strokeStyle: "",
     stroke() {
+      if (this.strokeStyle === "#006799") blue++;
       strokes.push(path);
     },
     drawImage(source: { width: number }, ...bounds: number[]) {
@@ -499,6 +502,17 @@ const ctx = new Proxy(
   { get: (target, key) => Reflect.get(target, key) ?? (() => {}) },
 );
 stub("document", { createElement: () => ({ getContext: () => ctx }) });
+for (const [diameter, expected] of [
+  [40, 0],
+  [80, 4],
+  [100, 11],
+] as const) {
+  const settings = { ...create("Joins", 6), format: 0, printStyle: "folding" as const, diameter };
+  blue = 0;
+  sheet(settings, design(6), 140, true);
+  assert.equal(blue, expected);
+  dots.length = centreArcs.length = labels.length = 0;
+}
 for (const n of [3, 4, 6] as const) {
   const model = design(n);
   const project = create("Marks", n);
@@ -556,9 +570,7 @@ for (const n of [3, 4, 6] as const) {
           .flat()
           .map(({ pic, pts }) => pts[pic.uv.findIndex(([u, v]) => u === 0 && v === 0)]),
       );
-      const marked = geometry(model, n, page).flatMap((strip) =>
-        strip.filter((_, k) => printStyle === "taping" || k === 0 || k === strip.length - 1),
-      );
+      const marked = geometry(model, n, page).flat();
       assert.equal(dots.length, marked.length);
       for (const [j, [x, y]] of dots.splice(0).entries()) {
         const [u, v] = marked[j].pts[0];
