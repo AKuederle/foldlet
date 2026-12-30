@@ -5,12 +5,16 @@ import { useQuery } from "@tanstack/react-query";
 import { previewId, previewOptions } from "./thumbnails";
 import { toast } from "sonner";
 
+export function reportMissing({ name, id }) {
+  toast.error("Could not load " + name, { id: "preview-" + (id ?? name) });
+}
+
 function usePreview(item, full, enabled = true) {
   const { data, error } = useQuery({ ...previewOptions(item, full), enabled });
   const name = item.name ?? item.file?.name;
   const id = previewId(item);
   useEffect(() => {
-    if (error) toast.error("Could not load " + name, { id: "preview-" + id });
+    if (error) reportMissing({ name, id });
   }, [error, name, id]);
   return data;
 }

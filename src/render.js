@@ -137,7 +137,7 @@ export function triangle(c, pts, pic, faces, previewScale = 0) {
 const thumbnailCache = new WeakMap();
 const thumbSourceCache = new WeakMap();
 const THUMB_SOURCE_MAX = 768;
-let hexBaseCache = null;
+const hexBaseCache = new WeakMap();
 
 function thumbSource(img) {
   const w = img.naturalWidth || img.width;
@@ -219,12 +219,13 @@ export function draw(canvas, f, thumb = false, wedge) {
   let source;
   if (thumb) source = drawThumbnail(canvas, f, wedge);
   else {
-    source = hexBaseCache?.canvas ?? document.createElement("canvas");
-    if (hexBaseCache?.tiles !== f.tiles || source.width !== width || source.height !== height) {
+    const base = hexBaseCache.get(canvas);
+    source = base?.canvas ?? document.createElement("canvas");
+    if (base?.tiles !== f.tiles || source.width !== width || source.height !== height) {
       source.width = width;
       source.height = height;
       drawFaceHex(source, f, false, true);
-      hexBaseCache = { tiles: f.tiles, canvas: source };
+      hexBaseCache.set(canvas, { tiles: f.tiles, canvas: source });
     }
   }
   const c = canvas.getContext("2d");

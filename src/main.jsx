@@ -33,7 +33,14 @@ import {
   Ellipsis,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Library, PhotoActions, ProjectPhotos, Thumbnail, usePhotoUpload } from "./Library";
+import {
+  Library,
+  PhotoActions,
+  ProjectPhotos,
+  Thumbnail,
+  usePhotoUpload,
+  reportMissing,
+} from "./Library";
 import { createAtom, useAtom } from "@tanstack/react-store";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { evictFiles, photoQueries, previewId } from "./thumbnails";
@@ -80,9 +87,6 @@ import "./tools-polish.css";
 import "./setup.css";
 
 const Workspace = React.createContext(null);
-function reportMissing(name) {
-  toast.error("Could not load " + name);
-}
 
 const blockedMessage =
   "Close other fotoflex tabs on this device to finish opening your photos. This tab will continue automatically.";
@@ -105,7 +109,9 @@ const root = createRootRoute({
     const projects = initial();
     const missing = [];
     if (projects.length)
-      projects[0].faces = await restoreFaces(projects[0].faces, (name) => missing.push(name));
+      projects[0].faces = await restoreFaces(projects[0].faces, ({ name, id }) =>
+        missing.push({ name, id }),
+      );
     // Keep a single editable workspace across all child routes.
     // The atom closes over its initial value, so seed large images after creation.
     const workspace = createAtom([]);

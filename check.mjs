@@ -397,7 +397,7 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.js";
       name: `photo-${i}`,
     }));
     for (const tile of tiles) await decode(tile, new Blob(["test"]));
-    const restored = restoreFaces([{ tiles }], (name) => failures.push(name));
+    const restored = restoreFaces([{ tiles }], ({ name }) => failures.push(name));
     const flush = () => new Promise((resolve) => setImmediate(resolve));
     await flush();
     assert.equal(started.length, 3);
@@ -452,7 +452,7 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.js";
   };
   const failures = [];
   const tiles = ["good", "bad"].map((id) => ({ id, name: id }));
-  const [face] = await restoreFaces([{ tiles }], (name) => failures.push(name));
+  const [face] = await restoreFaces([{ tiles }], ({ name }) => failures.push(name));
   assert.deepEqual(failures, ["bad"]);
   assert.ok(face.tiles[0].img);
   assert.equal(face.tiles[1].unavailable, tiles[1]);

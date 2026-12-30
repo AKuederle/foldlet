@@ -165,13 +165,16 @@ async function seedProjects(page, photoFiles) {
   await page.reload();
   await page.waitForSelector("#hex");
   await page.waitForTimeout(150);
-  const seededInfo = await page.evaluate(() => {
-    const ws = JSON.parse(localStorage.getItem("fotoflex.workspace") || "[]");
-    return ws[0]?.faces?.map((f) => f.tiles.filter((t) => !t.empty).length);
-  });
-  if (!seededInfo || seededInfo.some((c) => c !== 6)) {
-    throw new Error("Unexpected seeded face counts: " + JSON.stringify(seededInfo));
-  }
+  await verifyFaces(page, FACE_COUNT);
+}
+
+async function verifyFaces(page, count) {
+  const labels = await page.locator("#rows .row small").allTextContents();
+  if (
+    labels.length !== count ||
+    labels.some((label) => !label || /^[0-5] of 6 filled$/.test(label))
+  )
+    throw new Error("Incomplete project " + JSON.stringify(labels));
 }
 
 async function runProfile(browser, photoFiles, profile) {
@@ -501,6 +504,7 @@ async function runProfile(browser, photoFiles, profile) {
         document.querySelector(".project span")?.textContent === target,
       targetName,
     );
+    await verifyFaces(page, targetName === "Large Beta" ? 6 : FACE_COUNT);
     switchProjectTimes.push(m.firstFrameMs);
   }
   results.projectSwitchCold = stats(switchProjectTimes.slice(0, 1));

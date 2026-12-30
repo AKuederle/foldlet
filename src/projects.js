@@ -243,7 +243,7 @@ export async function restoreFaces(faces, onError) {
         staticTasks.push(
           decode(tile)
             .then(({ img }) => images.set(key, img))
-            .catch(() => onError(tile.name)),
+            .catch(() => onError(tile)),
         );
       }
     }
@@ -255,13 +255,13 @@ export async function restoreFaces(faces, onError) {
     try {
       blobs = await photosBatch(local.map(([id]) => id));
     } catch {
-      for (const [, tile] of local) onError(tile.name);
+      for (const [, tile] of local) onError(tile);
       local.length = 0;
     }
     async function restorePhoto([key, tile]) {
       const blob = blobs.get(key);
       if (!blob) {
-        onError(tile.name);
+        onError(tile);
         return;
       }
       const img = new Image();
@@ -275,7 +275,7 @@ export async function restoreFaces(faces, onError) {
         });
         images.set(key, img);
       } catch {
-        onError(tile.name);
+        onError(tile);
       } finally {
         img.onload = img.onerror = null;
         URL.revokeObjectURL(url);
