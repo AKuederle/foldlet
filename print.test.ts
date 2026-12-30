@@ -97,6 +97,7 @@ try {
       }
       if (i < 3) {
         const copy = text.join(" ");
+        if (i === 0) assert(copy.includes("Face 1 C’2 C’3 A’2 A’3 B’2 B’3"));
         assert(
           copy.includes(
             i === 0 ? (name === "Taping" ? "Cut the triangles" : "Cut the strips") : "Open Face 3",
@@ -128,6 +129,17 @@ try {
         "https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf",
       ],
     );
+    const rows = page.locator(".faceKey tbody tr");
+    assert.equal(await rows.count(), 3);
+    assert.deepEqual(await rows.first().locator("th,td").allTextContents(), [
+      "Face 1",
+      "C′2",
+      "C′3",
+      "A′2",
+      "A′3",
+      "B′2",
+      "B′3",
+    ]);
     await checkDiagram(["′2", "′3"]);
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
     assert(guide.includes("A3 to B′1"));

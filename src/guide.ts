@@ -27,7 +27,7 @@ export function instructions(project: Project) {
     ],
     [
       "Find your first print on the maps",
-      "Turn the print to match its map. The labels appear only in this guide. A1 and A′1 are the two sides of the same piece. The orange dots show which corners go together.",
+      "Turn the print to match its map. “Face” matches the editor. A1 and A′1 mark the two sides of one piece. The orange dots show which corners go together. These labels appear only in the guide.",
     ],
   ];
   if (tape)

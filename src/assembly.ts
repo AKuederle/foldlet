@@ -9,7 +9,7 @@ import {
   references,
   adaptation,
 } from "./guide";
-import { finishedSize, formats, sheet } from "./print";
+import { finishedSize, faceKey, formats, sheet } from "./print";
 
 export async function assemblyPdf(project: Project, model: Model) {
   const pdf = await PDFDocument.create();
@@ -111,8 +111,8 @@ export async function assemblyPdf(project: Project, model: Model) {
         text(chainCaptions[i], x, top, 11, bold);
         await map(view, x, top + 7, i ? inner / 2 - 8 : inner, 148);
       }
-    } else await map(diagram, margin, 116, inner, diagram === "join" ? 180 : 212);
-    let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 355;
+    } else await map(diagram, margin, 116, inner, 180);
+    let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 320;
     for (const [i, [step, copy]] of steps.entries()) {
       text(String(i + 1).padStart(2, "0"), margin, y, 12, bold, accent);
       text(step, margin + 27, y, 12, bold);
@@ -128,6 +128,18 @@ export async function assemblyPdf(project: Project, model: Model) {
       }
       text(line, margin + 27, y, 10.5);
       y += 23;
+    }
+    if (diagram === "strips") {
+      const top = height - margin - 20 - 16 * n;
+      text("Find a triangle from the editor", margin, top - 21, 12, bold);
+      const column = (i: number) => margin + 104 + 70 * i;
+      text("Triangle", margin, top, 10, bold, muted);
+      for (let i = 0; i < 6; i++) text(String(i + 1), column(i), top, 10, bold, muted);
+      faceKey(model, n).forEach(({ face, triangles }, row) => {
+        const baseline = top + 16 * (row + 1);
+        text(face, margin, baseline, 10, bold);
+        triangles.forEach((id, i) => text(id.replace("′", "’"), column(i), baseline, 10));
+      });
     }
     if (diagram === "join") {
       text("Folding references", margin, 686, 12, bold);

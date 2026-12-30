@@ -546,10 +546,23 @@ for (const n of [3, 4, 6] as const) {
           2 * geometry(model, n, page).reduce((sum, run) => sum + run.length - 1, 0),
         );
     }
-    for (const page of plan.pages.keys()) sheet(settings, model, 140, true, page);
-    assert.deepEqual(labels.splice(0).sort(), expected);
+    for (const [i, page] of plan.pages.entries()) {
+      sheet(settings, model, 140, true, i);
+      assert.deepEqual(
+        labels.splice(0),
+        geometry(model, n, page).flatMap((strip) =>
+          strip.flatMap(({ name, pic }) => [name, "Face " + (pic.face + 1)]),
+        ),
+      );
+    }
     sheet(settings, model, 140, "strips");
-    assert.deepEqual(labels.splice(0).sort(), expected);
+    assert.deepEqual(
+      labels.splice(0).sort(),
+      [
+        ...expected,
+        ...Array.from({ length: 6 * n }, (_, i) => "Face " + (Math.floor(i / 6) + 1)),
+      ].sort(),
+    );
   }
 }
 {

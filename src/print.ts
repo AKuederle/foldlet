@@ -1,3 +1,4 @@
+import { faceName } from "./domain.ts";
 import type { Face, Point, Variant, PrintStyle } from "./domain.ts";
 import { tapeLimit, tapePages, type TapePage } from "./taping.ts";
 import type { Model } from "./model.ts";
@@ -17,7 +18,7 @@ type Board = StripBoard | ChainBoard | TapePage;
 type Piece = ReturnType<typeof stripGeometry>[number][number];
 import { flatStrip, horizontal } from "./strip.ts";
 import { design, start, section } from "./model.ts";
-import { triangle, H } from "./render.ts";
+import { triangle, H, tileFor } from "./render.ts";
 const din = "DIN paper",
   us = "North American paper",
   inch = "Photo prints · inches",
@@ -595,8 +596,18 @@ export function geometry(model: Model, n: Variant, board: Board = packing(n)): P
 export function panelColor(back: boolean) {
   return back ? "#ffe5cf" : "white";
 }
+export function faceKey(model: Model, n: Variant) {
+  const rows = Array.from({ length: n }, (_, i) => ({
+    face: faceName(i),
+    triangles: Array<string>(6),
+  }));
+  for (const { pic, name } of geometry(model, n).flat()) {
+    rows[pic.face].triangles[tileFor(pic.sector)] = name;
+  }
+  return rows;
+}
 function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
-  strip.forEach(({ order, pts, name, back }, i) => {
+  strip.forEach(({ order, pts, name, back, pic }, i) => {
     const [o, l, r] = order.map((v) => pts[v]);
     for (const [a, b, crease] of [
       [l, r, false],
@@ -635,10 +646,11 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
       c.stroke();
     }
     c.beginPath();
-    c.arc(x, y, 0.182, 0, 2 * Math.PI);
+    c.arc(x, y, 0.205, 0, 2 * Math.PI);
     c.fillStyle = panelColor(back);
     c.fill();
-    label(c, name, x, y + 0.05, 0.145, true, true);
+    label(c, name, x, y - 0.002, 0.139, true, true);
+    label(c, faceName(pic.face), x, y + 0.108, 0.09, true, true);
   });
 }
 function drawFinish(c: CanvasRenderingContext2D, board: Board, strips: Piece[][], scale: number) {

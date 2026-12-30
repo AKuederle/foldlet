@@ -1,4 +1,4 @@
-import { variant, type Face, type Variant } from "./domain";
+import { faceName, variant, type Face, type Variant } from "./domain";
 import type { UniqueIdentifier, Announcements } from "@dnd-kit/core";
 import { useRef, useState, useLayoutEffect } from "react";
 import {
@@ -182,7 +182,7 @@ function SortableFace({
         >
           {thumbnail}
           <span>
-            Face {i + 1}
+            {faceName(i)}
             <small>{title}</small>
           </span>
           {current && <Check />}

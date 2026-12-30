@@ -46,6 +46,9 @@ export function six<T>(items: T[]): Six<T> {
   if (!isSix(items)) throw Error("Expected six wedges");
   return items;
 }
+export function faceName(index: number) {
+  return "Face " + (index + 1);
+}
 export type Face<T = Tile> = { selected: number; tiles: Six<T> };
 export const printStyle = z.enum(["taping", "folding"]).default("taping");
 export type PrintStyle = z.infer<typeof printStyle>;

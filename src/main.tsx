@@ -1,5 +1,5 @@
 import { downloadFile } from "./download";
-import { six } from "./domain";
+import { six, faceName } from "./domain";
 import type {
   WorkspaceProject,
   Project,
@@ -105,7 +105,7 @@ import {
   references,
   adaptation,
 } from "./guide";
-import { formats, sheet, finishedSize } from "./print";
+import { faceKey, formats, sheet, finishedSize } from "./print";
 import { design } from "./model";
 import { FaceOrder } from "./FaceOrder";
 import { arrayMove } from "@dnd-kit/sortable";
@@ -879,7 +879,7 @@ function Editor({
   }
   function deleteFace(i: number) {
     const remaining = fillFaces(faces.toSpliced(i, 1), n);
-    const id = toast("Face " + (i + 1) + " deleted", {
+    const id = toast(faceName(i) + " deleted", {
       position: "top-center",
       action: {
         label: "Undo",
@@ -1016,7 +1016,7 @@ function Editor({
                   >
                     <button
                       aria-pressed={i === index}
-                      aria-label={"Face " + (i + 1) + (inactive ? ", inactive" : "")}
+                      aria-label={faceName(i) + (inactive ? ", inactive" : "")}
                       title={inactive ? "Inactive face · Edit" : "Edit face"}
                       onClick={() => {
                         change({ index: i });
@@ -1165,7 +1165,7 @@ function Editor({
           {modal === "Select photo" && (
             <>
               <p>
-                Face {index + 1} ·{" "}
+                {faceName(index)} ·{" "}
                 {targets.length === 6
                   ? "All 6 triangles"
                   : `${targets.length === 1 ? "Triangle" : "Triangles"} ${targets.map((i) => i + 1).join(", ")}`}
@@ -1237,7 +1237,7 @@ function Editor({
                 if (j === index || !other.tiles.some((t) => !t.empty)) return null;
                 return (
                   <div key={j}>
-                    <h3>From Face {j + 1}</h3>
+                    <h3>From {faceName(j)}</h3>
                     <div className="reuse">
                       {other.tiles.map((t, k) =>
                         t.empty ? null : (
@@ -1424,7 +1424,7 @@ function DesignView() {
                 </>
               ) : (
                 <>
-                  <strong>Face {index + 1}</strong>
+                  <strong>{faceName(index)}</strong>
                   {!f.empty && (
                     <button onClick={openEditor} title="Edit photo" aria-label="Edit photo">
                       <Pencil /> Edit
@@ -1580,6 +1580,29 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
           print maps.
         </p>
       )}
+      <table className="faceKey">
+        <caption>Find a triangle from the editor</caption>
+        <thead>
+          <tr>
+            <th scope="col">Triangle</th>
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <th key={i} scope="col">
+                {i}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {faceKey(model, p.n).map(({ face, triangles }) => (
+            <tr key={face}>
+              <th scope="row">{face}</th>
+              {triangles.map((id) => (
+                <td key={id}>{id}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
       <h3>Prepare the strips</h3>
       <Page p={p} model={model} guide="strips" />
       {steps(prep)}
