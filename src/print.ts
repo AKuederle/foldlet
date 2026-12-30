@@ -613,6 +613,47 @@ export function sideBadge(
 export function triangleName(pic: Picture) {
   return faceLetter(pic.face) + (tileFor(pic.sector) + 1);
 }
+// A physical alignment mark stays on vertex 0 when a piece turns over.
+// The face centre, in contrast, follows the photo's own editor coordinates.
+export function alignmentDot(c: CanvasRenderingContext2D, x: number, y: number) {
+  c.beginPath();
+  c.arc(x, y, 0.043, 0, Math.PI * 2);
+  c.fillStyle = "#ff681b";
+  c.fill();
+  c.strokeStyle = "white";
+  c.lineWidth = 0.037;
+  c.stroke();
+  c.strokeStyle = "#141414";
+  c.lineWidth = 0.018;
+  c.stroke();
+}
+export function faceArc(c: CanvasRenderingContext2D, x: number, y: number, angle: number) {
+  c.beginPath();
+  c.arc(x, y, 0.239, angle - Math.PI / 6, angle + Math.PI / 6);
+  c.strokeStyle = "white";
+  c.lineWidth = 0.055;
+  c.stroke();
+  c.strokeStyle = "#141414";
+  c.lineWidth = 0.024;
+  c.stroke();
+}
+export function cornerMarks(
+  c: CanvasRenderingContext2D,
+  pts: Point[],
+  pic: Picture | null,
+  match: boolean,
+) {
+  const x = (pts[0][0] + pts[1][0] + pts[2][0]) / 3,
+    y = (pts[0][1] + pts[1][1] + pts[2][1]) / 3;
+  if (pic) {
+    const [u, v] = pts[pic.uv.findIndex(([a, b]) => a === 0 && b === 0)];
+    faceArc(c, u, v, Math.atan2(y - v, x - u));
+  }
+  if (match) {
+    const [a, b] = pts[0];
+    alignmentDot(c, a + 0.23 * (x - a), b + 0.23 * (y - b));
+  }
+}
 function drawKey(
   c: CanvasRenderingContext2D,
   strip: Piece[],
@@ -648,15 +689,7 @@ function drawKey(
     c.setLineDash([]);
     const x = (o[0] + l[0] + r[0]) / 3,
       y = (o[1] + l[1] + r[1]) / 3;
-    if (loose || i === 0 || i === strip.length - 1) {
-      c.beginPath();
-      c.arc(pts[0][0] * 0.85 + x * 0.15, pts[0][1] * 0.85 + y * 0.15, 0.038, 0, Math.PI * 2);
-      c.fillStyle = "#ff5429";
-      c.fill();
-      c.strokeStyle = "white";
-      c.lineWidth = 0.012;
-      c.stroke();
-    }
+    cornerMarks(c, pts, pic, loose || i === 0 || i === strip.length - 1);
     sideBadge(c, x, y, numbers.get(pic)!, pic);
   });
 }

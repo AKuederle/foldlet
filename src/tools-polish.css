@@ -307,3 +307,23 @@ dialog:has(.chainDiagram) > .between {
   left: 0;
   width: fit-content;
 }
+
+.assemblyLegend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  padding: 0;
+  margin: 12px 0 22px;
+  gap: 8px 14px;
+}
+.assemblyLegend li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.assemblyLegend canvas {
+  display: block;
+  width: 52px;
+  height: 26px;
+}

@@ -1,9 +1,109 @@
 import { horizontal, stripStages, tapeChain } from "./strip";
 import type { Variant, Project } from "./domain";
 import { type Model, point } from "./model";
-import { finishedSize, formats, geometry, pieceNumbers, sideBadge, runCount } from "./print";
+import {
+  alignmentDot,
+  faceArc,
+  cornerMarks,
+  finishedSize,
+  formats,
+  geometry,
+  pieceNumbers,
+  sideBadge,
+  runCount,
+} from "./print";
 import { path, projectPanels, triangle } from "./render";
 
+export function guideLegend(style: Project["printStyle"]) {
+  const tape = style === "taping";
+  return [
+    ["1 / 1′", "1 and 1′ are two sides of the same piece"],
+    ["A3", "A3 means Face A, triangle 3 in the editor"],
+    ["dot", "Match ringed dots when gluing both sides"],
+    ["arc", "The arc marks the tip at the centre of the face"],
+    ...(tape
+      ? [
+          ["blank", "Unprinted side of an end piece"],
+          ["ticks", "Cut between matching ruler marks"],
+        ]
+      : [
+          ["fold", "Fold along thin lines. Keep triangles attached."],
+          ["end", "Thick line at the end of a piece to join"],
+          ["flap", "Keep the glue flap attached"],
+          ["cut", "Cut around the outside of each piece"],
+        ]),
+    ["ridge", "Pinch up towards corners 1, 3 and 5"],
+    ["valley", "Bring corners 2, 4 and 6 together underneath"],
+  ] as const;
+}
+
+export function legendIcon(mark: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 192;
+  canvas.height = 96;
+  const c = canvas.getContext("2d")!;
+  c.fillStyle = "white";
+  c.fillRect(0, 0, 192, 96);
+  c.translate(96, 48);
+  c.scale(96, 96);
+  const line = (x: number, y: number, u: number, v: number, color: string, w: number) => {
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(u, v);
+    c.strokeStyle = color;
+    c.lineWidth = w;
+    c.stroke();
+  };
+  if (mark === "dot") {
+    c.scale(5.7, 5.7);
+    alignmentDot(c, 0, 0);
+  } else if (mark === "arc") {
+    line(0, -0.46, -0.53, 0.46, "#666", 0.04);
+    line(0, -0.46, 0.53, 0.46, "#666", 0.04);
+    c.scale(2.5, 2.5);
+    faceArc(c, 0, -0.184, Math.PI / 2);
+  } else if (mark === "ticks") {
+    for (const x of [-0.85, 0.35]) line(x, 0, x + 0.5, 0, "#333", 0.06);
+  } else if (mark === "fold" || mark === "end") {
+    line(-0.75, 0, 0.75, 0, mark === "fold" ? "#191919" : "#006799", mark === "fold" ? 0.05 : 0.17);
+  } else if (mark === "flap") {
+    path(c, [
+      [-0.85, 0.28],
+      [-0.54, -0.28],
+      [0.54, -0.28],
+      [0.85, 0.28],
+    ]);
+    c.fillStyle = "#ffe5cf";
+    c.fill();
+    c.strokeStyle = "#b33512";
+    c.lineWidth = 0.05;
+    c.stroke();
+  } else if (mark === "cut") {
+    path(c, [
+      [0, -0.45],
+      [-0.5, 0.4],
+      [0.5, 0.4],
+    ]);
+    c.fillStyle = "#666";
+    c.fill();
+  } else {
+    const corner = mark === "valley" || mark === "ridge";
+    if (corner) {
+      if (mark === "ridge") line(-0.95, 0, 0, 0, "#006799", 0.12);
+      c.fillStyle = mark === "ridge" ? "#454545" : "#b33512";
+      c.beginPath();
+      c.arc(0, 0, 0.43, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.scale(0.01, 0.01);
+    c.fillStyle = corner ? "white" : "#222";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.font = "bold 60px sans-serif";
+    c.fillText(corner ? (mark === "ridge" ? "1" : "2") : mark, 0, 0, 192);
+  }
+  return canvas;
+}
 type Step = [string, string];
 export function instructions(project: Project, model: Model) {
   const { n, printStyle, format } = project;
@@ -31,8 +131,8 @@ export function instructions(project: Project, model: Model) {
         : "Choose a larger paper size or a smaller diameter in Print first.",
     ],
     [
-      "1 and 1′ are the two sides of one triangle",
-      "Match each print to its map. Copy the large numbers and prime marks onto removable labels. Stick them clear of folds and edges. Mark the orange corners. A3 means Face A, triangle 3.",
+      "Label the photos before cutting",
+      "Match each print to its map. Copy the large numbers and prime marks onto removable labels. Stick them clear of folds and edges. Copy the ringed dots too.",
     ],
   ];
   if (tape)
@@ -43,11 +143,11 @@ export function instructions(project: Project, model: Model) {
       ],
       [
         "Keep 1 and 1′ separate",
-        `Set 1 and 1′ aside. Put 2′ face down and lay 2 face up on top. Match their marked corners and glue the blank backs together. Repeat through ${3 * n} and ${3 * n}′.`,
+        `Set 1 and 1′ aside. Put 2′ face down and lay 2 face up on top. Line up their ringed dots and glue the blank backs together. Repeat through ${3 * n} and ${3 * n}′.`,
       ],
       [
         "Lay out the chain",
-        `Start with 1 photo side up. Lay out 2 through ${3 * n} in order, numbers without primes facing up. At the far right, place 1′ ${n === 3 ? "photo side up" : "blank side up, with the photo against the table"}. Match the orange corners to the diagram.`,
+        `Start with 1 photo side up. Lay out 2 through ${3 * n} in order, numbers without primes facing up. At the far right, place 1′ ${n === 3 ? "photo side up" : "blank side up, with the photo against the table"}. Match the dots to the diagram.`,
       ],
       [
         "Tape neighbouring edges",
@@ -62,7 +162,7 @@ export function instructions(project: Project, model: Model) {
       ],
       [
         "Match the two sides",
-        `Lay the piece with 1′ photo side down. Place the piece with 1 face up on top. Line up the marked corners and creases. Match each number to its primed partner along the whole piece.`,
+        `Lay the piece with 1′ photo side down. Place the piece with 1 face up on top. Line up the dots and creases. Match each number to its primed partner along the whole piece.`,
       ],
       [
         "Leave room for the flap",
@@ -163,6 +263,7 @@ export function joinDiagram(project: Project, model: Model) {
     });
     for (const { pts, pic } of panels) {
       triangle(c, pts, pic, project.faces, 314);
+      if (!folded) cornerMarks(c, pts, pic, false);
       path(c, pts);
       c.strokeStyle = "white";
       c.lineWidth = 0.012;
@@ -251,22 +352,15 @@ export function chainDiagrams(project: Project, model: Model) {
       c.stroke();
       const x = t.pts.reduce((a, p) => a + p[0] / 3, 0),
         y = t.pts.reduce((a, p) => a + p[1] / 3, 0);
+      cornerMarks(
+        c,
+        t.pts,
+        blank ? null : pic,
+        index <= 1 && (tape || t === items[0] || t === items.at(-1)),
+      );
       sideBadge(c, x, y, numbers.get(pic)!, pic, blank);
     }
     for (const [i, t] of items.entries()) {
-      if (index <= 1 && tape) {
-        const [a, b, d] = t.pts;
-        c.beginPath();
-        c.arc(
-          a[0] * 0.9 + (b[0] + d[0]) * 0.05,
-          a[1] * 0.9 + (b[1] + d[1]) * 0.05,
-          0.038,
-          0,
-          Math.PI * 2,
-        );
-        c.fillStyle = "#ff5429";
-        c.fill();
-      }
       if (tape || (i !== 0 && i !== items.length - 1)) continue;
       const a = t.pts[0],
         b = t.pts[i === 0 ? 1 : 2];
@@ -276,10 +370,6 @@ export function chainDiagrams(project: Project, model: Model) {
       c.strokeStyle = "#006799";
       c.lineWidth = 0.04;
       c.stroke();
-      c.beginPath();
-      c.arc(...a, 0.05, 0, 2 * Math.PI);
-      c.fillStyle = "#ff5429";
-      c.fill();
     }
     canvas.setAttribute("aria-label", chainCaptions[index]);
     return canvas;

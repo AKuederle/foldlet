@@ -101,6 +101,8 @@ import {
   instructions,
   joinDiagram,
   chainDiagrams,
+  guideLegend,
+  legendIcon,
   chainCaptions,
   references,
   adaptation,
@@ -1581,6 +1583,20 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
           Select a compatible diameter and paper size in Print to see the individual print maps.
         </p>
       )}
+      <h3>Guide to the markings</h3>
+      <ul className="assemblyLegend">
+        {guideLegend(p.printStyle).map(([mark, description]) => (
+          <li key={mark}>
+            <span
+              aria-hidden="true"
+              ref={(el) => {
+                if (el) el.replaceChildren(legendIcon(mark));
+              }}
+            />
+            {description}
+          </li>
+        ))}
+      </ul>
       <h3>Match the photos</h3>
       <p>{orientation}</p>
       {diagrams(true)}

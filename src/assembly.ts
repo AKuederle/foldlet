@@ -13,6 +13,8 @@ import {
   instructions,
   joinDiagram,
   chainDiagrams,
+  guideLegend,
+  legendIcon,
   chainCaptions,
   references,
   adaptation,
@@ -88,7 +90,7 @@ export async function assemblyPdf(project: Project, model: Model) {
   const { prep, chain, folds, pairCaption, orientation } = instructions(project, model);
   const views = await Promise.all(chainDiagrams(project, model).map(embed));
   for (const [heading, caption, diagram, steps] of [
-    ["Match the photos", "Print maps start on page 4. " + orientation, "pairs", prep],
+    ["Guide to the markings", "Print maps start on page 4. " + orientation, "pairs", prep],
     [
       "Fold the chain",
       "Start on the left. Carry the entire free end with each fold.",
@@ -98,10 +100,18 @@ export async function assemblyPdf(project: Project, model: Model) {
     ["Close the loop and flex", pairCaption, "join", folds],
   ] as const) {
     const { text, map, page } = addPage(heading);
-    text(caption, margin, 106, 10, body, muted);
+    const legend = diagram === "pairs" ? guideLegend(printStyle) : [];
+    const shift = (legend.length / 2) * 22 + (legend.length ? 8 : 0);
+    for (const [i, [mark, description]] of legend.entries()) {
+      const x = margin + (i % 2) * (inner / 2 + 4),
+        top = 94 + Math.floor(i / 2) * 22;
+      await map(await embed(legendIcon(mark)), x, top, 36, 18);
+      text(description, x + 41, top + 12, 9.5);
+    }
+    text(caption, margin, 106 + shift, 10, body, muted);
     if (diagram === "pairs") {
       for (const i of [0, 1]) {
-        const top = 117 + i * 104;
+        const top = 117 + shift + i * 100;
         chainCaptions[i]
           .split(" ")
           .forEach((word, line) => text(word, margin, top + 45 + line * 13, 11, bold));
@@ -115,12 +125,12 @@ export async function assemblyPdf(project: Project, model: Model) {
         await map(views[i], x, top + 7, i ? inner / 2 - 8 : inner, 148);
       }
     } else await map(diagram, margin, 116, inner, 180);
-    let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 345;
-    const size = diagram === "pairs" ? 11 : 10.5;
+    let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 337 + shift;
+    const size = 10.5;
     for (const [i, [step, copy]] of steps.entries()) {
       text(String(i + 1).padStart(2, "0"), margin, y, 12, bold, accent);
       text(step, margin + 27, y, 12, bold);
-      y += diagram === "pairs" ? 18 : 16;
+      y += 16;
       let line = "";
       for (const word of copy.split(" ")) {
         const next = line ? line + " " + word : word;
@@ -131,7 +141,7 @@ export async function assemblyPdf(project: Project, model: Model) {
         } else line = next;
       }
       text(line, margin + 27, y, size);
-      y += 23;
+      y += diagram === "pairs" ? 20 : 23;
     }
     if (diagram === "join") {
       text("Folding references", margin, 686, 12, bold);

@@ -33,6 +33,9 @@ try {
     };
   });
   async function checkSides(n: number, tape: boolean) {
+    const legend = page.locator(".assemblyLegend");
+    assert.equal(await legend.locator("canvas").count(), tape ? 8 : 10);
+    assert((await legend.innerText()).includes("centre of the face"));
     const canvases = page.locator(".chainSides canvas");
     await canvases.first().waitFor();
     assert.equal(
@@ -132,7 +135,16 @@ try {
     let index = 1;
     for (const [i, p] of pdf.getPages().entries()) {
       const images = p.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
-      const count = i < 3 ? (i === 1 ? 3 : i === 0 ? 2 : 1) : Math.min(6, prints - index + 1);
+      const count =
+        i < 3
+          ? i === 1
+            ? 3
+            : i === 0
+              ? name === "Taping"
+                ? 10
+                : 12
+              : 1
+          : Math.min(6, prints - index + 1);
       assert.equal(images.keys().length, count);
 
       const streams = p.node.Contents();
@@ -152,6 +164,9 @@ try {
       if (i < 3) {
         const copy = text.join(" ");
         if (i === 0) {
+          assert(copy.includes("Guide to the markings"));
+          assert(copy.includes("Match ringed dots"));
+          assert(copy.includes("The arc marks"));
           assert(copy.includes("Before folding Flip over"));
           assert.equal(copy.includes("Both 1 and 1' start photo side up"), name === "Taping");
         }

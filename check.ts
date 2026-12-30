@@ -489,8 +489,12 @@ const strokes: Point[][] = [];
 let path: Point[] = [];
 
 const draws: { source: { width: number }; bounds: number[] }[] = [];
+const centreArcs: Point[] = [];
 const ctx = new Proxy(
   {
+    arc(x: number, y: number, _radius: number, start: number, end: number) {
+      if (Math.abs(end - start - Math.PI / 3) < 1e-8) centreArcs.push([x, y]);
+    },
     beginPath() {
       path = [];
     },
@@ -528,6 +532,7 @@ for (const n of [3, 4, 6] as const) {
       strokes.length = 0;
       sheet(settings, model, 300, false, i);
       assert.deepEqual(labels, []);
+      assert.deepEqual(centreArcs, []);
       assert.equal(strokes.length, "flap" in page && page.flap ? 2 : 1);
       const points = strokes[0];
       if ("cuts" in page) {
@@ -562,6 +567,12 @@ for (const n of [3, 4, 6] as const) {
 
     for (const [i, page] of plan.pages.entries()) {
       sheet(settings, model, 140, true, i);
+      assert.deepEqual(
+        centreArcs.splice(0),
+        geometry(model, n, page)
+          .flat()
+          .map(({ pic, pts }) => pts[pic.uv.findIndex(([u, v]) => u === 0 && v === 0)]),
+      );
       mappedPieces.push(...labels.filter((_, idx) => idx % 2 === 1));
       assert.deepEqual(
         labels.splice(0),
