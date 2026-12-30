@@ -59,6 +59,35 @@ try {
     await p.waitForSelector(".preview canvas");
     await p.getByRole("link", { name: "Print", exact: true }).click();
     await p.waitForSelector("#layout canvas");
+    const diameter = (label: string) => p.getByRole("radio", { name: label, exact: true });
+    const paper = p.locator("#layout-format");
+    assert(await diameter("20 cm").isChecked());
+    assert.equal(await paper.locator("option:checked").innerText(), "20 × 30 cm");
+    await paper.selectOption("2");
+    assert.equal(await p.getByRole("button", { name: /Fit on one/ }).count(), 0);
+    await diameter("15 cm").click();
+    assert(await p.locator("#go").isDisabled());
+    await paper.selectOption("0");
+    assert(await diameter("15 cm").isChecked());
+    assert.equal(await p.locator("#size-details strong").innerText(), "2 prints");
+    await diameter("20 cm").click();
+    assert.equal(await p.locator("#size-details strong").innerText(), "3 prints");
+    await diameter("Custom").click();
+    await p.locator("#layout-diameter").fill("11.67");
+    await paper.selectOption("2");
+    assert.equal(await p.locator("#layout-diameter").inputValue(), "11.67");
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await p.reload();
+    await p.waitForSelector("#layout-diameter");
+    assert.equal(await p.locator("#layout-diameter").inputValue(), "11.67");
+    const input = p.locator("#layout-diameter");
+    for (const value of ["15.5", "0.01"]) {
+      await input.selectText();
+      await input.pressSequentially(value);
+      assert.equal(await input.inputValue(), value);
+      assert(await diameter("Custom").isChecked());
+    }
+    await diameter("8 cm").click();
     await p.goBack();
     await p.waitForSelector(".preview canvas");
     assert.equal(await p.locator("nav a[aria-current=page]").innerText(), "3D preview");
@@ -100,21 +129,23 @@ try {
       const tab = await p.context().newPage();
       await tab.goto(p.url());
       await tab.waitForSelector("#layout canvas");
-      await p.locator("#layout-diameter").fill("42");
+      await p.getByText("Custom", { exact: true }).click();
+      await tab.getByText("Custom", { exact: true }).click();
+      await p.locator("#layout-diameter").fill("4.2");
       await p.waitForFunction(
         () => JSON.parse(localStorage["fotoflex.workspace"])[0].diameter === 42,
       );
-      await tab.locator("#layout-diameter").fill("45");
+      await tab.locator("#layout-diameter").fill("4.5");
       await tab.getByText(/Another tab changed/).waitFor({ timeout: 4000 });
       assert.equal(
         await tab.evaluate(() => JSON.parse(localStorage["fotoflex.workspace"])[0].diameter),
         42,
       );
-      await tab.locator("#layout-diameter").fill("42");
+      await tab.locator("#layout-diameter").fill("4.2");
       await tab.getByText(/Another tab changed/).waitFor({ state: "hidden", timeout: 4000 });
       await tab.getByRole("link", { name: "Design" }).click();
       await tab.waitForSelector("#hex");
-      await p.locator("#layout-diameter").fill("41");
+      await p.locator("#layout-diameter").fill("4.1");
       await p.waitForFunction(
         () => JSON.parse(localStorage["fotoflex.workspace"])[0].diameter === 41,
       );
@@ -157,6 +188,18 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   }
+  const six = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  await six.goto(url);
+  await six.getByRole("button", { name: "Start blank" }).click();
+  await six.getByText("Hexa-hexaflexagon", { exact: true }).click();
+  await six.getByRole("button", { name: "Continue" }).click();
+  await six.getByRole("button", { name: "Create project" }).click();
+  await six.getByRole("link", { name: "Print", exact: true }).click();
+  assert(await six.locator("#go").isDisabled());
+  await six.locator(".sizeWarning button").click();
+  await six.waitForSelector("#layout canvas");
+  assert(await six.getByRole("radio", { name: "20 cm" }).isChecked());
+  assert(await six.locator("#go").isEnabled());
 } finally {
   await browser.close();
 }

@@ -90,9 +90,9 @@ for (const n of [3, 4, 6] as const) {
   const pieces = geometry(m, n).flat();
   const { width, height } = packing(n);
   for (const format of formats.keys()) {
-    const { max, single, value } = finishedSize({ n, format });
+    const { max, value } = finishedSize({ n, format });
     const [, w, h] = formats[format];
-    assert.equal(value, single);
+    assert.equal(value, 200);
     let previous = 0;
     for (let i = 1; i <= Math.round(max * 10); i++) {
       const diameter = i / 10;
@@ -140,7 +140,7 @@ for (const n of [3, 4, 6] as const) {
       assert.equal(printed.size, 6 * n);
     }
     assert([1, 2, 3, 6].includes(previous));
-    assert.equal(finishedSize({ n, format }).pages.length, 1);
+    assert.equal(finishedSize({ n, format, diameter: 1 }).pages.length, 1);
     assert(!finishedSize({ n, format, diameter: max + 0.1 }).fits);
     assert(!finishedSize({ n, format, diameter: 0 }).fits);
     for (const diameter of [max, 35.5]) {
@@ -165,6 +165,9 @@ for (const n of [3, 4, 6] as const) {
 }
 for (const n of [3, 4, 6] as const) {
   const blank = create("Blank", n);
+  assert.equal(blank.diameter, 200);
+  assert.equal(formats[blank.format][0], "20 × 30 cm");
+  assert.equal(finishedSize(blank).pages.length, n === 6 ? 0 : 3);
   assert.equal(blank.faces.length, n);
   assert.equal(blank.n, n);
   assert.deepEqual(blank.library, []);

@@ -14,7 +14,7 @@ import {
   type Crop,
   type Variant,
 } from "./domain.ts";
-import { formats } from "./print.ts";
+import { defaultDiameter, defaultFormat, formats } from "./print.ts";
 import { createAtom } from "@tanstack/react-store";
 import { blankFace, sampleFace } from "./triangles.ts";
 
@@ -135,8 +135,8 @@ export function create(name: string, n: Variant): Project {
     id: crypto.randomUUID(),
     n,
     index: 0,
-    format: 2,
-    diameter: null,
+    format: defaultFormat,
+    diameter: defaultDiameter,
     library: [],
     faces: Array.from({ length: n }, blankFace),
   };
