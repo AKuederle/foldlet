@@ -4,9 +4,11 @@ import type { Model } from "./model.ts";
 type Format = [label: string, width: number, height: number, group: string, note?: string];
 type Size = { n: Variant; format: number; diameter?: number | null; printStyle: PrintStyle };
 type Slot = [strip: number, back: boolean, turns: number, x: number, y: number];
-type StripBoard = { width: number; height: number; rotate?: boolean; items: Slot[] };
+type Flap = { pts: Point[]; name: string };
+type StripBoard = { flap?: Flap; width: number; height: number; rotate?: boolean; items: Slot[] };
 type Template = [number, number, [number, number, number, number][]];
 type ChainBoard = {
+  flap?: Flap;
   width: number;
   height: number;
   runs: { shape: ReturnType<typeof horizontal>; offset: number; reverse: boolean; y: number }[];
@@ -14,7 +16,7 @@ type ChainBoard = {
 type Board = StripBoard | ChainBoard | TapePage;
 type Piece = ReturnType<typeof stripGeometry>[number][number];
 import { horizontal, stripStages } from "./strip.ts";
-import { start, section } from "./model.ts";
+import { design, start, section } from "./model.ts";
 import { triangle, H } from "./render.ts";
 const din = "DIN paper",
   us = "North American paper",
@@ -426,17 +428,67 @@ export function runCount(pages: Board[]) {
     ) / 2
   );
 }
+function disjoint(a: Point[], b: Point[]) {
+  return [a, b].some((poly) =>
+    poly.some(([x, y], i) => {
+      const [u, v] = poly[(i + 1) % poly.length];
+      const project = ([p, q]: Point) => (p - x) * (v - y) - (q - y) * (u - x);
+      const s = a.map(project),
+        t = b.map(project);
+      return Math.max(...s) < Math.min(...t) - 0.005 || Math.max(...t) < Math.min(...s) - 0.005;
+    }),
+  );
+}
+export function paperBounds(board: Board, flap = "flap" in board ? board.flap : undefined) {
+  const xs = flap?.pts.map((p) => p[0]) ?? [],
+    ys = flap?.pts.map((p) => p[1]) ?? [];
+  const left = Math.min(0, ...xs),
+    top = Math.min(0, ...ys);
+  return {
+    left,
+    top,
+    width: Math.max(board.width, ...xs) - left,
+    height: Math.max(board.height, ...ys) - top,
+  };
+}
+function addFlap(pages: (StripBoard | ChainBoard)[], n: Variant, w: number, h: number) {
+  let best = 0;
+  let selected: { board: StripBoard | ChainBoard; flap: Flap } | undefined;
+  const model = design(n);
+  for (const board of pages) {
+    const pieces = geometry(model, n, board).flat();
+    for (const t of pieces) {
+      const id = t.name.replace("′", "");
+      if (id !== "A1" && id !== "C" + n) continue;
+      const [a, b, c] = t.pts;
+      const [u, v] = id === "A1" ? [b, c] : [c, b];
+      const at = (d: number, h: number): Point => [
+        a[0] + d * (u[0] - a[0]) + h * ((a[0] + u[0]) / 2 - v[0]),
+        a[1] + d * (u[1] - a[1]) + h * ((a[1] + u[1]) / 2 - v[1]),
+      ];
+      const pts = [at(0.08, 0), at(0.22, 0.16), at(0.78, 0.16), at(0.92, 0)];
+      if (pieces.some((other) => other !== t && !disjoint(pts, other.pts))) continue;
+      const flap = { pts, name: t.name };
+      const { width, height } = paperBounds(board, flap);
+      const fit = Math.min(w / width, h / height);
+      if (fit > best) {
+        best = fit;
+        selected = { board, flap };
+      }
+    }
+  }
+  if (!selected) throw new Error("No free edge for the closure flap");
+  selected.board.flap = selected.flap;
+  return Math.floor(10 * 2 * usableFraction * best) / 10;
+}
+
 const plans = new Map<string, { pages: (StripBoard | ChainBoard)[]; max: number }[]>();
 function layouts(n: Variant, format: number) {
   const key = n + "-" + format;
   if (!plans.has(key)) {
     const [, w, h] = formats[format];
     const options = [...connectedPlans(n), [packing(n)], ...boards[n].map(repeatBoard)]
-      .map((pages) => {
-        const { width, height } = pages[0];
-        const max = Math.floor(10 * 2 * usableFraction * Math.min(w / width, h / height)) / 10;
-        return { pages, max };
-      })
+      .map((pages) => ({ pages, max: addFlap(pages, n, w, h) }))
       .sort(
         (a, b) =>
           a.pages.length - b.pages.length ||
@@ -634,18 +686,33 @@ export function sheet(
   c.fillRect(0, 0, canvas.width, canvas.height);
   const size = finishedSize(project);
   const board = guide === "strips" ? packing(n) : (size.pages[page] ?? packing(n));
-  const { width, height } = board;
+  const { width, height, left, top } = paperBounds(board);
   if (!guide && !size.fits) throw new RangeError("Diameter does not fit the selected paper");
   const scale = guide
     ? 0.95 * Math.min(canvas.width / width, canvas.height / height)
     : (size.scale * dpi) / 25.4;
   c.translate((canvas.width - width * scale) / 2, (canvas.height - height * scale) / 2);
   c.scale(scale, scale);
+  c.translate(-left, -top);
   const strips = geometry(model, n, board);
   const previewScale = dpi < 200 ? scale : 0;
   for (const strip of strips)
     for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale, 0.7 / scale);
   if (guide) for (const strip of strips) drawKey(c, strip, project.printStyle === "taping");
   else drawFinish(c, board, strips, size.scale);
+  if ("flap" in board && board.flap) {
+    const [a, ...rest] = board.flap.pts;
+    c.beginPath();
+    c.moveTo(...a);
+    for (const pt of rest) c.lineTo(...pt);
+    c.lineTo(...a);
+    if (guide) {
+      c.fillStyle = "#ffe5cf";
+      c.fill();
+    }
+    c.lineWidth = guide ? 0.014 : 0.13 / size.scale;
+    c.strokeStyle = guide ? "#b33512" : "#555";
+    c.stroke();
+  }
   return canvas;
 }

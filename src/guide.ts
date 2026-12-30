@@ -10,6 +10,9 @@ export function instructions(project: Project) {
   const { pages, value, fits } = finishedSize(project);
   const tape = printStyle === "taping";
   const count = tape || !fits ? 3 : runCount(pages);
+  const flap = pages.flatMap((page) => ("flap" in page && page.flap ? [page.flap.name] : []))[0];
+  const pocket = flap?.startsWith("C") ? "A1" : "C" + n;
+  const b = n === 3 ? "B′" : "B";
   const prep: Step[] = [
     [
       "Gather your supplies",
@@ -45,7 +48,7 @@ export function instructions(project: Project) {
     prep.push(
       [
         "Cut the strips",
-        `Cut around the ${2 * count} printed strips. Keep every thin solid line intact. Crease each line both ways. A, B and C are consecutive parts of one band. Leave them connected wherever they share a crease.`,
+        `Cut around the ${2 * count} printed strips. Keep the outlined glue flap attached to ${flap ?? "the end panel"}. Crease its base and all thin lines between photos both ways. Keep connected sections together.`,
       ],
       [
         "Pair front and reverse",
@@ -53,7 +56,7 @@ export function instructions(project: Project) {
       ],
       [
         "Glue blank sides together",
-        `Spread adhesive thinly, keeping creases clear. Press from one end to the other. Let dry flat and bend each hinge both ways. You now have ${count === 1 ? "one double-sided strip" : count + " double-sided strips"}. The map above shows the three sections separately for identification.`,
+        `Leave the flap dry. At the free edge of ${pocket}, leave a pocket between the photos as deep as the flap. Glue the rest thinly and dry flat. You now have ${count === 1 ? "one double-sided strip" : count + " double-sided strips"}.`,
       ],
     );
   }
@@ -67,7 +70,7 @@ export function instructions(project: Project) {
         : "Keep A, B and C front side up. ") +
         (count === 1
           ? "The full strip is already connected."
-          : `Match orange dots at each blue seam. Tape ${count === 3 ? "A" + n + " to B1 and " : ""}B${n} to C1 edge to edge. Leave a hairline gap.`) +
+          : `Match orange dots at each blue seam. Tape ${count === 3 ? "A" + n + " to " + b + "1 and " : ""}${b}${n} to C1 edge to edge. Leave a hairline gap.`) +
         ` Keep A1 and C${n} free.`,
     ],
     [
@@ -94,7 +97,7 @@ export function instructions(project: Project) {
     ],
     [
       "Close the loop",
-      `Join C${n} to A1 along their free blue edges. ${n === 6 ? "Lift A3 and A4 together" : "Lift A2"} to reach A1. Match the orange corners at the center. Tape across the seam from C${n} onto A1 only, stopping short of both tips. Lower the lifted layers.`,
+      `Join C${n} to A1 along their free blue edges. ${n === 6 ? "Lift A3 and A4 together" : "Lift A2"} to reach A1. Match the orange corners at the center. ${tape ? "Tape across these two edges only, stopping short of both tips." : `Slide the flap into the pocket at ${pocket}. Check the fit, then glue both sides of the flap inside. Keep the crease free and let dry.`} Lower the layers.`,
     ],
     [
       "Check both sides",
@@ -184,7 +187,7 @@ export function references(n: Variant) {
   ];
 }
 export const adaptation = [
-  "These templates overlap the ends. Fotoflex uses an edge-to-edge tape hinge instead.",
+  "Fotoflex replaces the overlapping end triangles with a tucked glue flap for Folding or a tape hinge for Taping.",
   "Follow the fotoflex panel IDs and fold order above.",
 ];
 export function chainDiagrams(project: Project, model: Model) {
@@ -205,6 +208,9 @@ export function chainDiagrams(project: Project, model: Model) {
       c.textAlign = "center";
       c.textBaseline = "middle";
       for (const [i, t] of [...items.entries()].sort((a, b) => a[1].layer - b[1].layer)) {
+        path(c, t.pts);
+        c.fillStyle = "white";
+        c.fill();
         triangle(c, t.pts, model.pictures[t.id * t.sign], project.faces, scale);
         path(c, t.pts);
         c.strokeStyle = "#444";

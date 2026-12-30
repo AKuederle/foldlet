@@ -129,7 +129,7 @@ try {
       ],
     );
     await checkDiagram(["′2", "′3"]);
-    assert((await page.locator(".guideSteps").allInnerTexts()).join(" ").includes("A3 to B1"));
+    assert((await page.locator(".guideSteps").allInnerTexts()).join(" ").includes("A3 to B′1"));
     await page.keyboard.press("Escape");
   }
   for (const n of [4, 6]) {
@@ -160,6 +160,13 @@ try {
         ),
       );
       assert(content.includes(Buffer.from("Hold A1 still").toString("hex").toUpperCase()));
+      if (name === "Folding") {
+        const text = Array.from(content.matchAll(/<([A-F0-9]+)> Tj/g), (m) =>
+          Buffer.from(m[1], "hex").toString(),
+        ).join(" ");
+        assert(text.includes(n === 6 ? "Tape B6 to C1" : "already connected"));
+        assert(!text.includes("Tape A6"));
+      }
       if (process.env.GUIDE_DIR)
         await file.saveAs(process.env.GUIDE_DIR + "/" + name + "-" + n + "faces.pdf");
     }
