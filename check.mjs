@@ -38,14 +38,31 @@ for (let n of [3, 4, 6]) {
   console.log(n, vis.size);
 }
 
-import { geometry, packing, finishedSize, formats, formatGroups } from "./src/print.js";
+import {
+  sheet,
+  printId,
+  geometry,
+  packing,
+  finishedSize,
+  formats,
+  formatGroups,
+} from "./src/print.js";
+import { create, initial, save } from "./src/projects.js";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.js";
-import { layout, exchange, assign, members, reframe } from "./src/triangles.js";
+import {
+  blankFace,
+  allTiles,
+  exchange,
+  assign,
+  members,
+  reframe,
+  regroup,
+} from "./src/triangles.js";
 
 function separate(a, b) {
   return [a, b].some((points) =>
     points.some(([x, y], i) => {
-      const [u, v] = points[(i + 1) % 3];
+      const [u, v] = points[(i + 1) % points.length];
       const projection = ([px, py]) => (u - x) * py - (v - y) * px;
       const l = a.map(projection),
         r = b.map(projection);
@@ -67,12 +84,32 @@ for (const n of [3, 4, 6]) {
       const { pages, scale } = finishedSize({ n, format, diameter });
       assert(pages.length >= previous);
       for (const page of pages)
-        assert(page.width * scale <= w * 0.95 + 1e-8 && page.height * scale <= h * 0.95 + 1e-8);
-      if (previous === pages.length) continue;
+        assert(page.width * scale <= w * 0.975 + 1e-8 && page.height * scale <= h * 0.975 + 1e-8);
+      if (
+        previous === pages.length &&
+        finishedSize({ n, format, diameter: (i + 1) / 10 }).pages.length === pages.length
+      )
+        continue;
       previous = pages.length;
       const printed = new Set();
       for (const page of pages) {
         const triangles = geometry(m, n, page).flat();
+        const boxes = triangles.map((t) => printId(t, scale, page, w, h).bounds);
+        for (const [i, box] of boxes.entries()) {
+          for (const other of [...boxes.slice(0, i), ...triangles.map((t) => t.pts)])
+            assert(
+              separate(box, other),
+              JSON.stringify({ n, format, triangle: triangles[i].name, box, other }),
+            );
+          assert(
+            box.every(
+              ([x, y]) =>
+                Math.abs(x - page.width / 2) * scale <= w / 2 - 0.6 &&
+                Math.abs(y - page.height / 2) * scale <= h / 2 - 0.6,
+            ),
+            JSON.stringify({ n, format, diameter, box, w, h, page, scale }),
+          );
+        }
         for (const [index, { pts, pic }] of triangles.entries()) {
           printed.add(pic);
           assert(
@@ -111,27 +148,61 @@ for (const n of [3, 4, 6]) {
     assert.equal(wedgeAt({ x: center[0], y: center[1] }), (pic.sector + 2) % 6);
   }
 }
+const project = create("Samples");
+assert.equal(project.faces.length, 6);
+for (const face of project.faces) {
+  assert.deepEqual(Object.keys(face).sort(), ["selected", "tiles"]);
+  assert.deepEqual(members(face, 0), allTiles);
+  face.tiles.forEach((t, i) => {
+    const c = centerOf(i);
+    assert.equal(wedgeAt(c), i);
+    assert.equal(t.zoom, 200);
+    assert.equal(t.x, -c.x);
+    assert.equal(t.y, -c.y);
+  });
+}
+const face = project.faces[0];
 const original = { x: 0.24, y: -0.39, zoom: 261, r: 1, flip: -1 };
-const split = layout(original, true);
-split.tiles.forEach((t, i) => {
-  const c = centerOf(i);
-  assert.equal(wedgeAt(c), i);
-  assert(Math.abs(t.x + c.x - original.x) < 1e-8 && Math.abs(t.y + c.y - original.y) < 1e-8);
-  assert.equal(t.zoom, 2 * original.zoom);
-});
+const empty = assign(face, allTiles, { empty: true });
+assert(empty.tiles.every((t) => t.empty));
+assert.deepEqual(members(empty, 2), [2]);
+const first = assign(face, [1], { ...original, name: "A.jpg" });
+const second = assign(first, [4], { ...original, name: "B.jpg" });
 const a = { index: 0, tile: 1 },
   b = { index: 0, tile: 4 };
-const moved = exchange([split], a, b);
-assert.equal(moved[0].tiles[4].x, -split.tiles[1].x);
-assert.deepEqual(exchange(moved, b, a)[0].tiles, split.tiles);
+const moved = exchange([second], a, b);
+assert.equal(moved[0].tiles[4].x, -original.x);
+assert.deepEqual(members(moved[0], 0), [0, 2, 3, 5]);
+assert.deepEqual(exchange(moved, b, a)[0].tiles, second.tiles);
 
-// Free rotation must cover every cutout corner and survive a mode switch.
+// The browser serializes local framing and group membership, never decoded images.
+const storage = new Map([["foldlet.projects", '[{"name":"old"}]']]);
+Object.defineProperty(globalThis, "localStorage", {
+  configurable: true,
+  value: {
+    setItem: (key, value) => storage.set(key, value),
+    getItem: (key) => storage.get(key) ?? null,
+  },
+});
+assert.equal(initial()[0].faces.length, 6);
+await save([
+  {
+    ...project,
+    faces: project.faces.map((f) => ({ ...f, tiles: f.tiles.map((t) => ({ ...t, img: {} })) })),
+  },
+]);
+assert.deepEqual(initial(), JSON.parse(JSON.stringify([project])));
+assert(storage.has("foldlet.workspace"));
+assert.equal(storage.get("foldlet.projects"), '[{"name":"old"}]');
+delete globalThis.localStorage;
+
+// A six-triangle group uses the same framing as any smaller selection.
 for (const flip of [-1, 1])
   for (const r of [-2, 0, 0.13, 0.5, 1.75, 3.8]) {
     const photo = { img: { width: 1600, height: 940 }, flip, r, x: 3, y: -2, zoom: 132 };
-    const whole = crop(photo, null);
-    const tiles = layout({ ...photo, x: whole.x, y: whole.y }, true).tiles;
-    for (const tile of [null, 0, 1, 2, 3, 4, 5]) {
+    const whole = crop(photo, allTiles);
+    const tiles = assign(face, allTiles, photo).tiles;
+    for (const tile of [allTiles, ...allTiles]) {
       const bounds = crop(photo, tile);
       for (const [x, y] of outline(tile)) {
         const dx = flip * (x - bounds.x),
@@ -140,7 +211,7 @@ for (const flip of [-1, 1])
         assert(Math.abs(dx * Math.cos(angle) + dy * Math.sin(angle)) <= bounds.w / 2 + 1e-8);
         assert(Math.abs(dy * Math.cos(angle) - dx * Math.sin(angle)) <= bounds.h / 2 + 1e-8);
       }
-      if (tile == null) continue;
+      if (tile === allTiles) continue;
       const piece = crop(tiles[tile], tile),
         c = centerOf(tile);
       assert(Math.abs(piece.w - whole.w) < 1e-8);
@@ -150,10 +221,22 @@ for (const flip of [-1, 1])
 
 // Any subset of wedges can share a crop, including disconnected selections.
 for (let mask = 1; mask < 64; mask++) {
-  const ids = Array.from({ length: 6 }, (_, i) => i).filter((i) => mask & (1 << i));
+  const ids = allTiles.filter((i) => mask & (1 << i));
   if (ids.length === 1) continue;
   const photo = { ...original, img: { width: 800, height: 1350 }, r: 0.43 };
-  const grouped = assign(split, ids, photo);
+  const grouped = assign(face, ids, photo);
+  const restoredGroup = regroup(grouped, ids).face;
+  assert.deepEqual(
+    restoredGroup.tiles.map(({ group, ...t }) => t),
+    grouped.tiles.map(({ group, ...t }) => t),
+  );
+  const changed = structuredClone(grouped);
+  changed.tiles[ids[0]].r += 4;
+  assert(regroup(changed, ids).face);
+  changed.tiles[ids[0]].zoom += 20;
+  const { preview } = regroup(changed, ids);
+  const clamped = crop(preview, ids);
+  assert(Math.hypot(preview.x - clamped.x, preview.y - clamped.y) < 1e-8);
   const frame = crop(photo, ids);
   for (const i of ids) {
     assert.deepEqual(members(grouped, i), ids);
@@ -181,3 +264,42 @@ assert.deepEqual(
     [300, 200],
   ],
 );
+
+assert.equal(finishedSize({ n: 6, format: 2, diameter: 53.7 }).pages.length, 1);
+assert.equal(finishedSize({ n: 6, format: 2, diameter: 53.8 }).pages.length, 2);
+
+// Record actual canvas text for every front and back across all sheets.
+const labels = [];
+const ctx = new Proxy(
+  {
+    fillText(text) {
+      labels.push(text);
+    },
+    measureText() {
+      return { width: 160, actualBoundingBoxAscent: 75, actualBoundingBoxDescent: 1 };
+    },
+  },
+  { get: (target, key) => target[key] ?? (() => {}) },
+);
+globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+for (const n of [3, 4, 6]) {
+  const model = design(n);
+  const project = {
+    n,
+    faces: Array.from({ length: n }, blankFace),
+    format: 4,
+    diameter: finishedSize({ n, format: 4 }).max,
+  };
+  const expected = ["A", "B", "C"]
+    .flatMap((letter) =>
+      [letter, letter + "′"].flatMap((prefix) =>
+        Array.from({ length: n }, (_, i) => prefix + (i + 1)),
+      ),
+    )
+    .sort();
+  for (const guide of [false, true]) {
+    for (const page of finishedSize(project).pages.keys()) sheet(project, model, 300, guide, page);
+    assert.deepEqual(labels.splice(0).sort(), expected);
+  }
+}
+delete globalThis.document;

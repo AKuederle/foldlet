@@ -2,22 +2,23 @@ import { formats, formatGroups, finishedSize } from "./print";
 import { H } from "./render";
 import { Maximize } from "lucide-react";
 
-export function PrintSize({ project, change, dialog = false }) {
+export function PrintSize({ project, change }) {
   const { format, diameter, n } = project;
   const { max, value, fits, pages, single } = finishedSize(project);
-  const id = dialog ? "diameter" : "layout-diameter";
+  const id = "layout-diameter";
   const larger =
-    !fits &&
+    value > max &&
     formats
       .map(([name], i) => ({ name, i, ...finishedSize({ format: i, n, diameter }) }))
       .filter((entry) => entry.fits)
       .sort((a, b) => a.max - b.max)[0];
+  const note = formats[format][4];
   return (
     <div className="printSize">
       <label className="stock">
         Paper size
         <select
-          id={dialog ? "format" : "layout-format"}
+          id="layout-format"
           value={format}
           onChange={(e) => change({ format: +e.target.value })}
         >
@@ -43,6 +44,7 @@ export function PrintSize({ project, change, dialog = false }) {
             max={max}
             step="0.1"
             aria-invalid={!fits}
+            aria-describedby="size-details"
             value={value || ""}
             onFocus={(e) => e.target.select()}
             onChange={(e) => change({ diameter: +e.target.value })}
@@ -53,6 +55,7 @@ export function PrintSize({ project, change, dialog = false }) {
           type="button"
           className="fit"
           title={`Fit on one print (${single} mm)`}
+          aria-label={`Fit on one print at ${single} millimeters`}
           aria-pressed={diameter == null}
           onClick={() => change({ diameter: null })}
         >
@@ -64,31 +67,35 @@ export function PrintSize({ project, change, dialog = false }) {
           min="0.1"
           max={max}
           step="0.1"
-          value={Math.min(max, value)}
+          value={Math.max(0.1, Math.min(max, value))}
           aria-label="Diameter in millimeters"
           onChange={(e) => change({ diameter: +e.target.value })}
-          style={{ "--fill": Math.min(100, (value / max) * 100) + "%" }}
+          style={{ "--fill": Math.max(0, Math.min(100, (value / max) * 100)) + "%" }}
         />
       </div>
-      {formats[format][4] && <div className="sizeNote dmNote">dm · {formats[format][4]}</div>}
       {fits ? (
-        <div className="sizeNote">
+        <div id="size-details" className="sizeNote">
           <strong>
             {pages.length} {pages.length === 1 ? "print" : "prints"}
-          </strong>{" "}
-          · Corner to corner {(value / 25.4).toFixed(2)} in &nbsp; / &nbsp; Across flats{" "}
-          {(value * H).toFixed(1)} mm
+          </strong>
+          <span>
+            {value} × {(value * H).toFixed(1)} mm
+          </span>
+          <span>
+            {(value / 25.4).toFixed(2)} × {((value * H) / 25.4).toFixed(2)} in
+          </span>
         </div>
       ) : (
-        <div role="alert" className="sizeWarning">
+        <div role="alert" id="size-details" className="sizeWarning">
           {value > max
-            ? "Maximum per intact strip on " + formats[format][0] + " is " + max + " mm."
+            ? `Choose up to ${max} mm for ${formats[format][0]}.`
             : "Enter a diameter of at least 0.1 mm."}
           {larger && (
             <button onClick={() => change({ format: larger.i })}>Use {larger.name}</button>
           )}
         </div>
       )}
+      {note && <div className="sizeNote dmNote">dm · {note}</div>}
     </div>
   );
 }

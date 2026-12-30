@@ -1,6 +1,17 @@
-import { Vector3, Euler } from "three";
 import { point, top, flip, key } from "./model.js";
 export const H = Math.sqrt(3) / 2;
+const SPOKES = Array.from({ length: 6 }, (_, i) => point(i));
+const SECTOR_BOUNDS = Array.from({ length: 6 }, (_, s) => {
+  const a = SPOKES[s],
+    b = SPOKES[(s + 1) % 6];
+  return [
+    Math.min(0, a[0], b[0]),
+    Math.min(0, a[1], b[1]),
+    Math.max(0, a[0], b[0]),
+    Math.max(0, a[1], b[1]),
+  ];
+});
+const SPRITE_PAD = 2;
 // Number the top wedge first and continue clockwise.
 export const sectorFor = (tile) => (tile + 4) % 6;
 export const tileFor = (sector) => (sector + 2) % 6;
@@ -20,14 +31,12 @@ export function centerOf(tile) {
     };
     return { x: mid(0), y: mid(1) };
   }
-  if (tile == null) return { x: 0, y: 0 };
   const s = sectorFor(tile),
     a = point(s),
     b = point(s + 1);
   return { x: Math.round((a[0] + b[0]) / 1.5) / 2, y: (Math.sign(a[1] + b[1]) * H) / 2 };
 }
 export function outline(tile) {
-  if (tile == null) return Array.from({ length: 6 }, (_, i) => point(i));
   const c = centerOf(tile);
   return (Array.isArray(tile) ? tile.flatMap(vertices) : vertices(tile)).map(([x, y]) => [
     x - c.x,
@@ -71,8 +80,8 @@ export function drawPhoto(c, f, tile) {
   c.restore();
 }
 function paint(c, face, sector) {
-  const tile = face.split ? tileFor(sector) : null;
-  const f = tile == null ? face : face.tiles[tile];
+  const tile = tileFor(sector);
+  const f = face.tiles[tile];
   if (f.empty) {
     c.fillStyle = "#ecebe7";
     c.fillRect(-2, -2, 4, 4);
@@ -89,18 +98,28 @@ export function path(c, pts) {
   for (const [x, y] of pts) c.lineTo(x, y);
   c.closePath();
 }
-export function triangle(c, pts, pic, faces) {
-  const [a, b, d] = pic.uv,
+function mapping(pts, uv) {
+  const [a, b, d] = uv,
     [A, B, D] = pts;
   const cross = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
   const col = (i, j, sign) =>
     (((B[i] - A[i]) * (d[j] - a[j]) - (D[i] - A[i]) * (b[j] - a[j])) * sign) / cross;
+  const xx = col(0, 1, 1),
+    yx = col(1, 1, 1),
+    xy = col(0, 0, -1),
+    yy = col(1, 0, -1);
+  return [xx, yx, xy, yy, A[0] - xx * a[0] - xy * a[1], A[1] - yx * a[0] - yy * a[1]];
+}
+
+function clipTriangle(c, pts, uv) {
   c.save();
   path(c, pts);
   c.clip();
-  c.translate(...A);
-  c.transform(col(0, 1, 1), col(1, 1, 1), col(0, 0, -1), col(1, 0, -1), 0, 0);
-  c.translate(-a[0], -a[1]);
+  c.transform(...mapping(pts, uv));
+}
+
+export function triangle(c, pts, pic, faces) {
+  clipTriangle(c, pts, pic.uv);
   paint(c, faces[pic.face], pic.sector);
   c.restore();
 }
@@ -109,6 +128,7 @@ export function draw(canvas, f, thumb = false, wedge) {
     const c = canvas.getContext("2d"),
       s = canvas.width;
     c.setTransform(s, 0, 0, s, s / 2, s / 2);
+    c.clearRect(-0.5, -0.5, 1, 1);
     drawPhoto(c, f, wedge);
     path(c, outline(wedge));
     c.rect(-1, -1, 2, 2);
@@ -117,18 +137,16 @@ export function draw(canvas, f, thumb = false, wedge) {
     return;
   }
   const c = canvas.getContext("2d"),
-    s = canvas.width / (thumb ? 1.66 : 2);
+    s = Math.min(canvas.width / 2, canvas.height / (2 * H));
   c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
   c.clearRect(-2, -2, 4, 4);
-  if (!f.split) paint(c, f);
-  else
-    for (let i = 0; i < 6; i++) {
-      c.save();
-      path(c, [[0, 0], point(i), point(i + 1)]);
-      c.clip();
-      paint(c, f, i);
-      c.restore();
-    }
+  for (let i = 0; i < 6; i++) {
+    c.save();
+    path(c, [[0, 0], point(i), point(i + 1)]);
+    c.clip();
+    paint(c, f, i);
+    c.restore();
+  }
   if (thumb) return;
   for (let n = 0; n < 6; n++) {
     c.save();
@@ -145,123 +163,348 @@ export function draw(canvas, f, thumb = false, wedge) {
     c.stroke();
     c.restore();
   }
-  if (f.split)
-    for (let j = 0; j < 6; j++) {
-      const i = sectorFor(j);
-      const selected = f.highlight ?? [f.selected];
-      const active = selected.includes(j);
-      const [x, y] = point(i),
-        [u, v] = point(i + 1);
-      if (f.tiles[j].empty || f.selecting) {
-        c.save();
-        c.translate((x + u) / 3, (y + v) / 3);
-        c.beginPath();
-        c.arc(0, 0, 0.098, 0, Math.PI * 2);
-        c.fillStyle = active && f.selecting ? "#f55328" : "#ffffffeb";
-        c.fill();
-        c.lineWidth = 0.014;
-        c.strokeStyle = active && f.selecting ? "white" : "#595954";
-        c.beginPath();
-        if (f.selecting) {
-          if (active) {
-            c.moveTo(-0.048, 0);
-            c.lineTo(-0.012, 0.036);
-            c.lineTo(0.05, -0.034);
-          } else c.arc(0, 0, 0.065, 0, Math.PI * 2);
-        } else {
-          c.moveTo(-0.045, 0);
-          c.lineTo(0.045, 0);
-          c.moveTo(0, -0.045);
-          c.lineTo(0, 0.045);
-        }
-        c.stroke();
-        c.restore();
-      }
-      if (!active) continue;
-
-      path(c, [[0, 0], point(i), point(i + 1)]);
+  const selected = f.highlight ?? [f.selected];
+  for (let j = 0; j < 6; j++) {
+    const i = sectorFor(j);
+    const active = selected.includes(j);
+    const [x, y] = point(i),
+      [u, v] = point(i + 1);
+    if (f.tiles[j].empty || f.selecting) {
       c.save();
-      c.clip();
-      for (const [color, width] of [
-        ["white", 0.038],
-        ["#f55328", 0.024],
-      ]) {
-        c.strokeStyle = color;
-        c.lineWidth = width;
-        c.stroke();
+      c.translate((x + u) / 3, (y + v) / 3);
+      c.beginPath();
+      c.arc(0, 0, 0.098, 0, Math.PI * 2);
+      c.fillStyle = active && f.selecting ? "#f55328" : "#ffffffeb";
+      c.fill();
+      c.lineWidth = 0.014;
+      c.strokeStyle = active && f.selecting ? "white" : "#595954";
+      c.beginPath();
+      if (f.selecting) {
+        if (active) {
+          c.moveTo(-0.048, 0);
+          c.lineTo(-0.012, 0.036);
+          c.lineTo(0.05, -0.034);
+        } else c.arc(0, 0, 0.065, 0, Math.PI * 2);
+      } else {
+        c.moveTo(-0.045, 0);
+        c.lineTo(0.045, 0);
+        c.moveTo(0, -0.045);
+        c.lineTo(0, 0.045);
       }
+      c.stroke();
       c.restore();
     }
+    if (!active) continue;
+
+    path(c, [[0, 0], point(i), point(i + 1)]);
+    c.save();
+    c.clip();
+    // In the normal view the orange border encloses the group as a unit.
+    if (!f.selecting) {
+      c.beginPath();
+      if (!selected.includes((j + 5) % 6)) c.moveTo(0, 0);
+      c.lineTo(x, y);
+      c.lineTo(u, v);
+      if (!selected.includes((j + 1) % 6)) c.lineTo(0, 0);
+    }
+    for (const [color, width] of [
+      ["white", 0.038],
+      ["#f55328", 0.024],
+    ]) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.stroke();
+    }
+    c.restore();
+  }
 }
+export function previewCanvasSize(width, height, dpr = 1) {
+  const side = Math.min(width, height);
+  if (!(side > 0)) return 1200;
+  const scale = Math.min(Math.max(dpr || 1, 1), 2);
+  const px = Math.round(side * scale);
+  return Math.max(256, Math.min(1200, px + (px % 2)));
+}
+
 // Orthographic projection. Adjacent unit spokes keep a dot product of 1/2
 // throughout a pinch, so every panel remains an equilateral triangle.
-export function render3d(canvas, model, faces, state, tilt, fold) {
-  const c = canvas.getContext("2d"),
-    scale = canvas.width * 0.46;
-  c.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
-  c.clearRect(-2, -2, 4, 4);
+export function projectPanels(model, state, tilt, fold = {}, underside = flip(state)) {
   const { amount = 0, k = 0, back = false, spin = 0 } = fold;
   const a = (amount * Math.PI) / 2,
     s = Math.sin(a),
     q = Math.cos(a);
   const b = Math.atan2(2 * s, q) - Math.acos(Math.min(1, 1 / Math.hypot(q, 2 * s)));
+  const cb = Math.cos(b),
+    sb = Math.sin(b);
   const direction = back ? 1 : -1;
-  const rotation = new Euler(tilt[0] + spin, tilt[1], 0, "YXZ");
-  function vertex(i) {
-    if (i < 0) return new Vector3(0, 0, (-direction * s) / 2).applyEuler(rotation);
-    const angle = i % 2 === k ? b : a,
-      [x, y] = point(i);
-    return new Vector3(
-      x * Math.cos(angle),
-      y * Math.cos(angle),
-      direction * (Math.sin(angle) - s / 2),
-    ).applyEuler(rotation);
-  }
-  const underside = flip(state);
-  state
+  const rx = tilt[0] + spin,
+    ry = tilt[1];
+  const cx = Math.cos(rx),
+    sx = Math.sin(rx),
+    cy = Math.cos(ry),
+    sy = Math.sin(ry);
+  const rotate = (x, y, z) => {
+    const y1 = y * cx - z * sx;
+    const z1 = y * sx + z * cx;
+    return [x * cy + z1 * sy, y1, -x * sy + z1 * cy];
+  };
+  const center = rotate(0, 0, (-direction * s) / 2);
+  const spokes = SPOKES.map(([x, y], i) => {
+    const cos = i % 2 === k ? cb : q;
+    const sin = i % 2 === k ? sb : s;
+    return rotate(x * cos, y * cos, direction * (sin - s / 2));
+  });
+  const panels = state
     .map((t, i) => {
-      const p = [vertex(-1), vertex(i), vertex(i + 1)];
-      const normal = p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0])).normalize();
-      const front = normal.z >= 0,
+      const p0 = center,
+        p1 = spokes[i],
+        p2 = spokes[(i + 1) % 6];
+      const e1x = p1[0] - p0[0],
+        e1y = p1[1] - p0[1],
+        e1z = p1[2] - p0[2];
+      const e2x = p2[0] - p0[0],
+        e2y = p2[1] - p0[1],
+        e2z = p2[2] - p0[2];
+      const nx = e1y * e2z - e1z * e2y,
+        ny = e1z * e2x - e1x * e2z,
+        nz = e1x * e2y - e1y * e2x;
+      const normalZ = nz / (Math.hypot(nx, ny, nz) || 1);
+      const front = normalZ >= 0,
         l = front ? top(t) : top(underside[5 - i]);
-      const pts = [];
-      l.v.forEach((v, j) => {
-        const u = p[front || !j ? j : 3 - j];
-        pts[v] = [u.x, u.y];
-      });
+      const pts = new Array(3);
+      for (let j = 0; j < 3; j++) {
+        const u = j === 0 ? p0 : front ? (j === 1 ? p1 : p2) : j === 1 ? p2 : p1;
+        pts[l.v[j]] = [u[0], u[1]];
+      }
       return {
         pts,
-        z: p[1].z + p[2].z,
+        z: p1[2] + p2[2],
         pic: model.pictures[key(l)],
-        shade: 1 - Math.abs(normal.z),
+        shade: 1 - Math.abs(normalZ),
       };
     })
-    .sort((a, b) => a.z - b.z)
-    .forEach(({ pts, pic, shade }) => {
-      triangle(c, pts, pic, faces);
-      path(c, pts);
-      c.fillStyle = "rgba(20,15,12," + shade * 0.36 + ")";
-      c.fill();
-      c.lineWidth = 0.004;
-      c.strokeStyle = "#ffffffae";
-      c.stroke();
-    });
+    .sort((u, v) => u.z - v.z);
+  return { spokes, panels };
+}
 
-  if (!spin && !amount) {
-    for (let i = 0; i < 6; i++) {
-      const v = vertex(i).multiplyScalar(0.91);
-      c.beginPath();
-      c.arc(v.x, v.y, 0.066, 0, Math.PI * 2);
-      c.fillStyle = "#fff";
-      c.fill();
-      c.save();
-      c.translate(v.x, v.y);
-      c.scale(0.001, 0.001);
-      c.font = "bold 80px DM, sans-serif";
-      c.textAlign = "center";
-      c.fillStyle = "#292923";
-      c.fillText(i + 1, 0, 28);
-      c.restore();
+function tileReady(f) {
+  return Boolean(f && !f.empty && f.img && f.img.width > 0 && f.img.height > 0);
+}
+
+function isWholeFaceGroup(face) {
+  const first = face?.tiles?.[0];
+  if (!tileReady(first) || !first.group) return false;
+  return face.tiles.every((t) => tileReady(t) && t.group === first.group && t.img === first.img);
+}
+
+function sameTileConfig(entry, f, ppu) {
+  return (
+    entry &&
+    entry.ppu === ppu &&
+    entry.img === f.img &&
+    entry.x === f.x &&
+    entry.y === f.y &&
+    entry.zoom === f.zoom &&
+    entry.r === f.r &&
+    entry.flip === f.flip &&
+    entry.group === f.group
+  );
+}
+
+export function createPreviewRenderer(canvas) {
+  const c = canvas.getContext("2d");
+  const cache = new Map();
+  const patternMatrix = typeof DOMMatrix === "function" ? new DOMMatrix() : null;
+  let cachedState = null;
+  let cachedUnderside = null;
+
+  function dropEntry(cacheKey) {
+    const entry = cache.get(cacheKey);
+    if (!entry) return;
+    entry.canvas.width = 0;
+    entry.canvas.height = 0;
+    cache.delete(cacheKey);
+  }
+
+  function bakeSprite(cacheKey, face, sector, f, bounds, ppu) {
+    const [minX, minY, maxX, maxY] = bounds;
+    const pw = Math.ceil((maxX - minX) * ppu) + SPRITE_PAD * 2;
+    const ph = Math.ceil((maxY - minY) * ppu) + SPRITE_PAD * 2;
+    const ox = minX - SPRITE_PAD / ppu;
+    const oy = minY - SPRITE_PAD / ppu;
+    let entry = cache.get(cacheKey);
+    if (!entry) {
+      const spriteCanvas = document.createElement("canvas");
+      entry = { canvas: spriteCanvas, ctx: spriteCanvas.getContext("2d") };
+      cache.set(cacheKey, entry);
+    }
+    if (entry.canvas.width !== pw || entry.canvas.height !== ph) {
+      entry.canvas.width = pw;
+      entry.canvas.height = ph;
+    }
+    const sctx = entry.ctx;
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, pw, ph);
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = "high";
+    sctx.setTransform(ppu, 0, 0, ppu, -ox * ppu, -oy * ppu);
+    paint(sctx, face, sector);
+    entry.ppu = ppu;
+    entry.ox = ox;
+    entry.oy = oy;
+    entry.w = pw / ppu;
+    entry.h = ph / ppu;
+    entry.img = f.img;
+    entry.x = f.x;
+    entry.y = f.y;
+    entry.zoom = f.zoom;
+    entry.r = f.r;
+    entry.flip = f.flip;
+    entry.group = f.group;
+    entry.pattern = c.createPattern(entry.canvas, "no-repeat");
+    return entry;
+  }
+
+  function spriteFor(faces, faceIndex, sector, ppu) {
+    const face = faces[faceIndex];
+    if (!face) return null;
+    if (isWholeFaceGroup(face)) {
+      for (let s = 0; s < 6; s++) dropEntry(`s:${faceIndex}:${s}`);
+      const first = face.tiles[0];
+      const faceKey = `f:${faceIndex}`;
+      const existing = cache.get(faceKey);
+      if (sameTileConfig(existing, first, ppu)) return existing;
+      return bakeSprite(faceKey, face, sectorFor(0), first, [-1, -H, 1, H], ppu);
+    }
+    dropEntry(`f:${faceIndex}`);
+    const tile = tileFor(sector);
+    const f = face.tiles[tile];
+    const sectorKey = `s:${faceIndex}:${sector}`;
+    if (!tileReady(f)) {
+      dropEntry(sectorKey);
+      return null;
+    }
+    const existing = cache.get(sectorKey);
+    if (sameTileConfig(existing, f, ppu)) return existing;
+    return bakeSprite(sectorKey, face, sector, f, SECTOR_BOUNDS[sector], ppu);
+  }
+
+  const spritePpu = () => Math.min(720, Math.max(1, Math.ceil(canvas.width * 0.46 * 1.25)));
+
+  function warmFace(faces, faceIndex) {
+    const face = faces[faceIndex];
+    if (!face) return;
+    const ppu = spritePpu();
+    if (isWholeFaceGroup(face)) {
+      spriteFor(faces, faceIndex, 0, ppu);
+      return;
+    }
+    for (let s = 0; s < 6; s++) spriteFor(faces, faceIndex, s, ppu);
+  }
+
+  function warmState(model, faces, state) {
+    const ppu = spritePpu();
+    for (const s of [state, flip(state)]) {
+      for (let i = 0; i < 6; i++) {
+        const pic = model.pictures[key(top(s[i]))];
+        if (pic) spriteFor(faces, pic.face, pic.sector, ppu);
+      }
     }
   }
+
+  function render(model, faces, state, tilt, fold = {}) {
+    const width = canvas.width,
+      height = canvas.height,
+      scale = width * 0.46,
+      ppu = spritePpu();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, width, height);
+    c.setTransform(scale, 0, 0, scale, width / 2, height / 2);
+    c.imageSmoothingEnabled = true;
+
+    if (state !== cachedState) {
+      cachedState = state;
+      cachedUnderside = flip(state);
+    }
+
+    const { amount = 0, spin = 0 } = fold;
+    const { spokes, panels } = projectPanels(model, state, tilt, fold, cachedUnderside);
+
+    c.lineWidth = 0.004;
+    c.strokeStyle = "#ffffffae";
+    for (let idx = 0; idx < panels.length; idx++) {
+      const { pts, pic, shade } = panels[idx];
+      const sprite = spriteFor(faces, pic.face, pic.sector, ppu);
+      path(c, pts);
+      if (!sprite) {
+        c.fillStyle = "#ecebe7";
+        c.fill();
+      } else if (
+        sprite.pattern &&
+        typeof sprite.pattern.setTransform === "function" &&
+        patternMatrix
+      ) {
+        const [m11, m12, m21, m22, x, y] = mapping(pts, pic.uv);
+        if (Math.abs(m11 * m22 - m12 * m21) > 1e-10) {
+          const inv = 1 / sprite.ppu;
+          patternMatrix.a = m11 * inv;
+          patternMatrix.b = m12 * inv;
+          patternMatrix.c = m21 * inv;
+          patternMatrix.d = m22 * inv;
+          patternMatrix.e = x + m11 * sprite.ox + m21 * sprite.oy;
+          patternMatrix.f = y + m12 * sprite.ox + m22 * sprite.oy;
+          sprite.pattern.setTransform(patternMatrix);
+          c.fillStyle = sprite.pattern;
+          c.fill();
+        }
+      } else {
+        clipTriangle(c, pts, pic.uv);
+        c.drawImage(sprite.canvas, sprite.ox, sprite.oy, sprite.w, sprite.h);
+        c.restore();
+        path(c, pts);
+      }
+      if (shade > 1e-4) {
+        c.fillStyle = "rgba(20,15,12," + shade * 0.36 + ")";
+        c.fill();
+      }
+      c.stroke();
+    }
+
+    if (!spin && !amount) {
+      const halfW = width / 2,
+        halfH = height / 2,
+        radius = 0.066 * scale,
+        textOffset = 0.028 * scale;
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.fillStyle = "#fff";
+      c.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const vx = halfW + spokes[i][0] * 0.91 * scale;
+        const vy = halfH + spokes[i][1] * 0.91 * scale;
+        c.moveTo(vx + radius, vy);
+        c.arc(vx, vy, radius, 0, Math.PI * 2);
+      }
+      c.fill();
+      c.font = `bold ${(0.08 * scale).toFixed(2)}px DM, sans-serif`;
+      c.textAlign = "center";
+      c.fillStyle = "#292923";
+      for (let i = 0; i < 6; i++) {
+        const vx = halfW + spokes[i][0] * 0.91 * scale;
+        const vy = halfH + spokes[i][1] * 0.91 * scale;
+        c.fillText(i + 1, vx, vy + textOffset);
+      }
+    }
+  }
+
+  function dispose() {
+    for (const entry of cache.values()) {
+      entry.canvas.width = 0;
+      entry.canvas.height = 0;
+    }
+    cache.clear();
+    cachedState = null;
+    cachedUnderside = null;
+  }
+
+  return { render, warmFace, warmState, dispose };
 }

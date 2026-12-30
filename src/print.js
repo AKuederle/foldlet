@@ -1,7 +1,5 @@
 import { section } from "./model.js";
 import { triangle, H } from "./render.js";
-// Projects store numeric format IDs. Append new formats and order them in
-// formatGroups so the original A4, Letter, 4×6 and 5×7 IDs remain stable.
 const din = "DIN paper",
   us = "North American paper",
   inch = "Photo prints · inches",
@@ -79,7 +77,7 @@ export function instructions(n) {
   return [
     [
       "Separate the six pieces",
-      "Use the map above to identify each piece. Cut along the white gaps, keeping each group of " +
+      "Match the small IDs beside the triangles to the map before trimming them off. Cut along the white gaps, keeping each group of " +
         n +
         " triangles connected.",
     ],
@@ -392,7 +390,10 @@ function repeatBoard([cols, rows, slots]) {
     return { width: Math.max(a, b), height: Math.min(a, b), rotate, items };
   });
 }
-const stripScale = 0.975;
+// Spread strip centers into part of the outer margin, preserving the
+// usable diameter and page count while making room for the printed IDs.
+const stripScale = 0.95;
+const usableFraction = 0.95 * 0.975;
 const plans = new Map();
 function layouts(n, format) {
   const key = n + "-" + format;
@@ -401,7 +402,7 @@ function layouts(n, format) {
     const options = [[packing(n)], ...boards[n].map(repeatBoard)]
       .map((pages) => {
         const { width, height } = pages[0];
-        const max = Math.floor(10 * 2 * stripScale * 0.95 * Math.min(w / width, h / height)) / 10;
+        const max = Math.floor(10 * 2 * usableFraction * Math.min(w / width, h / height)) / 10;
         return { pages, max };
       })
       .sort((a, b) => a.pages.length - b.pages.length || b.max - a.max);
@@ -453,6 +454,55 @@ export function geometry(model, n, board = packing(n)) {
       back,
     }));
   });
+}
+// The edge opposite the apex is always a cut edge. Stagger facing labels
+// along that edge so two adjacent strips can share the same narrow gutter.
+export function printId({ pts, order }, scale, board, w, h) {
+  const [o, l, r] = order.map((i) => pts[i]);
+  const mx = (l[0] + r[0]) / 2,
+    my = (l[1] + r[1]) / 2;
+  const nx = (mx - o[0]) / (stripScale * H),
+    ny = (my - o[1]) / (stripScale * H);
+  // Reserve the half millimeter clipped by browser print sections and
+  // a little extra for raster rounding, even on very narrow photo stock.
+  const clearance = Math.min(
+    (w / 2 - 0.65) / scale - Math.abs(mx - board.width / 2),
+    (h / 2 - 0.65) / scale - Math.abs(my - board.height / 2),
+  );
+  const height = Math.min(0.025, 1.8 / scale, clearance / 1.18);
+  const width = height * 3.4;
+  const point = (along, away) => [
+    mx + ny * (along + 0.125) + nx * away,
+    my - nx * (along + 0.125) + ny * away,
+  ];
+  const gap = height * 0.18;
+  return {
+    bounds: [
+      point(-width / 2, gap),
+      point(width / 2, gap),
+      point(width / 2, gap + height),
+      point(-width / 2, gap + height),
+    ],
+    width,
+    height,
+    angle: Math.atan2(-nx, ny),
+  };
+}
+
+function drawId(c, t, scale, board, w, h) {
+  const { bounds, width, height, angle } = printId(t, scale, board, w, h);
+  c.save();
+  c.translate(...bounds[0]);
+  c.rotate(angle);
+  c.fillStyle = "#333";
+  c.font = "bold 100px sans-serif";
+  const m = c.measureText(t.name);
+  const ink = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+  const sx = Math.min(width / m.width, height / ink);
+  c.scale(sx, height / ink);
+  c.textAlign = "center";
+  c.fillText(t.name, width / (2 * sx), m.actualBoundingBoxAscent);
+  c.restore();
 }
 function drawKey(c, strip) {
   strip.forEach(({ order, pts, name, back }, i) => {
@@ -517,5 +567,6 @@ export function sheet(project, model, dpi = 300, guide = false, page = 0) {
   const strips = geometry(model, n, board);
   for (const strip of strips) for (const { pts, pic } of strip) triangle(c, pts, pic, faces);
   if (guide) for (const strip of strips) drawKey(c, strip);
+  else for (const strip of strips) for (const t of strip) drawId(c, t, size.scale, board, w, h);
   return canvas;
 }

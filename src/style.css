@@ -22,6 +22,7 @@ p {
   margin: 0;
 }
 button,
+nav a,
 select {
   font: inherit;
   font-weight: 600;
@@ -36,9 +37,11 @@ select {
   justify-content: center;
   gap: 9px;
 }
+nav a:hover,
 button:hover {
   background: #f3f2ef;
 }
+nav a:focus-visible,
 button:focus-visible,
 canvas:focus-visible {
   outline: 3px solid #ef8f5a;
@@ -124,7 +127,6 @@ p {
   padding: 11px 9px;
   margin-bottom: 10px;
   gap: 8px;
-  cursor: grab;
 }
 .row.selected {
   background: #fff5ee;
@@ -144,16 +146,8 @@ p {
   min-width: 0;
   flex: 1;
 }
-.row button:last-child {
-  flex: none;
-  padding: 7px;
-  color: #74736e;
-}
-.row button:last-child:hover,
-.selected button:last-child {
-  color: var(--accent);
-}
 .row canvas {
+  flex-shrink: 0;
   width: 56px;
   height: 56px;
   border-radius: 7px;
@@ -240,12 +234,13 @@ nav,
     0 1px 2px #3a322609;
   gap: 3px;
 }
-nav button {
+nav a {
+  text-decoration: none;
   font-size: 13px;
   color: #686864;
   padding: 10px 17px;
 }
-nav button.active {
+nav a[aria-current="page"] {
   background: #292a28;
   color: white;
 }
@@ -265,12 +260,9 @@ nav button.active {
 #hex {
   display: block;
   width: 100%;
-  cursor: grab;
-  touch-action: none;
+  cursor: pointer;
+  touch-action: manipulation;
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
-}
-#hex:active {
-  cursor: grabbing;
 }
 #footer {
   display: grid;
@@ -366,7 +358,7 @@ dialog::backdrop {
     width: 46px;
     height: 46px;
   }
-  nav button {
+  nav a {
     padding: 9px;
   }
   #object {
@@ -395,8 +387,10 @@ dialog::backdrop {
   main {
     display: flex;
     flex-direction: column-reverse;
+    min-height: calc(100dvh - 60px);
   }
   #stage {
+    flex-grow: 1;
     height: clamp(390px, 58svh, 570px);
     padding: 14px 0;
   }
@@ -404,7 +398,7 @@ dialog::backdrop {
     width: min(78%, 37svh);
     min-width: 220px;
   }
-  nav button {
+  nav a {
     font-size: 12px;
     gap: 5px;
   }
@@ -431,6 +425,7 @@ dialog::backdrop {
   }
 }
 @media print {
+  [data-sonner-toaster],
   #root > * {
     display: none !important;
   }
@@ -462,11 +457,6 @@ button:disabled {
   white-space: nowrap;
   justify-content: start;
   border-radius: 0;
-}
-aside > select {
-  flex: none;
-  margin-bottom: 20px;
-  max-width: 100%;
 }
 .inactive {
   filter: grayscale(1);
@@ -595,9 +585,6 @@ form input {
   aside {
     padding: 18px 22px;
   }
-  aside > select {
-    margin-bottom: 12px;
-  }
   aside p {
     margin: 3px 0 10px;
   }
@@ -620,8 +607,9 @@ form input {
     position: relative;
     height: clamp(410px, 59svh, 570px);
   }
-  #stage:has(.preview) {
-    height: clamp(505px, 70svh, 640px);
+  #stage[data-workspace="true"] {
+    height: clamp(398px, 57svh, 590px);
+    padding: 10px 0;
   }
   .project {
     font-size: 0;
@@ -688,7 +676,7 @@ form input {
     padding-inline: 5px;
     gap: 4px;
   }
-  nav button {
+  nav a {
     padding-inline: 6px;
   }
 }
@@ -720,7 +708,6 @@ dialog {
   }
 }
 .history,
-.layoutSwitch,
 .tiles,
 .floating,
 .cropArea,
@@ -734,7 +721,7 @@ dialog {
   padding-left: 12px;
 }
 .history button,
-.mobileMore {
+.faceOptions {
   padding: 0;
   width: 44px;
   height: 44px;
@@ -745,16 +732,8 @@ dialog {
 .faceHeading {
   margin: 2px 0 12px;
 }
-.mobileMore {
-  display: none;
-}
 .row .faceLabel {
   display: inline;
-}
-.row .replace {
-  width: 40px;
-  height: 42px;
-  justify-content: center;
 }
 #stage .space {
   min-height: 0;
@@ -767,28 +746,6 @@ dialog {
   gap: 14px;
   padding-top: 18px;
 }
-.layoutSwitch {
-  gap: 3px;
-  padding: 3px;
-  border-radius: 12px;
-  background: #eaeae6;
-}
-.layoutSwitch button {
-  padding: 9px 16px;
-  font-size: 13px;
-  font-weight: 600;
-  gap: 7px;
-  background: transparent;
-  color: #575752;
-}
-.layoutSwitch [aria-pressed="true"] {
-  color: #252522;
-  background: white;
-  box-shadow: 0 1px 4px #27231621;
-}
-.layoutSwitch svg {
-  width: 16px;
-}
 .cropArea {
   width: 100%;
   position: relative;
@@ -796,8 +753,11 @@ dialog {
   min-height: 0;
   container-type: size;
 }
+.cropArea:has(.floating) {
+  padding-bottom: 54px;
+}
 .cropArea #object {
-  width: min(90cqw, 102cqh, 730px);
+  width: min(90cqw, 110cqh, 730px);
   min-width: 0;
 }
 .glass {
@@ -808,28 +768,8 @@ dialog {
     0 2px 12px #2426221a,
     0 1px 2px #24262210;
 }
-button.glass {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  padding: 0;
-  position: absolute;
-  z-index: 1;
-}
-button.glass:hover,
 .floating button:hover {
   background: white;
-}
-.previous {
-  left: max(3%, calc(50% - 51cqh - 48px));
-}
-.next {
-  right: max(3%, calc(50% - 51cqh - 48px));
-}
-.previous svg,
-.next svg {
-  width: 23px;
-  height: 23px;
 }
 .floating {
   position: absolute;
@@ -889,18 +829,16 @@ button.glass:hover,
   align-items: center;
   gap: 12px;
 }
-#footer select,
-#footer > button {
-  height: 46px;
-  border: 1px solid var(--line);
-}
 #footer select {
   flex: none;
 }
-#footer > button {
-  background: white;
-}
 .recenter {
+  position: absolute;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  padding: 0;
+  z-index: 1;
   right: 4%;
   top: 105px;
 }
@@ -926,7 +864,6 @@ button.glass:hover,
   #footer {
     gap: 4px;
   }
-  #footer > button,
   #footer select {
     padding-inline: 9px;
   }
@@ -948,28 +885,10 @@ button.glass:hover,
     padding: 0;
     justify-content: center;
   }
-  #print {
-    font-size: 0;
-    gap: 0;
-    min-width: 44px;
-    min-height: 44px;
-  }
-  #print:after {
-    content: "Print";
-    font-size: 13px;
-    margin-left: 7px;
-  }
-  #stage[data-edit="true"] {
-    height: clamp(380px, 55svh, 570px);
-    padding: 10px 0;
-  }
-  #stage[data-edit="true"]:has(.tiles) {
-    height: clamp(430px, 62svh, 620px);
-  }
   nav {
     padding: 3px;
   }
-  nav button {
+  nav a {
     min-height: 41px;
     padding: 9px 11px;
   }
@@ -977,21 +896,8 @@ button.glass:hover,
     gap: 6px;
     padding-top: 8px;
   }
-  .layoutSwitch {
-    padding: 2px;
-  }
-  .layoutSwitch button {
-    min-height: 40px;
-    padding: 7px 12px;
-  }
   .cropArea #object {
-    width: min(88cqw, 100cqh);
-  }
-  .previous {
-    left: 10px;
-  }
-  .next {
-    right: 10px;
+    width: min(88cqw, 110cqh);
   }
   .floating {
     bottom: 0;
@@ -1021,9 +927,6 @@ button.glass:hover,
     height: 38px;
     margin: 0 0 4px;
   }
-  .mobileMore {
-    display: flex;
-  }
   .faceHeading h2 {
     font-size: 16px;
   }
@@ -1046,40 +949,30 @@ button.glass:hover,
     box-shadow: 0 0 0 2px var(--accent);
   }
   .row > .lucide,
-  .row .replace,
   .row small,
   .row .faceLabel {
     display: none;
   }
   .row button:first-of-type {
     padding: 0;
+    flex-direction: column;
+    gap: 0;
   }
   .row canvas {
     width: clamp(45px, 13vw, 65px);
     height: clamp(45px, 13vw, 65px);
-    border-radius: 9px;
   }
   .row button > span {
-    position: absolute;
-    bottom: 4px;
-    left: 4px;
-    background: #171815c9;
-    color: white;
     font-size: 11px;
-    width: 19px;
-    line-height: 19px;
+    line-height: 15px;
     text-align: center;
-    border-radius: 50%;
+    font-variant-numeric: tabular-nums;
   }
   .row.inactive button {
     opacity: 0.8;
   }
   .uploads {
     margin-top: 6px;
-  }
-  aside > select {
-    order: 2;
-    margin: 14px 0 0;
   }
   .private {
     order: 3;
@@ -1088,13 +981,6 @@ button.glass:hover,
     gap: 6px;
     flex-wrap: wrap;
     justify-content: center;
-  }
-  #footer select,
-  #footer > button {
-    padding: 9px;
-    height: 42px;
-    font-size: 12px;
-    gap: 5px;
   }
   #pager {
     gap: 1px;
@@ -1111,71 +997,28 @@ button.glass:hover,
   }
 }
 @media (max-width: 365px) {
-  #print:after {
-    display: none;
-  }
   header {
     padding: 0 4px;
   }
   .tiles {
     gap: 5px;
   }
-  #footer > button {
-    font-size: 0;
-    gap: 0;
-  }
-}
-dialog:has(.options) {
-  width: min(410px, 94%);
-}
-.options {
-  overflow-wrap: anywhere;
-}
-#body .layoutSwitch button {
-  margin: 0;
-  border: 0;
-  flex: 1;
-  min-height: 44px;
-  padding: 8px 4px;
-}
-#body .layoutSwitch button[aria-pressed="false"]:hover {
-  background: #ffffff80;
-}
-#body .options > button {
-  width: 100%;
-  margin: 2px 0;
-  justify-content: start;
-  padding: 12px;
-  border: 0;
-}
-#body .options > button:first-of-type {
-  border-top: 1px solid var(--line);
-  border-radius: 0;
 }
 @media (max-width: 680px) {
-  #stage[data-edit="true"] {
-    height: clamp(335px, 50svh, 540px);
-  }
-  #stage[data-edit="true"]:has(.tiles) {
-    height: clamp(398px, 57svh, 590px);
-  }
   #rows {
     scrollbar-width: thin;
   }
   .editor {
     padding-top: 2px;
   }
-  .mobileMore {
+  .faceOptions {
     width: 48px;
     height: 44px;
   }
 }
 .tiles button {
-  touch-action: none;
-  cursor: grab;
-}
-.tiles button:active {
-  cursor: grabbing;
+  touch-action: manipulation;
+  cursor: pointer;
 }
 .tiles canvas {
   pointer-events: none;
@@ -1225,15 +1068,9 @@ dialog:has(.options) {
   flex-direction: column;
   gap: 8px;
 }
-.printSize .stock select,
-#body .printSize select,
-#footer .printSize select {
-  margin: 0;
+.printSize .stock select {
   width: 100%;
-  height: 42px;
-  padding: 8px;
-  flex: none;
-  font-size: 14px;
+  min-width: 0;
 }
 .diameter {
   display: grid;
@@ -1332,10 +1169,6 @@ dialog:has(.options) {
   #stage:has(.printSize) {
     height: clamp(510px, 72svh, 740px);
   }
-  #body .printSize {
-    display: block;
-    padding: 10px;
-  }
   #body .stock {
     margin-bottom: 10px;
   }
@@ -1344,11 +1177,6 @@ dialog:has(.options) {
   }
   #footer {
     width: min(94%, 450px);
-  }
-  #footer > button {
-    height: 40px;
-    font-size: 13px;
-    gap: 6px;
   }
 }
 .pagePicker {
@@ -1409,11 +1237,11 @@ dialog:has(.options) {
 .photoEditor::backdrop {
   background: #090a0bd9;
 }
-.photoEditor button:not(.primary) {
+.photoEditor button:not(.primary, [data-button]) {
   background: transparent;
   color: inherit;
 }
-.photoEditor button:not(.primary):hover {
+.photoEditor button:not(.primary, [data-button]):hover {
   background: #ffffff20;
 }
 .editHeader,
@@ -1645,16 +1473,10 @@ dialog:has(.options) {
   width: 128px;
   min-width: 0;
 }
-#body .printSize .stock {
-  width: 138px;
-}
 .dmNote {
   line-height: 1.35;
 }
 @media (max-width: 680px) {
-  #body .printSize .stock {
-    width: 100%;
-  }
   #footer .printSize .stock {
     width: 117px;
   }
@@ -1780,5 +1602,403 @@ dialog:has(.options) {
   }
   #hex.dropPhoto {
     filter: brightness(0.7);
+  }
+}
+#footer {
+  flex-direction: column;
+  width: min(486px, 94%);
+  gap: 10px;
+}
+#footer small {
+  text-align: center;
+  white-space: normal;
+  line-height: 1.4;
+  margin: 0;
+}
+.printActions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.printActions button {
+  min-height: 44px;
+}
+.printActions #download {
+  border: 1px solid var(--line);
+}
+.multiBar {
+  gap: 4px;
+}
+.multiBar button {
+  padding-inline: 10px;
+}
+@media (max-width: 680px) {
+  #stage:has(.printSize) {
+    height: clamp(550px, 76svh, 780px);
+  }
+  .editor #hint {
+    display: block;
+    font-size: 12px;
+  }
+  .multiBar button,
+  .floating button {
+    font-size: 12px;
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  .floating {
+    padding-inline: 10px;
+    gap: 5px;
+  }
+  .multiBar {
+    font-size: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .multiBar {
+    gap: 0;
+  }
+  .multiBar button {
+    padding-inline: 5px;
+  }
+  .multiBar button.primary svg,
+  .floating button:has(svg):last-child svg {
+    display: none;
+  }
+  .printActions button {
+    font-size: 12px;
+    padding: 9px;
+  }
+}
+.projectGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  gap: 7px;
+  margin-top: 16px;
+}
+#body .projectGrid button {
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #eee;
+}
+.projectGrid img,
+.reuse img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+}
+.photoView > img {
+  width: 100%;
+  height: min(48dvh, 450px);
+  object-fit: contain;
+  background: #1e1e1c;
+  border-radius: 12px;
+  margin: 12px 0;
+}
+.photoView strong {
+  overflow-wrap: anywhere;
+}
+#body .danger {
+  color: #b12a1d;
+  background: #fff2ed;
+  border-color: #ffc6b8;
+}
+.row.inactive.selected {
+  filter: none;
+  opacity: 1;
+  background: #fff7f2;
+}
+.faceSheet[open] {
+  width: min(440px, 96%);
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 18px 20px 14px;
+}
+.faceSheet #body,
+.faceOrder {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#body .faceOrder select {
+  flex: none;
+  min-height: 44px;
+  margin: 4px 0 10px;
+  font-size: 14px;
+}
+#body .faceOrder p {
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+.faceScroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 2px 3px;
+}
+.sortFace {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  position: relative;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin-bottom: 6px;
+  padding: 3px 8px 3px 0;
+}
+.sortFace[data-current="true"] {
+  border-color: var(--accent);
+  background: #fff7f1;
+}
+.sortFace.moving {
+  z-index: 3;
+  box-shadow: 0 6px 24px #44271226;
+  border-color: var(--accent);
+  background: white;
+}
+#body .sortFace button,
+#body .faceTools button {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-height: 44px;
+}
+#body .sortFace .grip {
+  touch-action: none;
+  width: 44px;
+  min-height: 50px;
+  cursor: grab;
+  color: #898780;
+  flex-shrink: 0;
+}
+.sortFace .grip:active {
+  cursor: grabbing;
+}
+#body .sortFace .faceEdit {
+  flex: 1;
+  display: flex;
+  justify-content: start;
+  min-width: 0;
+  text-align: left;
+  gap: 12px;
+}
+#body .sortFace canvas {
+  width: 47px;
+  height: 47px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.sortFace.saved canvas {
+  filter: grayscale(0.85);
+  opacity: 0.7;
+}
+.faceEdit span {
+  min-width: 0;
+  line-height: 1.3;
+}
+.faceEdit svg {
+  color: var(--accent);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.savedLine {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--gray);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 0 12px;
+}
+.savedLine:after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed #c7c3bb;
+}
+.faceTools {
+  padding-top: 12px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+#body .faceTools button {
+  font-size: 13px;
+  gap: 5px;
+  padding: 0 10px;
+}
+#body .faceTools button {
+  width: 100%;
+}
+.faceTools .primary {
+  border-radius: 12px;
+  background: var(--accent);
+  color: white;
+}
+@media (max-width: 680px) {
+  .faceSheet[open] {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: 91dvh;
+    border-radius: 22px 22px 0 0;
+    padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+    animation: rise 0.19s ease-out;
+  }
+  .faceSheet:before {
+    content: "";
+    background: #d9d7d1;
+    width: 36px;
+    height: 4px;
+    flex-shrink: 0;
+    border-radius: 5px;
+    align-self: center;
+  }
+  .faceSheet > .between {
+    min-height: 44px;
+  }
+  #body .faceTools button {
+    font-size: 12px;
+    padding: 0 7px;
+  }
+}
+@media (max-width: 360px) {
+  .faceTools button:nth-child(2) svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rise {
+    from {
+      transform: translateY(50px);
+      opacity: 0.6;
+    }
+  }
+}
+.faceStrip {
+  min-height: 0;
+  min-width: 0;
+}
+.quickAdd {
+  display: none;
+}
+@media (max-width: 680px) {
+  .faceStrip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  .faceStrip #rows {
+    flex: 1;
+    min-width: 0;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    --visible-faces: 4;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 3px;
+    overflow-y: hidden;
+  }
+  .faceStrip #rows::-webkit-scrollbar {
+    display: none;
+  }
+  .faceStrip .row {
+    scroll-snap-align: start;
+    flex: 0 0 calc((100% + 8px) / var(--visible-faces) - 8px);
+    min-width: 0;
+  }
+  .quickAdd {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: clamp(45px, 13vw, 65px);
+    aspect-ratio: 1;
+    border: 1.5px dashed #e2a38e;
+    color: var(--accent);
+    border-radius: 11px;
+    background: #fff7f2;
+    padding: 0;
+  }
+}
+
+.sortFace {
+  padding: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+.swipeFront {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  background: inherit;
+  padding: 3px 4px 3px 0;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .swipeFront {
+    transition: transform 0.16s ease-out;
+  }
+}
+.faceEdit {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.faceMore {
+  width: 44px;
+  flex-shrink: 0;
+  color: #84817e;
+}
+#body .removeFace {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 68px;
+  background: #d83c26;
+  color: white;
+  border-radius: 0;
+  opacity: 1;
+}
+/* Let the revealed action receive taps even while the row is sliding. */
+#body .removeFace:enabled {
+  z-index: 2;
+}
+.removeFace:focus-visible {
+  outline: 2px solid #222;
+  outline-offset: -4px;
+}
+
+@media (max-width: 680px) {
+  .faceStrip .row canvas {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
+@media (min-width: 360px) and (max-width: 680px) {
+  .faceStrip #rows {
+    --visible-faces: 5;
+  }
+}
+@media (min-width: 435px) and (max-width: 680px) {
+  .faceStrip #rows {
+    --visible-faces: 6;
+  }
+}
+@media (min-width: 540px) and (max-width: 680px) {
+  .faceStrip #rows {
+    --visible-faces: 7;
+  }
+}
+@media (min-width: 610px) and (max-width: 680px) {
+  .faceStrip #rows {
+    --visible-faces: 8;
   }
 }

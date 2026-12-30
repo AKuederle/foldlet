@@ -1,0 +1,310 @@
+/* Crop controls align on either side of the crop title, including in group mode. */
+.photoEditor .editHeader {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+.editHeader > :first-child {
+  justify-self: start;
+}
+.editHeader > .primary {
+  justify-self: end;
+  padding: 10px 15px;
+}
+.editHeader strong {
+  text-align: center;
+  font-size: 15px;
+}
+.editHeader strong span {
+  color: #c5c6ca;
+  font-weight: 500;
+}
+.editHeader strong span::before {
+  content: " · ";
+}
+.editPanel .editActions {
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.editActions button {
+  min-width: 44px;
+}
+.editPanel output {
+  font-size: 14px;
+}
+.editPanel label {
+  grid-template-columns: 46px minmax(0, 1fr) 62px;
+}
+@media (max-width: 480px) {
+  .editHeader strong span {
+    display: block;
+    font-size: 12px;
+  }
+  .editHeader strong span::before {
+    content: none;
+  }
+  .editHeader > .primary {
+    padding-inline: 10px;
+    gap: 5px;
+  }
+  .editPanel label {
+    gap: 8px;
+  }
+}
+@media (max-height: 500px) and (max-width: 550px) {
+  .photoEditor .editPanel {
+    display: block;
+  }
+}
+
+/* Keep corresponding corner sets and actions aligned as folds change. */
+.preview .status3 {
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.preview .controls {
+  width: min(358px, 94%);
+  gap: 8px;
+}
+.preview .foldrow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.preview .foldrow button {
+  min-height: 44px;
+  min-width: 0;
+  padding-inline: 10px;
+  gap: 6px;
+  font-size: 14px;
+}
+.preview .foldrow button span {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+.preview .foldrow:last-child button:last-child {
+  background: transparent;
+}
+.preview .foldrow:last-child button:last-child:hover {
+  background: #eae9e5;
+}
+.preview .recenter {
+  top: 96px;
+  right: 20px;
+  box-shadow: none;
+}
+.preview canvas:active {
+  cursor: grabbing;
+}
+@media (max-width: 680px) {
+  .preview .recenter {
+    top: 72px;
+    right: 10px;
+  }
+  .preview .status3 {
+    font-size: 13px;
+    margin-top: 6px;
+  }
+  .preview {
+    gap: 4px;
+  }
+}
+@media (max-width: 360px) {
+  .preview .foldrow button {
+    padding: 0 4px;
+    font-size: 13px;
+  }
+  .preview .foldrow button span {
+    font-size: 12px;
+  }
+}
+
+/* Print tools share one paper-colored surface. */
+#footer:has(.printSize) {
+  background: white;
+  padding: 16px 18px;
+  border-radius: 15px;
+  box-shadow: 0 2px 12px #362a1910;
+  gap: 10px;
+}
+#footer .printSize {
+  background: none;
+  padding: 0;
+  border: none;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+#footer .printSize .stock {
+  width: 100%;
+  grid-row: span 2;
+  gap: 4px;
+}
+#footer .diameter {
+  display: contents;
+}
+#footer .diameter label {
+  grid-column: 2 / -1;
+}
+#footer .dimension,
+#footer .stock select,
+#footer .fit {
+  height: 40px;
+  padding-inline: 9px;
+  font-size: 14px;
+}
+#footer .dimension input {
+  width: 100%;
+  min-width: 0;
+}
+#footer .dimension:has([aria-invalid="true"]) {
+  border-color: #ba3811;
+}
+#footer .fit {
+  color: #a63611;
+}
+#footer .diameter input[type="range"] {
+  margin: 0;
+  height: 32px;
+  touch-action: none;
+  background-size: 100% 4px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+#footer .sizeNote,
+#footer .sizeWarning {
+  font-size: 12px;
+  text-align: center;
+  text-wrap: balance;
+  line-height: 1.45;
+}
+#footer .sizeNote span {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+#footer .sizeNote span::before {
+  content: "·";
+  padding-inline: 8px;
+}
+#footer .printActions {
+  width: 100%;
+  gap: 10px;
+}
+#footer .printActions button {
+  padding: 8px;
+  flex: 1 auto;
+  gap: 6px;
+}
+#footer small {
+  color: #686863;
+  text-wrap: balance;
+  font-size: 12px;
+}
+#stage:has(.printSize) .space {
+  margin-bottom: 10px;
+}
+#layout {
+  inset: 5% 5% 2%;
+}
+#layout:has(+ .pagePicker) {
+  bottom: 56px;
+}
+#body .pagePicker,
+#stage .pagePicker {
+  border: none;
+  gap: 10px;
+}
+#body .pagePicker button,
+#stage .pagePicker button {
+  padding: 12px;
+}
+@media (max-width: 680px) {
+  #stage:has(.printSize) {
+    height: auto;
+    min-height: min(82svh, 820px);
+  }
+  #stage:has(.printSize) .space {
+    min-height: 250px;
+  }
+  #footer:has(.printSize) {
+    padding: 12px;
+  }
+  #footer .printSize {
+    gap: 4px 7px;
+  }
+  #footer .dimension input {
+    font-size: 16px;
+  }
+  #footer .stock select {
+    font-size: 13px;
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 360px) {
+  #footer .printSize {
+    grid-template-columns: 1.2fr 1fr auto;
+  }
+  #footer .dimension,
+  #footer .fit {
+    padding-inline: 5px;
+  }
+  #footer .sizeNote span::before {
+    padding-inline: 4px;
+  }
+}
+
+/* A map and its key need to fit without horizontal panning. */
+dialog:has(#diagram) {
+  width: min(640px, 95vw);
+  max-height: 92dvh;
+}
+dialog:has(#diagram) > .between {
+  position: sticky;
+  z-index: 1;
+  top: -25px;
+  background: white;
+  padding-block: 12px;
+  margin-top: -12px;
+}
+#diagram canvas {
+  min-width: 0;
+  max-height: 44dvh;
+  object-fit: contain;
+}
+#body:has(#diagram) > p {
+  margin: 0 0 14px;
+  color: #585851;
+}
+#body .guideSteps {
+  padding: 0;
+  margin: 20px 0 0;
+  list-style: none;
+  counter-reset: step;
+}
+.guideSteps li {
+  position: relative;
+  padding-left: 32px;
+  counter-increment: step;
+}
+.guideSteps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  color: #b53312;
+  font-weight: 700;
+}
+#body .guideSteps p {
+  margin: 3px 0 18px;
+  color: #585851;
+}
+#body .guideSteps li:last-child p {
+  margin-bottom: 0;
+}
+@media (max-width: 680px) {
+  dialog:has(#diagram) > .between {
+    top: -18px;
+  }
+  .guideSteps li {
+    padding-left: 22px;
+  }
+}

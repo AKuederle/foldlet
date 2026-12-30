@@ -1,0 +1,334 @@
+.project > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One outline per selection, whether it contains a single triangle or a group. */
+.tiles .tileGroup {
+  gap: 2px;
+  outline: none;
+  border-radius: 9px;
+  background: #d7d6d1;
+}
+.tileGroup button:not(:first-child) {
+  border-top-left-radius: 2px;
+  border-bottom-left-radius: 2px;
+}
+.tileGroup button:not(:last-child) {
+  border-top-right-radius: 2px;
+  border-bottom-right-radius: 2px;
+}
+.tileGroup button canvas {
+  border-radius: inherit;
+}
+.tiles .tileGroup:not(:has([aria-pressed="false"])) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tileGroup:not(:has([aria-pressed="false"])) button[aria-pressed="true"] {
+  outline: none;
+}
+.tiles button:focus-visible {
+  z-index: 1;
+}
+.editor .floating {
+  gap: 2px;
+  padding: 2px 4px 2px 14px;
+}
+.editor .floating strong {
+  margin-right: 4px;
+  padding-right: 10px;
+  border-right: 1px solid var(--line);
+}
+.editor .floating button::before {
+  content: none;
+}
+.editor .floating button,
+.editor .floating button:first-of-type {
+  padding-inline: 9px;
+  border-radius: 22px;
+}
+.editor .floating button:hover {
+  background: #f2f2ef;
+}
+.editor .multiBar {
+  padding: 3px;
+  max-width: 100%;
+}
+.multiBar strong {
+  font-variant-numeric: tabular-nums;
+}
+.editor .multiBar button:first-child {
+  min-width: 40px;
+  padding-inline: 5px;
+}
+.editor .multiBar .primary {
+  box-shadow: none;
+}
+@media (min-width: 681px) {
+  .faceStrip .row {
+    border: 0;
+    background: none;
+    box-shadow: none;
+    border-radius: 9px;
+  }
+  .faceStrip .row:hover {
+    background: #f5f5f2;
+  }
+  .faceStrip .row.selected {
+    background: #fff1e9;
+    box-shadow: inset 3px 0 var(--accent);
+  }
+}
+@media (max-width: 680px) {
+  .editor .multiBar {
+    gap: 2px;
+  }
+  .editor .multiBar button {
+    padding-inline: clamp(5px, 2vw, 10px);
+  }
+}
+@media (max-width: 960px) {
+  .uploads #add,
+  .uploads button:last-child {
+    border: 0;
+    background: #f2f2ef;
+  }
+  .uploads #add:hover,
+  .uploads button:last-child:hover {
+    background: #ebeae5;
+  }
+}
+
+/* The image grid is the library, with one heading even on shorter screens. */
+.library h2 {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.library h2 small {
+  font-weight: 500;
+  letter-spacing: 0;
+  font-size: 14px;
+}
+.libraryActions button {
+  min-height: 44px;
+}
+.libraryActions button:last-child {
+  border: none;
+  background: #f2f2ef;
+}
+.libraryActions button:last-child:hover {
+  background: #ebeae5;
+}
+.library .libraryScroll .between {
+  margin-bottom: 8px;
+}
+.libraryScroll .between h3 {
+  margin: 0;
+}
+.libraryScroll .between button {
+  padding: 9px;
+}
+.libraryScroll .libraryGrid {
+  gap: 8px;
+}
+.libraryGrid button:focus-visible {
+  outline-offset: 1px;
+}
+
+/* Shared dialog layout for the photo library, picker and project list. */
+dialog:is(
+    .sourcePicker,
+    .faceSheet,
+    [aria-label="Projects"],
+    [aria-label="Project photos"],
+    [aria-label="Folder photos"]
+  )
+  > .between
+  button {
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+}
+/* Scroll long pickers below the close control. */
+dialog:is(
+    .sourcePicker,
+    [aria-label="Project photos"],
+    [aria-label="Folder photos"],
+    [aria-label="Projects"]
+  )[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+dialog:is(
+    .sourcePicker,
+    [aria-label="Project photos"],
+    [aria-label="Folder photos"],
+    [aria-label="Projects"]
+  )
+  #body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 4px;
+  margin: -4px;
+}
+#body :is(.projectGrid, .reuse, .gallery) button {
+  border: 0;
+  margin: 0;
+  border-radius: 7px;
+}
+#body :is(.projectGrid, .reuse, .gallery) button:is(:hover, :focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#body :is(.projectGrid, .gallery),
+.sourcePicker .reuse {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+}
+.sourcePicker .reuse:has(canvas) {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.sourcePicker .reuse span {
+  font-size: 11px;
+  line-height: 18px;
+  width: 18px;
+}
+.sourcePicker #body > p {
+  margin-top: 0;
+}
+#body .galleryTools button,
+#body .photoView button {
+  border: 0;
+  min-height: 44px;
+  margin: 0;
+}
+#body .galleryTools button {
+  padding-inline: 10px 0;
+  color: #242422;
+}
+#body .galleryTools {
+  font-size: 13px;
+  color: var(--gray);
+}
+#body .projectGrid {
+  margin-top: 8px;
+}
+#body .photoView .allPhotos {
+  padding-inline: 0 10px;
+}
+.photoView > img {
+  display: block;
+  max-height: 44dvh;
+  height: auto;
+  border-radius: 8px;
+  background: #f4f4f0;
+}
+#body .photoView .photoUsage {
+  margin-top: 2px;
+}
+.deleteActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#body .deleteActions .danger {
+  color: white;
+  background: #bf3524;
+}
+#body .deleteActions .danger:hover {
+  background: #a2291b;
+}
+#body .photoView > .danger {
+  padding-inline: 0 10px;
+  background: transparent;
+}
+#body .photoView > .danger:hover {
+  background: #fff2ed;
+}
+#body .projectChoice {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 44px;
+  text-align: left;
+  border: none;
+  margin: 0;
+}
+.projectChoice span:first-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.projectChoice span:last-child {
+  flex: none;
+  color: var(--gray);
+  font-size: 13px;
+  font-weight: 500;
+}
+.projectChoice[aria-pressed="true"] {
+  background: #fff1e9;
+}
+dialog[aria-label="Projects"] form {
+  align-items: center;
+}
+dialog[aria-label="Projects"] #body form button {
+  margin: 0;
+  width: 104px;
+  flex: none;
+  padding-inline: 8px;
+  min-height: 44px;
+  border: none;
+}
+dialog[aria-label="Projects"] #body form button[data-variant="outline"] {
+  background: #f2f2ef;
+}
+
+/* A single uninterrupted list. Keep the swipe surface opaque over delete. */
+.faceScroll .sortFace {
+  border: none;
+  border-radius: 9px;
+  margin: 0;
+  min-height: 58px;
+}
+#body .sortFace .swipeFront button {
+  background: transparent;
+}
+#body .sortFace .swipeFront button:hover {
+  background: #2424220a;
+}
+#body .sortFace .swipeFront button:focus-visible {
+  outline-offset: -3px;
+}
+.faceScroll .swipeFront {
+  min-height: 58px;
+}
+.faceScroll .savedLine {
+  margin-top: 8px;
+  padding-bottom: 6px;
+}
+#body .sortFace .faceEdit {
+  gap: 10px;
+}
+#body .sortFace .faceMore[aria-expanded="true"] {
+  color: #242422;
+}
+.faceScroll .swipeFront:has([aria-expanded="true"]) {
+  padding-left: 24px;
+}
+@media (max-width: 360px) {
+  .editor .floating button,
+  .editor .floating button:first-of-type {
+    padding-inline: 6px;
+  }
+  .sourcePicker .reuse:has(canvas) {
+    gap: 3px;
+  }
+}

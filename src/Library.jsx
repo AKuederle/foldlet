@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { FolderOpen, ImagePlus, Check, X } from "lucide-react";
-import { photo, samples } from "./projects";
+import { FolderOpen, ImagePlus, Check, X, Trash2, ArrowLeft } from "lucide-react";
+import { decode, photo, projectPhotos, photoKey as key, usesPhoto } from "./projects";
 import { toast } from "sonner";
 
-function Thumbnail({ item }) {
+export function Thumbnail({ item }) {
   const [url, set] = useState();
   useEffect(() => {
     if (!item.id && !item.file) return;
@@ -32,49 +32,177 @@ function Thumbnail({ item }) {
   );
 }
 
-export function Library({ project, store, folder, browse, clear, drag, apply, active }) {
-  const files = useRef();
-  const [busy, setBusy] = useState(false);
-  const [over, setOver] = useState(false);
-  const used = project.faces
-    .slice(0, project.n)
-    .flatMap((f) => (f.split ? f.tiles : [f]))
-    .filter((t) => !t.empty);
-  const key = (t) => t.id ?? t.name;
-  const items = [
-    ...new Map(
-      [
-        ...(project.library ?? []),
-        ...samples,
-        ...project.faces.flatMap((f) => [f, ...(f.tiles ?? [])]),
-      ]
-        .filter((t) => !t.empty)
-        .map((t) => [key(t), t]),
-    ).values(),
-  ];
+export function usePhotoUpload(project, store) {
+  const [uploads, setUploads] = useState(0);
   async function upload(list) {
     const images = [...list].filter((f) => f.type.startsWith("image/"));
     if (!images.length) return toast.error("Choose image files to add.");
-    setBusy(true);
+    setUploads((n) => n + 1);
     const added = [];
+    let rejected = 0;
     try {
       for (const file of images) {
-        const id = crypto.randomUUID();
-        await photo(id, file);
-        added.push({ id, name: file.name });
+        const item = { id: crypto.randomUUID(), name: file.name };
+        try {
+          await decode(item, file);
+          added.push(item);
+        } catch {
+          rejected++;
+        }
       }
-    } catch {
-      toast.error("Could not save all photos. Check device storage.");
     } finally {
-      if (added.length)
-        store((all) =>
-          all.map((p) =>
-            p.id === project.id ? { ...p, library: [...added, ...(p.library ?? [])] } : p,
-          ),
+      if (rejected && !added.length)
+        toast.error(
+          "Could not add " +
+            rejected +
+            " of " +
+            images.length +
+            " photos. Check file formats and storage.",
         );
-      setBusy(false);
+      if (added.length) {
+        store((all) =>
+          all.map((p) => (p.id === project.id ? { ...p, library: [...added, ...p.library] } : p)),
+        );
+        if (rejected)
+          toast.warning(
+            added.length + " added · " + rejected + " failed. Check file formats and storage.",
+          );
+        else
+          toast.success(
+            added.length === 1
+              ? "Photo added to project"
+              : added.length + " photos added to project",
+          );
+      }
+      setUploads((n) => n - 1);
     }
   }
+
+  return { busy: uploads > 0, upload };
+}
+
+export function PhotoActions({ busy, upload, manage, desktop = false }) {
+  const files = useRef();
+  return (
+    <div className={desktop ? "libraryActions" : "uploads"}>
+      <input
+        type="file"
+        id="files"
+        multiple
+        hidden
+        ref={files}
+        accept="image/*"
+        onChange={(e) => {
+          upload(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <button
+        id={desktop ? undefined : "add"}
+        className={desktop ? "primary" : ""}
+        disabled={busy}
+        onClick={() => files.current.click()}
+      >
+        <ImagePlus />
+        {busy ? "Adding…" : "Add photos"}
+      </button>
+      <button title="Project photos" aria-label="Project photos" onClick={manage}>
+        <FolderOpen />
+      </button>
+    </div>
+  );
+}
+
+export function ProjectPhotos({ project, browse, remove, busy }) {
+  const [selected, select] = useState(null);
+  const [confirm, ask] = useState(false);
+  const items = projectPhotos(project);
+  const item = items.find((t) => key(t) === selected);
+  if (!item)
+    return (
+      <>
+        <div className="between galleryTools">
+          <span>
+            {items.length} {items.length === 1 ? "photo" : "photos"}
+          </span>
+          <button onClick={browse}>
+            <FolderOpen />
+            Open device folder
+          </button>
+        </div>
+        {items.length === 0 && <p>Add photos or open a folder to get started.</p>}
+        <div className="projectGrid">
+          {items.map((t) => (
+            <button
+              key={key(t)}
+              aria-label={"Preview " + t.name}
+              onClick={() => {
+                select(key(t));
+                ask(false);
+              }}
+            >
+              <Thumbnail item={t} />
+            </button>
+          ))}
+        </div>
+      </>
+    );
+  const used = project.faces.flatMap((f, i) =>
+    f.tiles.some((t) => usesPhoto(t, item)) ? [i + 1] : [],
+  );
+  return (
+    <div className="photoView">
+      <button className="allPhotos" onClick={() => select(null)}>
+        <ArrowLeft />
+        All photos
+      </button>
+      <Thumbnail item={item} />
+      <strong>{item.name}</strong>
+      <p className="photoUsage">
+        {used.length
+          ? "Used on " + (used.length === 1 ? "face " : "faces ") + used.join(", ")
+          : "Not placed on any face"}
+      </p>
+      {confirm ? (
+        <>
+          <p role="alert">
+            {used.length > 0 && "Deleting this photo clears its triangles. "}
+            This can’t be undone. The original stays on your device.
+          </p>
+          <div className="deleteActions">
+            <button autoFocus onClick={() => ask(false)}>
+              Cancel
+            </button>
+            <button
+              className="danger"
+              disabled={busy}
+              onClick={async () => {
+                if (!(await remove(item))) return;
+                select(null);
+                ask(false);
+              }}
+            >
+              Delete from project
+            </button>
+          </div>
+        </>
+      ) : (
+        <button className="danger" onClick={() => ask(true)}>
+          <Trash2 />
+          Delete photo
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Library({ project, actions, folder, clear, drag, apply, active }) {
+  const [over, setOver] = useState(false);
+  const used = project.faces
+    .slice(0, project.n)
+    .flatMap((f) => f.tiles)
+    .filter((t) => !t.empty);
+  const items = projectPhotos(project);
   function grid(list) {
     return (
       <div className="libraryGrid">
@@ -127,36 +255,19 @@ export function Library({ project, store, folder, browse, clear, drag, apply, ac
         e.preventDefault();
         e.stopPropagation();
         setOver(false);
-        if (e.dataTransfer.files.length) upload(e.dataTransfer.files);
+        if (e.dataTransfer.files.length) actions.upload(e.dataTransfer.files);
       }}
     >
-      <h2>Photos</h2>
-      <div className="libraryActions">
-        <button className="primary" disabled={busy} onClick={() => files.current.click()}>
-          <ImagePlus />
-          {busy ? "Adding…" : "Add photos"}
-        </button>
-        <button title="Open photo folder" aria-label="Open photo folder" onClick={browse}>
-          <FolderOpen />
-        </button>
-        <input
-          type="file"
-          multiple
-          hidden
-          ref={files}
-          accept="image/*"
-          onChange={(e) => {
-            upload(e.target.files);
-            e.target.value = "";
-          }}
-        />
-      </div>
-      <p>Drag a photo onto the canvas or click to fill your selection.</p>
+      <h2>
+        Project photos <small>{items.length}</small>
+      </h2>
+      <PhotoActions {...actions} desktop />
+      {(items.length > 0 || folder.length > 0) && <p>Click or drag a photo into place.</p>}
       <div className="libraryScroll">
         {folder.length > 0 && (
           <>
             <div className="between">
-              <h3>Open folder</h3>
+              <h3>Device folder</h3>
               <button title="Close folder" onClick={clear}>
                 <X />
               </button>
@@ -164,9 +275,8 @@ export function Library({ project, store, folder, browse, clear, drag, apply, ac
             {grid(folder.map((file) => ({ file, name: file.name })))}
           </>
         )}
-        <h3>
-          Project photos <small>{items.length}</small>
-        </h3>
+        {folder.length > 0 && <h3>Project photos</h3>}
+        {items.length === 0 && <p>No photos in this project yet.</p>}
         {grid(items)}
       </div>
     </section>
