@@ -1,22 +1,14 @@
 import { useLayoutEffect, useEffectEvent, useRef, useState } from "react";
 import { RotateCcw, RotateCw, FlipHorizontal2, RefreshCcw, Check } from "lucide-react";
-import { crop, outline, path, drawPhoto, H } from "./render";
+import { crop, outline, drawPhoto } from "./render";
 import { useCrop } from "./useCrop";
 import { reset } from "./projects";
 
 function radius(rect, tile) {
-  if (Array.isArray(tile)) {
-    const pts = outline(tile);
-    return (
-      0.38 *
-      Math.min(
-        ...[rect.width, rect.height].map(
-          (len, i) => len / Math.max(...pts.map((p) => Math.abs(p[i]))),
-        ),
-      )
-    );
-  }
-  return Math.min(rect.width, rect.height / H) * 0.76;
+  const pts = outline(tile);
+  const x = Math.max(...pts.map(([x]) => Math.abs(x)));
+  const y = Math.max(...pts.map(([, y]) => Math.abs(y)));
+  return 0.435 * Math.min(rect.width / x, rect.height / y);
 }
 function preview(canvas, f, tile) {
   const rect = canvas.getBoundingClientRect();
@@ -27,40 +19,35 @@ function preview(canvas, f, tile) {
   const c = canvas.getContext("2d");
   c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
   drawPhoto(c, f, tile);
-  const cutout = () => {
-    const points = outline(tile);
-    if (!Array.isArray(tile)) {
-      path(c, points);
-      return;
-    }
-    c.beginPath();
-    for (let i = 0; i < points.length; i += 3) {
-      c.moveTo(...points[i]);
-      c.lineTo(...points[i + 1]);
-      c.lineTo(...points[i + 2]);
-      c.closePath();
-    }
-  };
-  cutout();
-  c.rect(-canvas.width / s, -canvas.height / s, (2 * canvas.width) / s, (2 * canvas.height) / s);
+  const ids = Array.isArray(tile) ? tile : [tile];
+  const points = outline(tile);
+  const mask = new Path2D();
+  const border = new Path2D();
+  const seams = new Path2D();
+  ids.forEach((id, i) => {
+    const [center, start, end] = points.slice(3 * i, 3 * i + 3);
+    mask.moveTo(...center);
+    mask.lineTo(...start);
+    mask.lineTo(...end);
+    mask.closePath();
+
+    // Shared edges are folds. Only the outside of the crop needs a solid outline.
+    const edge = ids.includes((id + 5) % 6) ? seams : border;
+    edge.moveTo(...center);
+    edge.lineTo(...start);
+    border.moveTo(...start);
+    border.lineTo(...end);
+    if (!ids.includes((id + 1) % 6)) border.lineTo(...center);
+  });
+  mask.rect(-canvas.width / s, -canvas.height / s, (2 * canvas.width) / s, (2 * canvas.height) / s);
   c.fillStyle = "rgba(10,11,14,.62)";
-  c.fill("evenodd");
-  cutout();
+  c.fill(mask, "evenodd");
+  c.lineWidth = dpr / s;
+  c.strokeStyle = "#ffffff80";
+  c.stroke(seams);
   c.lineWidth = (2 * dpr) / s;
   c.strokeStyle = "white";
-  c.stroke();
-  c.clip();
-  const half = Array.isArray(tile) ? 1 : 0.5;
-  c.beginPath();
-  for (const t of [-half / 3, half / 3]) {
-    c.moveTo(t, -half);
-    c.lineTo(t, half);
-    c.moveTo(-half, t * H);
-    c.lineTo(half, t * H);
-  }
-  c.strokeStyle = "#ffffff66";
-  c.lineWidth = dpr / s;
-  c.stroke();
+  c.stroke(border);
 }
 export function PhotoEditor({ photo, tile, index, save, close, max, grouping }) {
   const [f, set] = useState(photo);
@@ -111,7 +98,13 @@ export function PhotoEditor({ photo, tile, index, save, close, max, grouping }) 
         <button onClick={close}>Cancel</button>
         <strong>
           Face {index + 1}
-          {Array.isArray(tile) ? " · " + tile.length + " triangles" : " · Triangle " + (tile + 1)}
+          <span>
+            {Array.isArray(tile)
+              ? tile.length === 6
+                ? "Whole face"
+                : tile.length + " triangles"
+              : "Triangle " + (tile + 1)}
+          </span>
         </strong>
         <button className="primary" onClick={() => save(f)}>
           <Check />
@@ -126,14 +119,26 @@ export function PhotoEditor({ photo, tile, index, save, close, max, grouping }) 
         {...handlers}
       />
       <div className="editPanel">
-        <div className="editActions">
-          <button title="Rotate left" onClick={() => adjust(f.r - f.flip, f.zoom)}>
+        <div className="editActions" role="group" aria-label="Transform photo">
+          <button
+            aria-label="Rotate left 90 degrees"
+            title="Rotate left"
+            onClick={() => adjust(f.r - f.flip, f.zoom)}
+          >
             <RotateCcw />
           </button>
-          <button title="Rotate right" onClick={() => adjust(f.r + f.flip, f.zoom)}>
+          <button
+            aria-label="Rotate right 90 degrees"
+            title="Rotate right"
+            onClick={() => adjust(f.r + f.flip, f.zoom)}
+          >
             <RotateCw />
           </button>
-          <button title="Flip horizontally" onClick={() => edit({ flip: -f.flip, x: -f.x })}>
+          <button
+            aria-label="Flip horizontally"
+            title="Flip horizontally"
+            onClick={() => edit({ flip: -f.flip, x: -f.x })}
+          >
             <FlipHorizontal2 />
           </button>
           <button onClick={() => edit(reset)}>
@@ -141,7 +146,7 @@ export function PhotoEditor({ photo, tile, index, save, close, max, grouping }) 
           </button>
         </div>
         <label>
-          Rotate
+          Angle
           <input
             type="range"
             aria-label="Rotation in degrees"

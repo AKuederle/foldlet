@@ -121,7 +121,7 @@ export function ProjectPhotos({ project, browse, remove, busy }) {
   if (!item)
     return (
       <>
-        <div className="between">
+        <div className="between galleryTools">
           <span>
             {items.length} {items.length === 1 ? "photo" : "photos"}
           </span>
@@ -130,7 +130,7 @@ export function ProjectPhotos({ project, browse, remove, busy }) {
             Open device folder
           </button>
         </div>
-        {items.length === 0 && <p>Use Add photos to save photos here.</p>}
+        {items.length === 0 && <p>Add photos or open a folder to get started.</p>}
         <div className="projectGrid">
           {items.map((t) => (
             <button
@@ -152,13 +152,13 @@ export function ProjectPhotos({ project, browse, remove, busy }) {
   );
   return (
     <div className="photoView">
-      <button onClick={() => select(null)}>
+      <button className="allPhotos" onClick={() => select(null)}>
         <ArrowLeft />
         All photos
       </button>
       <Thumbnail item={item} />
       <strong>{item.name}</strong>
-      <p>
+      <p className="photoUsage">
         {used.length
           ? "Used on " + (used.length === 1 ? "face " : "faces ") + used.join(", ")
           : "Not placed on any face"}
@@ -166,22 +166,25 @@ export function ProjectPhotos({ project, browse, remove, busy }) {
       {confirm ? (
         <>
           <p role="alert">
-            Delete this photo from the project?{" "}
-            {used.length > 0 && "This will clear its triangles on the listed faces. "}This cannot be
-            undone. Your device original stays intact.
+            {used.length > 0 && "Deleting this photo clears its triangles. "}
+            This can’t be undone. The original stays on your device.
           </p>
-          <button onClick={() => ask(false)}>Cancel</button>
-          <button
-            className="danger"
-            disabled={busy}
-            onClick={() => {
-              remove(item);
-              select(null);
-              ask(false);
-            }}
-          >
-            Delete from project
-          </button>
+          <div className="deleteActions">
+            <button autoFocus onClick={() => ask(false)}>
+              Cancel
+            </button>
+            <button
+              className="danger"
+              disabled={busy}
+              onClick={() => {
+                remove(item);
+                select(null);
+                ask(false);
+              }}
+            >
+              Delete from project
+            </button>
+          </div>
         </>
       ) : (
         <button className="danger" onClick={() => ask(true)}>
@@ -255,14 +258,16 @@ export function Library({ project, actions, folder, clear, drag, apply, active }
         if (e.dataTransfer.files.length) actions.upload(e.dataTransfer.files);
       }}
     >
-      <h2>Photos</h2>
+      <h2>
+        Project photos <small>{items.length}</small>
+      </h2>
       <PhotoActions {...actions} desktop />
-      <p>Drag a photo onto the canvas or click to fill your selection.</p>
+      {(items.length > 0 || folder.length > 0) && <p>Click or drag a photo into place.</p>}
       <div className="libraryScroll">
         {folder.length > 0 && (
           <>
             <div className="between">
-              <h3>Open folder</h3>
+              <h3>Device folder</h3>
               <button title="Close folder" onClick={clear}>
                 <X />
               </button>
@@ -270,9 +275,8 @@ export function Library({ project, actions, folder, clear, drag, apply, active }
             {grid(folder.map((file) => ({ file, name: file.name })))}
           </>
         )}
-        <h3>
-          Project photos <small>{items.length}</small>
-        </h3>
+        {folder.length > 0 && <h3>Project photos</h3>}
+        {items.length === 0 && <p>No photos in this project yet.</p>}
         {grid(items)}
       </div>
     </section>

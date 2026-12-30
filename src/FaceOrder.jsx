@@ -18,7 +18,7 @@ import { GripVertical, Plus, Check, Ellipsis, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { members } from "./triangles";
 
-function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, open, reveal }) {
+function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, expanded, reveal }) {
   const {
     attributes,
     listeners,
@@ -29,10 +29,9 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, op
     isDragging,
   } = useSortable({ id });
   const drag = useRef(),
-    suppress = useRef(false),
-    trash = useRef();
+    suppress = useRef(false);
   const [offset, setOffset] = useState(null);
-  const expanded = open === "actions";
+
   function swipeStart(e) {
     if (!e.isPrimary || e.button !== 0) return;
     suppress.current = false;
@@ -59,8 +58,7 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, op
       cancelSwipe();
       return;
     }
-    if (suppress.current)
-      reveal((expanded ? -68 : 0) + e.clientX - start.x < -34 ? "actions" : null);
+    if (suppress.current) reveal((expanded ? -68 : 0) + e.clientX - start.x < -34);
     cancelSwipe();
   }
   function cancelSwipe() {
@@ -81,81 +79,63 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, op
       style={{ transform: CSS.Translate.toString(transform), transition }}
       data-current={current}
     >
-      {open === "confirm" ? (
-        <div className="confirmFace" role="group" aria-label={"Delete face " + (i + 1) + "?"}>
-          <span>Delete face {i + 1}?</span>
-          <button
-            autoFocus
-            onClick={() => {
-              reveal("actions");
-              requestAnimationFrame(() => trash.current?.focus());
-            }}
-          >
-            Cancel
-          </button>
-          <button className="danger" onClick={remove}>
-            Delete
-          </button>
-        </div>
-      ) : (
-        <>
-          <div
-            className="swipeFront"
-            style={{
-              transform: "translateX(" + (offset ?? (expanded ? -68 : 0)) + "px)",
-              transition: offset == null ? undefined : "none",
-            }}
-          >
-            <button
-              ref={setActivatorNodeRef}
-              {...attributes}
-              {...listeners}
-              aria-label={"Reorder face " + (i + 1)}
-              tabIndex={expanded ? -1 : 0}
-              className="grip"
-            >
-              <GripVertical />
-            </button>
-            <button
-              className="faceEdit"
-              aria-label={"Edit face " + (i + 1)}
-              onPointerDown={swipeStart}
-              onPointerMove={swipeMove}
-              onPointerUp={swipeEnd}
-              onPointerCancel={cancelSwipe}
-              onClick={(e) => {
-                if (e.detail && suppress.current) return;
-                if (expanded) reveal(null);
-                else edit();
-              }}
-            >
-              {thumbnail}
-              <span>
-                Face {i + 1}
-                <small>{title}</small>
-              </span>
-              {current && <Check />}
-            </button>
-            <button
-              className="faceMore"
-              aria-label={"Actions for face " + (i + 1)}
-              aria-expanded={expanded}
-              onClick={() => reveal(expanded ? null : "actions")}
-            >
-              <Ellipsis />
-            </button>
-          </div>
-          <button
-            ref={trash}
-            className="removeFace"
-            aria-label={"Delete face " + (i + 1)}
-            disabled={!expanded}
-            onClick={() => reveal("confirm")}
-          >
-            <Trash2 />
-          </button>
-        </>
-      )}
+      <div
+        className="swipeFront"
+        style={{
+          transform: "translateX(" + (offset ?? (expanded ? -68 : 0)) + "px)",
+          transition: offset == null ? undefined : "none",
+        }}
+      >
+        <button
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          aria-label={"Reorder face " + (i + 1)}
+          tabIndex={expanded ? -1 : 0}
+          className="grip"
+        >
+          <GripVertical />
+        </button>
+        <button
+          className="faceEdit"
+          aria-current={current ? "true" : undefined}
+          aria-label={"Edit face " + (i + 1)}
+          onPointerDown={swipeStart}
+          onPointerMove={swipeMove}
+          onPointerUp={swipeEnd}
+          onPointerCancel={cancelSwipe}
+          onClick={(e) => {
+            if (e.detail && suppress.current) return;
+            if (expanded) reveal(false);
+            else edit();
+          }}
+        >
+          {thumbnail}
+          <span>
+            Face {i + 1}
+            <small>{title}</small>
+          </span>
+          {current && <Check />}
+        </button>
+        <button
+          className="faceMore"
+          aria-label={"Actions for face " + (i + 1)}
+          title={expanded ? "Hide delete action" : "Show delete action"}
+          aria-expanded={expanded}
+          onClick={() => reveal(!expanded)}
+        >
+          <Ellipsis />
+        </button>
+      </div>
+      <button
+        className="removeFace"
+        aria-label={"Delete face " + (i + 1)}
+        hidden={!expanded && !offset}
+        disabled={!expanded}
+        onClick={remove}
+      >
+        <Trash2 />
+      </button>
     </div>
   );
 }
@@ -190,7 +170,7 @@ export function FaceOrder({ faces, n, index, move, add, edit, remove, thumbnail 
   };
   return (
     <div className="faceOrder">
-      <p>Drag to reorder. Swipe left to delete. The first {n} faces appear in preview and print.</p>
+      <p>Drag to reorder or swipe left to delete.</p>
       <div className="faceScroll" ref={list}>
         <DndContext
           accessibility={{ announcements }}
@@ -204,7 +184,9 @@ export function FaceOrder({ faces, n, index, move, add, edit, remove, thumbnail 
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             {faces.map((face, i) => (
               <div key={ids[i]}>
-                {i === n && <div className="savedLine">Inactive · still editable</div>}
+                {i === n && (
+                  <div className="savedLine">Inactive · excluded from preview and print</div>
+                )}
                 <SortableFace
                   id={ids[i]}
                   i={i}
@@ -212,8 +194,8 @@ export function FaceOrder({ faces, n, index, move, add, edit, remove, thumbnail 
                   saved={i >= n}
                   current={index === i}
                   edit={() => edit(i)}
-                  open={action?.id === ids[i] ? action.kind : null}
-                  reveal={(kind) => setAction(kind ? { id: ids[i], kind } : null)}
+                  expanded={action === ids[i]}
+                  reveal={(show) => setAction(show ? ids[i] : null)}
                   remove={() => {
                     focus.current = i;
                     setAction(null);

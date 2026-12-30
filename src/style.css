@@ -2002,26 +2002,6 @@ dialog {
   outline: 2px solid #222;
   outline-offset: -4px;
 }
-.confirmFace {
-  padding-block: 3px;
-  padding-right: 6px;
-}
-.confirmFace {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 50px;
-  justify-content: space-between;
-  gap: 6px;
-  padding-left: 10px;
-  font-size: 14px;
-}
-#body .confirmFace button {
-  padding-inline: 10px;
-}
-.confirmFace span {
-  margin-right: auto;
-}
 
 @media (max-width: 680px) {
   .faceStrip .row canvas {

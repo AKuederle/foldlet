@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   createHashHistory,
@@ -67,6 +67,8 @@ import { FaceOrder } from "./FaceOrder";
 import { arrayMove } from "@dnd-kit/sortable";
 import { Preview } from "./Preview";
 import "./style.css";
+import "./design-polish.css";
+import "./tools-polish.css";
 
 const root = createRootRoute({ component: App });
 const paths = ["/", "/preview", "/print"];
@@ -159,6 +161,17 @@ function App() {
   const change = (patch) => store((all) => [{ ...all[0], ...patch }, ...all.slice(1)]);
   const restoredFocus = useRef();
   useLayoutEffect(() => {
+    if (restoredFocus.current) return;
+    const row = document.querySelector(".row.selected");
+    if (!row) return;
+    const list = row.parentElement;
+    const box = row.getBoundingClientRect(),
+      view = list.getBoundingClientRect();
+    if (box.right > view.right || box.left < view.left) list.scrollLeft += box.left - view.left - 6;
+    if (box.bottom > view.bottom || box.top < view.top) list.scrollTop += box.top - view.top - 6;
+  }, [index, mode, p.id, faces.length, ready]);
+
+  useLayoutEffect(() => {
     if (restoredFocus.current == null) return;
     document
       .querySelectorAll("#rows .row")
@@ -206,16 +219,6 @@ function App() {
     if (remember) record(patch);
     else change(patch);
   }
-  useEffect(() => {
-    const row =
-      document.activeElement?.closest("#rows .row") ?? document.querySelector(".row.selected");
-    if (!row) return;
-    const list = row.parentElement;
-    const box = row.getBoundingClientRect(),
-      view = list.getBoundingClientRect();
-    if (box.right > view.right || box.left < view.left) list.scrollLeft += box.left - view.left - 6;
-    if (box.bottom > view.bottom || box.top < view.top) list.scrollTop += box.top - view.top - 6;
-  }, [index, mode, p.id, faces.length, ready]);
   const swapFrom =
     pending && mode === 0 && pending.id === p.id && pending.index < faces.length ? pending : null;
   useEffect(() => {
@@ -369,7 +372,15 @@ function App() {
     return null;
   }
   const latest = useRef();
-  latest.current = { p, record, modal };
+  latest.current = { p, record, modal, undo };
+  // Native modal dialogs make every element outside them inert. Move the
+  // shared toast host without remounting Sonner or losing pending actions.
+  const [toastHost] = useState(() => document.createElement("div"));
+  useLayoutEffect(() => {
+    const target = modal && modal !== "photo" ? dialog.current : document.body;
+    target.appendChild(toastHost);
+    return () => toastHost.remove();
+  }, [modal, toastHost]);
   useEffect(() => {
     const known = new Set(p.library.map((t) => t.id));
     const added = [];
@@ -435,6 +446,13 @@ function App() {
       window.removeEventListener("afterprint", clear);
     };
   }, [p, model]);
+  const deletion = useRef();
+  useEffect(() => {
+    if (deletion.current && deletion.current !== faces) {
+      deletion.current = null;
+      toast.dismiss("delete-face");
+    }
+  }, [faces]);
   if (!ready) return <div className="loading">Opening Foldlet…</div>;
   function go(i) {
     navigate({ to: paths[i] });
@@ -594,6 +612,16 @@ function App() {
   }
   function deleteFace(i) {
     const remaining = fillFaces(faces.toSpliced(i, 1), n);
+    deletion.current = remaining;
+    toast("Face " + (i + 1) + " deleted", {
+      id: "delete-face",
+      action: {
+        label: "Undo",
+        onClick: () => {
+          if (latest.current.p.faces === remaining) latest.current.undo();
+        },
+      },
+    });
     setSelection(null);
     record({
       faces: remaining,
@@ -653,7 +681,7 @@ function App() {
         </div>
         <button className="project" onClick={() => show("Projects")}>
           <Folder />
-          {p.name}
+          <span title={p.name}>{p.name}</span>
         </button>
         {mode === 0 && (
           <div className="history">
@@ -960,13 +988,15 @@ function App() {
                         );
                       })}
                     </div>
-                    <span id="hint">
-                      {index >= n
-                        ? "Inactive face · Excluded from preview and print"
-                        : desktop
-                          ? "Shift-click to select multiple · Double-click to edit"
-                          : "Hold a triangle to select multiple"}
-                    </span>
+                    {!selection && (
+                      <span id="hint">
+                        {index >= n
+                          ? "Inactive face · Excluded from preview and print"
+                          : desktop
+                            ? "Shift-click to select multiple · Double-click to edit"
+                            : "Hold a triangle to select multiple"}
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
@@ -988,10 +1018,9 @@ function App() {
                     </button>
                   </div>
                   <small>
-                    Print one-sided at 100% without cropping.{" "}
                     {formats[format][4]
-                      ? "For dm, use the matching JPEG size."
-                      : "Turn off headers and footers."}
+                      ? "At dm, order the matching JPEG size without cropping."
+                      : "Print one-sided at 100%. Turn off cropping, headers and footers."}
                   </small>
                 </div>
               )}
@@ -1053,8 +1082,10 @@ function App() {
           {modal === "Select photo" && (
             <>
               <p>
-                Face {index + 1} · {targets.length === 1 ? "Triangle" : "Triangles"}{" "}
-                {targets.map((i) => i + 1).join(", ")}
+                Face {index + 1} ·{" "}
+                {targets.length === 6
+                  ? "All 6 triangles"
+                  : `${targets.length === 1 ? "Triangle" : "Triangles"} ${targets.map((i) => i + 1).join(", ")}`}
               </p>
               <label className="localPhoto">
                 <ImagePlus />
@@ -1168,8 +1199,14 @@ function App() {
             <>
               <p>Saved automatically in this browser.</p>
               {projects.map((a) => (
-                <button key={a.id} onClick={() => chooseProject(a)}>
-                  {a.name} · {a.n} faces
+                <button
+                  key={a.id}
+                  className="projectChoice"
+                  aria-pressed={a.id === p.id}
+                  onClick={() => chooseProject(a)}
+                >
+                  <span>{a.name}</span>
+                  <span>{a.n} faces</span>
                 </button>
               ))}
               <form
@@ -1179,7 +1216,13 @@ function App() {
                   if (name) chooseProject(create(name));
                 }}
               >
-                <input required name="project" placeholder="New project name" maxLength="60" />
+                <input
+                  required
+                  name="project"
+                  aria-label="New project name"
+                  placeholder="New project name"
+                  maxLength="60"
+                />
                 <Button>
                   <Plus />
                   Create
@@ -1195,7 +1238,13 @@ function App() {
                   }
                 }}
               >
-                <input name="rename" defaultValue={p.name} required maxLength="60" />
+                <input
+                  name="rename"
+                  aria-label="Project name"
+                  defaultValue={p.name}
+                  required
+                  maxLength="60"
+                />
                 <Button variant="outline">Rename</Button>
               </form>
             </>
@@ -1226,20 +1275,20 @@ function App() {
                 Match each map to its print. Orange dots mark the corners that meet at the center.
               </p>
               <Page p={p} model={model} guide />
-              {instructions(n).map(([title, text], i) => (
-                <div key={i}>
-                  <strong>
-                    {i + 1}. {title}
-                  </strong>
-                  <p>{text}</p>
-                </div>
-              ))}
+              <ol className="guideSteps">
+                {instructions(n).map(([title, text]) => (
+                  <li key={title}>
+                    <strong>{title}</strong>
+                    <p>{text}</p>
+                  </li>
+                ))}
+              </ol>
             </>
           )}
         </div>
       </dialog>
       <div ref={paper} id="paper" />
-      <Toaster theme="light" />
+      {createPortal(<Toaster theme="light" />, toastHost)}
     </>
   );
 }

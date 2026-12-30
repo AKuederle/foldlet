@@ -38,6 +38,32 @@ try {
       );
   }
   await checkHexagons("#rows canvas");
+  for (const width of [350, 375]) {
+    await p.setViewportSize({ width, height: 812 });
+    for (const direction of [1, 0]) {
+      const visible = await p.locator("#rows").evaluate(async (list, direction) => {
+        list.scrollLeft = direction * list.scrollWidth;
+        await new Promise(requestAnimationFrame);
+        const box = list.getBoundingClientRect();
+        return Array.from(list.querySelectorAll("canvas"))
+          .filter((c) => {
+            const rect = c.getBoundingClientRect();
+            return rect.left < box.right && rect.right > box.left;
+          })
+          .map((c) => {
+            const rect = c.getBoundingClientRect();
+            const label = c.parentElement.querySelector("span").getBoundingClientRect();
+            return (
+              rect.left >= box.left - 1 &&
+              rect.right <= box.right + 1 &&
+              label.top >= rect.bottom - 1 &&
+              label.bottom <= box.bottom + 1
+            );
+          });
+      }, direction);
+      assert.deepEqual(visible, Array(width < 360 ? 4 : 5).fill(true));
+    }
+  }
   const hex = await p.locator("#hex").boundingBox();
   assert(hex.y + hex.height <= (await p.locator(".floating").boundingBox()).y);
   await open();
@@ -58,15 +84,18 @@ try {
   await p.waitForSelector('[aria-label="Delete face 1"]:enabled');
   assert.equal(await p.locator(".grip").first().getAttribute("tabindex"), "-1");
   await swipe(35, 130);
-  await p.waitForSelector('[aria-label="Delete face 1"]:disabled');
+  await p.waitForSelector('[aria-label="Delete face 1"]:disabled', { state: "attached" });
   const original = await state();
   const remove = async (i) => {
     await p.click('[aria-label="Actions for face ' + i + '"]');
     await p.click('[aria-label="Delete face ' + i + '"]');
-    await p.locator(".faceSheet").getByText("Delete", { exact: true }).click();
+    await p.locator(".faceSheet").getByText("Undo", { exact: true }).waitFor();
   };
   await remove(1);
   assert.deepEqual((await state()).faces, original.faces.slice(1));
+  await p.locator(".faceSheet").getByText("Undo", { exact: true }).click();
+  assert.deepEqual((await state()).faces, original.faces);
+  await remove(1);
   await remove(5);
   await remove(4);
   await remove(2);
