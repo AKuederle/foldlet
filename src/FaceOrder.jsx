@@ -187,7 +187,7 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, ex
   );
 }
 
-export function FaceOrder({ faces, n, index, move, add, edit, remove, thumbnail }) {
+export function FaceOrder({ faces, n, setVariant, index, move, add, edit, remove, thumbnail }) {
   const [action, setAction] = useState(null);
   const list = useRef(),
     focus = useRef();
@@ -217,6 +217,20 @@ export function FaceOrder({ faces, n, index, move, add, edit, remove, thumbnail 
   };
   return (
     <div className="faceOrder">
+      <select
+        aria-label="Flexagon variant"
+        value={n}
+        onChange={(e) => {
+          setAction(null);
+          setVariant(Number(e.target.value));
+        }}
+      >
+        {[3, 4, 6].map((k, i) => (
+          <option key={k} value={k}>
+            {["Tri", "Tetra", "Hexa"][i]}-hexaflexagon · {k} faces
+          </option>
+        ))}
+      </select>
       <p>Drag to reorder or swipe left to delete.</p>
       <div className="faceScroll" ref={list}>
         <DndContext

@@ -166,7 +166,11 @@ try {
   assert(merged.every((t) => t.id === batch[4].id && t.group === merged[0].group));
   await p.click('[aria-label="Undo"]');
   assert.deepEqual(await tiles(), batch);
-  const variant = (n) => p.selectOption('[aria-label="Flexagon variant"]', String(n));
+  const variant = async (n) => {
+    await p.click('[aria-label="Face options"]');
+    await p.selectOption('.faceSheet [aria-label="Flexagon variant"]', String(n));
+    await p.click('[title="Close"]');
+  };
   await variant(6);
   await p.locator(".row button:first-of-type").nth(5).click();
   await click("Replace");

@@ -72,7 +72,15 @@ try {
   }
   const hex = await p.locator("#hex").boundingBox();
   assert(hex.y + hex.height <= (await p.locator(".floating").boundingBox()).y);
+  assert.equal(await p.locator('aside select[aria-label="Flexagon variant"]').count(), 0);
   await open();
+  const variant = p.locator('.faceSheet select[aria-label="Flexagon variant"]');
+  const beforeSwitch = await state();
+  for (const n of [4, 6, 3]) {
+    await variant.selectOption(String(n));
+    assert.equal(await p.locator(".sortFace.saved").count(), 6 - n);
+    assert.deepEqual((await state()).faces, beforeSwitch.faces);
+  }
   await checkHexagons(".faceEdit canvas");
   assert.equal(await p.getByText("Select triangles", { exact: true }).count(), 0);
   assert.equal(await p.locator('[aria-label="Clear face"]').count(), 0);
@@ -128,8 +136,8 @@ try {
   const minimum = await state();
   assert.equal(minimum.faces.length, 3);
   assert(minimum.faces[2].tiles.every((t) => t.empty));
+  await variant.selectOption("6");
   await p.click('[title="Close"]');
-  await p.selectOption('[aria-label="Flexagon variant"]', "6");
   assert.equal((await state()).faces.length, 6);
   assert((await state()).faces.slice(3).every((f) => f.tiles.every((t) => t.empty)));
   for (let i = 0; i < 4; i++) {
@@ -161,8 +169,8 @@ try {
     .click();
   await p.locator("#detailPhoto").waitFor({ state: "hidden" });
   assert.deepEqual((await state()).faces, original.faces);
-  await p.selectOption('[aria-label="Flexagon variant"]', "3");
   await open();
+  await variant.selectOption("3");
   await p.getByText("Add face", { exact: true }).click();
   const added = await state();
   assert.equal(added.faces.length, 7);
@@ -195,6 +203,8 @@ try {
   assert.deepEqual(moved.faces[3], added.faces[2]);
   await p.waitForTimeout(100); // dnd-kit suppresses the click following a touch drag
   await p.click('[title="Close"]');
+  await p.waitForSelector(".preview canvas");
+  await p.getByRole("link", { name: "Design" }).click();
   await p.click('[aria-label="Undo"]');
   assert.equal((await state()).faces[3].tiles[0].name, "Coast.jpg");
   await p.click('[aria-label="Redo"]');

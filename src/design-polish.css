@@ -80,9 +80,6 @@
     background: #fff1e9;
     box-shadow: inset 3px 0 var(--accent);
   }
-  .faceStrip .row .replace {
-    justify-content: center;
-  }
 }
 @media (max-width: 680px) {
   .editor .multiBar {

@@ -146,15 +146,6 @@ p {
   min-width: 0;
   flex: 1;
 }
-.row button:last-child {
-  flex: none;
-  padding: 7px;
-  color: #74736e;
-}
-.row button:last-child:hover,
-.selected button:last-child {
-  color: var(--accent);
-}
 .row canvas {
   flex-shrink: 0;
   width: 56px;
@@ -467,11 +458,6 @@ button:disabled {
   justify-content: start;
   border-radius: 0;
 }
-aside > select {
-  flex: none;
-  margin-bottom: 20px;
-  max-width: 100%;
-}
 .inactive {
   filter: grayscale(1);
   opacity: 0.65;
@@ -598,9 +584,6 @@ form input {
 @media (min-width: 681px) and (max-height: 890px) {
   aside {
     padding: 18px 22px;
-  }
-  aside > select {
-    margin-bottom: 12px;
   }
   aside p {
     margin: 3px 0 10px;
@@ -738,7 +721,7 @@ dialog {
   padding-left: 12px;
 }
 .history button,
-.mobileMore {
+.faceOptions {
   padding: 0;
   width: 44px;
   height: 44px;
@@ -749,16 +732,8 @@ dialog {
 .faceHeading {
   margin: 2px 0 12px;
 }
-.mobileMore {
-  display: none;
-}
 .row .faceLabel {
   display: inline;
-}
-.row .replace {
-  width: 40px;
-  height: 42px;
-  justify-content: center;
 }
 #stage .space {
   min-height: 0;
@@ -952,9 +927,6 @@ dialog {
     height: 38px;
     margin: 0 0 4px;
   }
-  .mobileMore {
-    display: flex;
-  }
   .faceHeading h2 {
     font-size: 16px;
   }
@@ -977,7 +949,6 @@ dialog {
     box-shadow: 0 0 0 2px var(--accent);
   }
   .row > .lucide,
-  .row .replace,
   .row small,
   .row .faceLabel {
     display: none;
@@ -1002,10 +973,6 @@ dialog {
   }
   .uploads {
     margin-top: 6px;
-  }
-  aside > select {
-    order: 2;
-    margin: 14px 0 0;
   }
   .private {
     order: 3;
@@ -1044,7 +1011,7 @@ dialog {
   .editor {
     padding-top: 2px;
   }
-  .mobileMore {
+  .faceOptions {
     width: 48px;
     height: 44px;
   }
@@ -1757,6 +1724,12 @@ dialog {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+#body .faceOrder select {
+  flex: none;
+  min-height: 44px;
+  margin: 4px 0 10px;
+  font-size: 14px;
 }
 #body .faceOrder p {
   font-size: 13px;

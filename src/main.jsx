@@ -194,9 +194,9 @@ function App() {
 
   useLayoutEffect(() => {
     if (restoredFocus.current == null) return;
-    const { index, selector } = restoredFocus.current;
+    const index = restoredFocus.current;
     const row = document.querySelectorAll("#rows .row")[index];
-    row?.querySelector(selector)?.focus({ preventScroll: true });
+    row?.querySelector("button")?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "nearest", inline: "nearest" });
     restoredFocus.current = null;
   }, [faces]);
@@ -211,10 +211,7 @@ function App() {
       const list = row.parentElement;
       const pos = Array.from(list.children).indexOf(row);
       const next = restored.findIndex((f) => f.tiles === faces[pos].tiles);
-      restoredFocus.current = {
-        index: next >= 0 ? next : Math.min(pos, restored.length - 1),
-        selector: document.activeElement.matches(".replace") ? ".replace" : "button",
-      };
+      restoredFocus.current = next >= 0 ? next : Math.min(pos, restored.length - 1);
     },
   );
   const actions = { ...usePhotoUpload(p, store), manage: () => show("Project photos") };
@@ -748,32 +745,13 @@ function App() {
         }}
       >
         <aside>
-          <select
-            aria-label="Flexagon variant"
-            value={n}
-            onChange={(e) => {
-              const value = +e.target.value;
-              change({
-                n: value,
-                faces: fillFaces(faces, value),
-              });
-            }}
-          >
-            {[3, 4, 6].map((k, i) => (
-              <option key={k} value={k}>
-                {["Tri", "Tetra", "Hexa"][i]}-hexaflexagon · {k} faces
-              </option>
-            ))}
-          </select>
           <div className="faceHeading between">
             <h2>Faces</h2>
             <button
-              className="mobileMore"
+              className="faceOptions"
+              title="Edit faces and flexagon variant"
               aria-label="Face options"
-              onClick={() => {
-                showDesign();
-                show("Face options");
-              }}
+              onClick={() => show("Face options")}
             >
               <Ellipsis />
             </button>
@@ -824,17 +802,6 @@ function App() {
                             : a.tiles.filter((t) => !t.empty).length + " of 6 filled"}
                         </small>
                       </span>
-                    </button>
-                    <button
-                      className="replace"
-                      aria-label={"Face " + (i + 1) + " options"}
-                      onClick={() => {
-                        change({ index: i });
-                        showDesign();
-                        show("Face options");
-                      }}
-                    >
-                      <Ellipsis />
                     </button>
                   </div>
                 );
@@ -1069,6 +1036,7 @@ function App() {
               faces={faces}
               index={index}
               n={n}
+              setVariant={(value) => change({ n: value, faces: fillFaces(faces, value) })}
               move={moveFace}
               add={addFace}
               thumbnail={(face) => <Photo face={face} thumb />}
