@@ -122,7 +122,13 @@ try {
     await p.reload();
     await p.waitForSelector("#hex");
     assert.equal(await p.locator('[data-tile="0"] canvas').count(), missing ? 0 : 1);
-    if (missing) await p.getByText("Could not load Forest.jpg", { exact: true }).first().waitFor();
+    if (missing) {
+      await p.getByText("Could not load Forest.jpg", { exact: true }).first().waitFor();
+      await p.click('[data-tile="2"]', { modifiers: ["Shift"] });
+      await click("Select photo");
+      await p.click('[aria-label="Use Forest.jpg"]');
+      await p.getByText("Could not open Forest.jpg", { exact: true }).waitFor({ timeout: 3000 });
+    }
     assert.deepEqual(await tiles(), imported);
   }
   await p.setViewportSize({ width: 1280, height: 800 });

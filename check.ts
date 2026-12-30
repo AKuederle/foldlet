@@ -292,8 +292,27 @@ await save([
     })),
   },
 ]);
-assert.deepEqual(initial(), JSON.parse(JSON.stringify([project])));
-assert(storage.has("fotoflex.workspace"));
+const expected = JSON.parse(JSON.stringify([project]));
+const workspaceKey = "fotoflex.workspace";
+assert.deepEqual(JSON.parse(storage.get(workspaceKey)!), expected);
+assert.deepEqual(initial(), expected);
+const storedFace = project.faces[0];
+for (const invalid of [
+  { ...project, library: [{ name: "../unknown.jpg" }] },
+  {
+    ...project,
+    faces: [{ ...storedFace, tiles: storedFace.tiles.slice(1) }, ...project.faces.slice(1)],
+  },
+  { ...project, faces: [{ ...storedFace, selected: 6 }, ...project.faces.slice(1)] },
+]) {
+  const snapshot = JSON.stringify([invalid]);
+  storage.set(workspaceKey, snapshot);
+  assert.throws(initial, { name: "ZodError" });
+  assert.equal(storage.get(workspaceKey), snapshot);
+}
+const localPhoto = { id: "local", name: "Family album 2026.jpg" };
+storage.set(workspaceKey, JSON.stringify([{ ...project, library: [localPhoto] }]));
+assert.deepEqual(initial()[0].library, [localPhoto]);
 assert.equal(storage.get("fotoflex.projects"), '[{"name":"old"}]');
 Reflect.deleteProperty(globalThis, "localStorage");
 

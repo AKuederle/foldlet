@@ -1226,7 +1226,7 @@ function Editor({
                         setDraft({ photo });
                         show("photo");
                       } catch {
-                        toast.error("Could not open " + name);
+                        toast.error("Could not open " + item.name);
                       }
                     }}
                   >
