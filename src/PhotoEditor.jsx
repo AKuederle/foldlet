@@ -62,7 +62,7 @@ function preview(canvas, f, tile) {
   c.lineWidth = dpr / s;
   c.stroke();
 }
-export function PhotoEditor({ photo, tile, index, save, close, max }) {
+export function PhotoEditor({ photo, tile, index, save, close, max, grouping }) {
   const [f, set] = useState(photo);
   const canvas = useRef(),
     dialog = useRef();
@@ -115,7 +115,7 @@ export function PhotoEditor({ photo, tile, index, save, close, max }) {
         </strong>
         <button className="primary" onClick={() => save(f)}>
           <Check />
-          Done
+          {grouping ? "Group" : "Done"}
         </button>
       </div>
       <canvas

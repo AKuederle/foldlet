@@ -41,7 +41,7 @@ for (let n of [3, 4, 6]) {
 import { geometry, packing, finishedSize, formats, formatGroups } from "./src/print.js";
 import { create, initial, save } from "./src/projects.js";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.js";
-import { allTiles, exchange, assign, members, reframe } from "./src/triangles.js";
+import { allTiles, exchange, assign, members, reframe, regroup } from "./src/triangles.js";
 
 function separate(a, b) {
   return [a, b].some((points) =>
@@ -189,6 +189,14 @@ for (let mask = 1; mask < 64; mask++) {
   if (ids.length === 1) continue;
   const photo = { ...original, img: { width: 800, height: 1350 }, r: 0.43 };
   const grouped = assign(face, ids, photo);
+  const restoredGroup = regroup(grouped, ids).face;
+  assert.deepEqual(
+    restoredGroup.tiles.map(({ group, ...t }) => t),
+    grouped.tiles.map(({ group, ...t }) => t),
+  );
+  const changed = structuredClone(grouped);
+  changed.tiles[ids[0]].zoom += 20;
+  assert(regroup(changed, ids).preview);
   const frame = crop(photo, ids);
   for (const i of ids) {
     assert.deepEqual(members(grouped, i), ids);

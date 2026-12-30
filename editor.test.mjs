@@ -12,6 +12,25 @@ try {
   const workspace = () => p.evaluate(() => JSON.parse(localStorage["foldlet.workspace"])[0]);
   const tiles = async () => (await workspace()).faces[0].tiles;
   const click = (text) => p.getByText(text, { exact: true }).first().click();
+
+  await click("Ungroup");
+  const ungrouped = await tiles();
+  await p.click('[data-tile="0"]', { modifiers: ["Shift"] });
+  await click("Select all");
+  await click("Group");
+  await p.waitForSelector(".tileGroup");
+  const grouped = await tiles();
+  assert(grouped[0].group && grouped.every((t) => t.group === grouped[0].group));
+  assert.deepEqual(
+    grouped.map(({ group, ...crop }) => crop),
+    ungrouped,
+  );
+  await p.click('[aria-label="Undo"]');
+  assert.deepEqual(await tiles(), ungrouped);
+  await p.click('[aria-label="Redo"]');
+  await p.reload();
+  await p.waitForSelector(".tileGroup");
+  assert.deepEqual(await tiles(), grouped);
   const original = await tiles();
   await click("Replace");
   await p.setInputFiles(".localPhoto input", "public/Peak.jpg");
@@ -99,6 +118,23 @@ try {
   assert.equal(batch[2].name, "Peak.jpg");
   assert.equal(batch[4].name, "Coast.jpg");
   for (const i of [0, 1, 3, 5]) assert.deepEqual(batch[i], imported[i]);
+  await p.setViewportSize({ width: 320, height: 680 });
+  await p.click('[data-tile="4"]', { modifiers: ["Shift"] });
+  await p.click('[data-tile="2"]');
+  await click("Select all");
+  const bar = await p.locator(".multiBar").boundingBox();
+  assert(bar.x >= 0 && bar.x + bar.width <= 320);
+  await click("Group");
+  await p.waitForSelector("#detailPhoto");
+  await click("Cancel");
+  assert.deepEqual(await tiles(), batch);
+  await p.click(".multiBar button:text-is('Group')");
+  await p.click(".photoEditor button:text-is('Group')");
+  await p.waitForSelector(".multiBar", { state: "detached" });
+  const merged = await tiles();
+  assert(merged.every((t) => t.id === batch[4].id && t.group === merged[0].group));
+  await p.click('[aria-label="Undo"]');
+  assert.deepEqual(await tiles(), batch);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

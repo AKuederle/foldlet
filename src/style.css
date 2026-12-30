@@ -1711,6 +1711,12 @@ dialog:has(.options) {
   }
 }
 @media (max-width: 360px) {
+  .multiBar {
+    gap: 0;
+  }
+  .multiBar button {
+    padding-inline: 5px;
+  }
   .multiBar button.primary svg,
   .floating button:has(svg):last-child svg {
     display: none;

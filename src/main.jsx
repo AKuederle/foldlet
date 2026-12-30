@@ -39,7 +39,7 @@ import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 import { create, decode, discardImports, initial, reset, save, restoreFaces } from "./projects";
-import { allTiles, exchange, members, reframe, assign, transfer } from "./triangles";
+import { allTiles, exchange, members, reframe, regroup, assign, transfer } from "./triangles";
 import { useHistory } from "./useHistory";
 import { draw, wedgeAt } from "./render";
 import { PrintSize } from "./PrintSize";
@@ -201,6 +201,25 @@ function App() {
   function choose(indices) {
     setTargets(indices);
     show("Select photo");
+  }
+  const groupSource = selection?.find((i) => face.tiles[i].img);
+  const canGroup =
+    selection?.length > 1 &&
+    groupSource != null &&
+    !selection.some((i) => face.tiles[i].unavailable) &&
+    (members(face, groupSource).length !== selection.length ||
+      selection.some((i) => face.tiles[i].group !== face.tiles[groupSource].group));
+  function groupSelection() {
+    const ids = [groupSource, ...selection.filter((i) => i !== groupSource)];
+    const result = regroup(face, ids);
+    if (result.face) {
+      updateFace(result.face);
+      setSelection(null);
+      return;
+    }
+    setTargets(ids);
+    setDraft({ photo: result.preview, grouping: true });
+    show("photo");
   }
   function tap(i) {
     if (i == null) return;
@@ -809,10 +828,17 @@ function App() {
                         </button>
                         <strong aria-live="polite">{selection.length}/6</strong>
                         <button
-                          onClick={() => setSelection(selection.length === 6 ? [] : allTiles)}
+                          onClick={() =>
+                            setSelection(
+                              selection.length === 6
+                                ? []
+                                : [...selection, ...allTiles.filter((i) => !selection.includes(i))],
+                            )
+                          }
                         >
                           {selection.length === 6 ? "Deselect all" : "Select all"}
                         </button>
+                        {canGroup && <button onClick={groupSelection}>Group</button>}
                         <button
                           className="primary"
                           disabled={!selection.length}
@@ -902,12 +928,15 @@ function App() {
       </main>
       {modal === "photo" && (
         <PhotoEditor
-          photo={draft ?? f}
+          photo={draft?.photo ?? f}
+          grouping={draft?.grouping}
           tile={draft ? (targets.length > 1 ? targets : targets[0]) : region}
           index={index}
-          max={draft ? (targets.length > 1 ? 350 : 700) : Math.max(maxZoom, Math.ceil(f.zoom))}
+          max={
+            draft ? Math.max(targets.length > 1 ? 350 : 700, Math.ceil(draft.photo.zoom)) : maxZoom
+          }
           close={() => {
-            show(draft ? "Select photo" : "");
+            show(draft && !draft.grouping ? "Select photo" : "");
             cancelDraft();
           }}
           save={(updated) => {
@@ -967,7 +996,7 @@ function App() {
                         return;
                       }
                       draftImport.current = photo;
-                      setDraft(photo);
+                      setDraft({ photo });
                       show("photo");
                     } catch {
                       toast.error("Could not open this photo. Try another image.");
@@ -992,7 +1021,7 @@ function App() {
                     key={id ?? name}
                     aria-label={"Use " + name}
                     onClick={() => {
-                      setDraft({ img, name, id, ...reset });
+                      setDraft({ photo: { img, name, id, ...reset } });
                       show("photo");
                     }}
                   >
@@ -1013,7 +1042,9 @@ function App() {
                             aria-label={`Copy face ${j + 1} triangle ${k + 1}`}
                             onClick={() => {
                               const source = transfer(t, k, targets[0]);
-                              setDraft(targets.length === 1 ? source : { ...source, ...reset });
+                              setDraft({
+                                photo: targets.length === 1 ? source : { ...source, ...reset },
+                              });
                               show("photo");
                             }}
                           >

@@ -45,6 +45,33 @@ export function reframe(photo, from, to) {
   const zoom = (100 * w) / crop({ ...photo, zoom: 100 }, to).w;
   return { ...photo, zoom: Math.max(100, zoom), x: x + a.x - b.x, y: y + a.y - b.y };
 }
+// Compare positions in face coordinates so an ungroup/regroup round trip
+// can keep the exact local crop, even for rotated and disconnected wedges.
+export function regroup(face, indices) {
+  const first = indices[0];
+  const source = face.tiles[first];
+  const frame = reframe(source, first, indices);
+  const aligned = indices.every((i) => {
+    const t = face.tiles[i];
+    if (
+      !t.img ||
+      t.id !== source.id ||
+      t.name !== source.name ||
+      t.flip !== source.flip ||
+      t.r !== source.r
+    )
+      return false;
+    const actual = crop(t, i),
+      expected = crop(reframe(frame, indices, i), i);
+    return Math.hypot(actual.x - expected.x, actual.y - expected.y, actual.w - expected.w) < 1e-8;
+  });
+  if (!aligned) return { preview: frame };
+  const group = crypto.randomUUID();
+  const tiles = face.tiles.slice();
+  for (const i of indices) tiles[i] = { ...tiles[i], group };
+  return { face: { tiles, selected: first } };
+}
+
 export function assign(face, indices, photo) {
   const group = !photo.empty && indices.length > 1 ? crypto.randomUUID() : undefined;
   const tiles = face.tiles.slice();
