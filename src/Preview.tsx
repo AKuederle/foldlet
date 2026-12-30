@@ -1,4 +1,4 @@
-import type { Point, Face } from "./domain";
+import { faceName, type Point, type Face } from "./domain";
 import type { Model, State } from "./model";
 import type { Fold } from "./render";
 import { useRef, useState, useEffect, useLayoutEffect } from "react";
@@ -102,7 +102,7 @@ export function Preview({ model, faces, index }: { model: Model; faces: Face[]; 
     return () => clearTimeout(warmTimer.current);
   }, [model, faces]);
 
-  const number = (s: State) => model.ids.get(signature(s))! + 1;
+  const name = (s: State) => faceName(model.ids.get(signature(s))!);
 
   function run(k: number | null, back = false) {
     if (animRef.current) return;
@@ -146,7 +146,7 @@ export function Preview({ model, faces, index }: { model: Model; faces: Face[]; 
   return (
     <div className="preview">
       <div className="status3">
-        Face {number(state)} up · Face {number(flip(state))} underneath
+        {name(state)} up · {name(flip(state))} underneath
       </div>
       <canvas
         ref={ref}

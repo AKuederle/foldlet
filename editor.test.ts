@@ -195,7 +195,7 @@ try {
   await click("Delete from project");
   assert.deepEqual(await tiles(), batch);
   await p.click('[aria-label="Preview Forest.jpg"]');
-  await click("Used on faces 1, 6");
+  await click("Used on faces A, F");
   await click("Delete photo");
   await p.locator(".photoView").getByText("Cancel").click();
   assert.deepEqual(await tiles(), batch);

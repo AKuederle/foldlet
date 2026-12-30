@@ -1,10 +1,23 @@
-import { PDFName, PDFString, PDFDocument, PageSizes, StandardFonts, rgb } from "pdf-lib";
+import {
+  type PDFImage,
+  PDFName,
+  PDFString,
+  PDFDocument,
+  PageSizes,
+  StandardFonts,
+  rgb,
+} from "pdf-lib";
 import type { Project } from "./domain";
 import type { Model } from "./model";
 import {
   instructions,
   joinDiagram,
   chainDiagrams,
+  tileList,
+  tileListHint,
+  tilePhoto,
+  guideLegend,
+  legendIcon,
   chainCaptions,
   references,
   adaptation,
@@ -33,10 +46,15 @@ export async function assemblyPdf(project: Project, model: Model) {
   const ink = rgb(0.13, 0.13, 0.12),
     muted = rgb(0.35, 0.35, 0.33),
     accent = rgb(0.69, 0.2, 0.04);
+  async function embed(canvas: HTMLCanvasElement) {
+    const image = await pdf.embedJpg(canvas.toDataURL("image/jpeg", 0.92));
+    canvas.width = 0;
+    return image;
+  }
   function addPage(heading: string) {
     const page = pdf.addPage(PageSizes.A4);
     function text(s: string, x: number, top: number, size: number, font = body, color = ink) {
-      page.drawText(s, { x, y: height - top, size, font, color });
+      page.drawText(s.replaceAll("′", "'"), { x, y: height - top, size, font, color });
     }
     text("fotoflex", margin, 45, 14, bold, accent);
     text(title, width - margin - body.widthOfTextAtSize(title, 10), 45, 10, body, muted);
@@ -51,26 +69,18 @@ export async function assemblyPdf(project: Project, model: Model) {
     );
     text(String(pdf.getPageCount()), width - margin - 10, height - 34, 10, bold);
     async function map(
-      index: number | "strips" | "join" | HTMLCanvasElement,
+      index: number | "join" | PDFImage,
       x: number,
       top: number,
       w: number,
       h: number,
     ) {
-      const canvas =
-        index instanceof HTMLCanvasElement
-          ? index
+      const image =
+        typeof index === "number"
+          ? await embed(sheet(project, model, 120, true, index))
           : index === "join"
-            ? joinDiagram(project, model)
-            : sheet(
-                project,
-                model,
-                120,
-                index === "strips" ? "strips" : true,
-                typeof index === "number" ? index : 0,
-              );
-      const image = await pdf.embedJpg(canvas.toDataURL("image/jpeg", 0.92));
-      canvas.width = 0;
+            ? await embed(joinDiagram(project, model))
+            : index;
       const fit = image.scaleToFit(w, h);
       page.drawImage(image, {
         ...fit,
@@ -80,54 +90,61 @@ export async function assemblyPdf(project: Project, model: Model) {
     }
     return { text, map, page };
   }
-  const { prep, chain, folds } = instructions(project);
+  const { prep, chain, folds, pairCaption, orientation } = instructions(project, model);
+  const views = await Promise.all(chainDiagrams(project, model).map(embed));
   for (const [heading, caption, diagram, steps] of [
+    ["Guide to the markings", "Print maps start on page 4. " + orientation, "pairs", prep],
     [
-      "Prepare the strips",
-      "Use the maps from page 4 to cut your prints. This picture shows which photos go together.",
-      "strips",
-      prep,
-    ],
-    [
-      "Fold the continuous strip",
-      "Start on the left at A1. The blue lines show where each section starts and ends.",
+      "Fold the chain",
+      "Start on the left. Carry the entire free end with each fold.",
       "chain",
       chain,
     ],
-    [
-      "Close the loop and flex",
-      "Close the blue seam at corner 1. Bring the red corners together as shown on the right.",
-      "join",
-      folds,
-    ],
+    ["Close the loop", pairCaption, "join", folds],
   ] as const) {
     const { text, map, page } = addPage(heading);
-    text(caption, margin, 106, 10, body, muted);
-    if (diagram === "chain") {
-      const views = chainDiagrams(project, model);
-      for (const [i, view] of views.entries()) {
-        const x = margin + (i === 2 ? inner / 2 : 0),
+    const legend = diagram === "pairs" ? guideLegend(printStyle) : [];
+    const shift = (legend.length / 2) * 22 + (legend.length ? 8 : 0);
+    for (const [i, [mark, description]] of legend.entries()) {
+      const x = margin + (i % 2) * (inner / 2 + 4),
+        top = 94 + Math.floor(i / 2) * 22;
+      await map(await embed(legendIcon(mark)), x, top, 36, 18);
+      text(description, x + 41, top + 12, 9.5);
+    }
+    text(caption, margin, 106 + shift, 10, body, muted);
+    if (diagram === "pairs") {
+      for (const i of [0, 1]) {
+        const top = 117 + shift + i * 100;
+        chainCaptions[i]
+          .split(" ")
+          .forEach((word, line) => text(word, margin, top + 45 + line * 13, 11, bold));
+        await map(views[i], margin + 45, top, inner - 45, 98);
+      }
+    } else if (diagram === "chain") {
+      for (const i of [0, 2, 3]) {
+        const x = margin + (i === 3 ? inner / 2 : 0),
           top = i === 0 ? 135 : 318;
         text(chainCaptions[i], x, top, 11, bold);
-        await map(view, x, top + 7, i ? inner / 2 - 8 : inner, 148);
+        await map(views[i], x, top + 7, i ? inner / 2 - 8 : inner, 148);
       }
-    } else await map(diagram, margin, 116, inner, diagram === "join" ? 180 : 212);
-    let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 355;
+    } else await map(diagram, margin, 116, inner, 248);
+    let y = diagram === "join" ? 393 : diagram === "chain" ? 510 : 337 + shift;
+    const size = 10.5;
     for (const [i, [step, copy]] of steps.entries()) {
       text(String(i + 1).padStart(2, "0"), margin, y, 12, bold, accent);
       text(step, margin + 27, y, 12, bold);
       y += 16;
       let line = "";
-      for (const word of copy.replaceAll("′", "’").split(" ")) {
+      for (const word of copy.split(" ")) {
         const next = line ? line + " " + word : word;
-        if (body.widthOfTextAtSize(next, 10.5) > inner - 27) {
-          text(line, margin + 27, y, 10.5);
+        if (body.widthOfTextAtSize(next.replaceAll("′", "'"), size) > inner - 27) {
+          text(line, margin + 27, y, size);
           y += 14;
           line = word;
         } else line = next;
       }
-      text(line, margin + 27, y, 10.5);
-      y += 23;
+      text(line, margin + 27, y, size);
+      y += diagram === "pairs" ? 20 : 23;
     }
     if (diagram === "join") {
       text("Folding references", margin, 686, 12, bold);
@@ -175,6 +192,18 @@ export async function assemblyPdf(project: Project, model: Model) {
       text("Print " + (start + j + 1) + " of " + pages.length, x, top, 11, bold);
       await map(start + j, x, top + 6, cellWidth - 6, cellHeight - 30);
     }
+  }
+  const { text, map } = addPage("Tile list");
+  text(tileListHint, margin, 106, 10, body, muted);
+  const tiles = tileList(model, n);
+  const rowHeight = 665 / Math.ceil(tiles.length / 4);
+  const photoWidth = Math.min(88, (rowHeight - 9) / 0.87);
+  for (const [i, { pic, number, face }] of tiles.entries()) {
+    const x = margin + (i % 4) * (inner / 4) + (i % 4 >= 2 ? 8 : 0);
+    const top = 121 + Math.floor(i / 4) * rowHeight;
+    await map(await embed(tilePhoto(project, pic)), x, top, photoWidth, rowHeight);
+    text(number, x + photoWidth + 6, top + rowHeight / 2, 14, bold);
+    text(face, x + photoWidth + 6, top + rowHeight / 2 + 15, 10, body, muted);
   }
   return new Blob([new Uint8Array(await pdf.save())], { type: "application/pdf" });
 }

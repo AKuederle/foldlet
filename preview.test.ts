@@ -75,7 +75,7 @@ try {
   await p.goto(url);
   await p.waitForSelector("#hex");
 
-  // Ungroup Face 1 and place a different photo on wedge 0 so both per-wedge and whole-face sprite paths run.
+  // Ungroup Face A and place a different photo on wedge 0 so both per-wedge and whole-face sprite paths run.
   await p.getByText("Ungroup", { exact: true }).first().click();
   await p.click('[data-tile="0"]');
   await p.click('[aria-label="Place Coast.jpg"]');
@@ -98,7 +98,7 @@ try {
     });
 
   const statusText = () => p.locator(".status3").textContent();
-  assert.equal(await statusText(), "Face 1 up · Face 2 underneath");
+  assert.equal(await statusText(), "Face A up · Face B underneath");
 
   const initialSnap = await canvasSnapshot();
   assert(
@@ -184,13 +184,13 @@ try {
     () => !document.querySelector<HTMLButtonElement>(".foldrow button")?.disabled,
   );
   const afterFoldStatus = await statusText();
-  assert.notEqual(afterFoldStatus, "Face 1 up · Face 2 underneath");
+  assert.notEqual(afterFoldStatus, "Face A up · Face B underneath");
   const afterFoldSnap = await canvasSnapshot();
   assert.notEqual(afterFoldSnap.hash, initialSnap.hash);
 
   // Flip over swaps up and underneath face numbers.
   const [, upBefore, underBefore] = afterFoldStatus!.match(
-    /Face (\d+) up · Face (\d+) underneath/,
+    /Face ([A-F]) up · Face ([A-F]) underneath/,
   )!;
   await p.getByRole("button", { name: "Flip over" }).click();
   await p.waitForFunction(
@@ -208,7 +208,7 @@ try {
 
   // Reset restores starting face and tilt.
   await p.getByRole("button", { name: "Reset" }).click();
-  assert.equal(await statusText(), "Face 1 up · Face 2 underneath");
+  assert.equal(await statusText(), "Face A up · Face B underneath");
   assert.equal((await canvasSnapshot()).hash, initialSnap.hash);
 
   // Keep the selected face fixed and change the photo on the visible reverse.
@@ -248,7 +248,7 @@ try {
   await rmPage.waitForSelector(".preview canvas");
   await rmPage.locator(".foldrow button", { hasText: "Fold forward" }).first().click();
   await rmPage.waitForFunction(
-    () => document.querySelector(".status3")?.textContent !== "Face 1 up · Face 2 underneath",
+    () => document.querySelector(".status3")?.textContent !== "Face A up · Face B underneath",
   );
   await rmPage.getByRole("button", { name: "Flip over" }).click();
   await rmPage.waitForFunction(

@@ -1,3 +1,4 @@
+import { flatStrip, tapeChain } from "./src/strip.ts";
 import { six } from "./src/domain.ts";
 import type { State } from "./src/model.ts";
 import type { Tile, Point } from "./src/domain.ts";
@@ -42,6 +43,14 @@ for (let n of [3, 4, 6] as const) {
   const flat = stages[0],
     closed = stages[3];
   assert.equal(flat.length, 3 * n);
+  const end = tapeChain(flat).at(-1)!;
+  assert.equal(end.sign, n === 3 ? -1 : 1);
+  assert(flat.every((t) => separate(t.pts, end.pts)));
+  const overlap = tapeChain(closed).at(-1)!;
+  for (const [i, [x, y]] of overlap.pts.entries()) {
+    const [u, v] = closed[0].pts[i];
+    assert(Math.hypot(x - u, y - v) < 1e-7);
+  }
   for (const [i, t] of flat.entries()) {
     assert.equal(t.back, n === 3 && i >= n && i < 2 * n);
     for (const other of flat.slice(i + 1)) assert(separate(t.pts, other.pts));
@@ -480,8 +489,14 @@ const strokes: Point[][] = [];
 let path: Point[] = [];
 
 const draws: { source: { width: number }; bounds: number[] }[] = [];
+const centreArcs: Point[] = [],
+  dots: Point[] = [];
 const ctx = new Proxy(
   {
+    arc(x: number, y: number, radius: number, start: number, end: number) {
+      if (radius < 1 && end - start === 2 * Math.PI) dots.push([x, y]);
+      if (Math.abs(end - start - Math.PI / 3) < 1e-8) centreArcs.push([x, y]);
+    },
     beginPath() {
       path = [];
     },
@@ -507,13 +522,11 @@ stub("document", { createElement: () => ({ getContext: () => ctx }) });
 for (const n of [3, 4, 6] as const) {
   const model = design(n);
   const project = create("Marks", n);
-  const expected = ["A", "B", "C"]
-    .flatMap((letter) =>
-      [letter, letter + "′"].flatMap((prefix) =>
-        Array.from({ length: n }, (_, i) => prefix + (i + 1)),
-      ),
-    )
-    .sort();
+  const expected = Array.from(
+    { length: 6 * n },
+    (_, i) => "ABCDEF"[Math.floor(i / 6)] + ((i % 6) + 1),
+  ).sort();
+
   for (const printStyle of ["folding", "taping"] as const) {
     const settings = { ...project, printStyle, diameter: 150 };
     const plan = finishedSize(settings);
@@ -521,6 +534,8 @@ for (const n of [3, 4, 6] as const) {
       strokes.length = 0;
       sheet(settings, model, 300, false, i);
       assert.deepEqual(labels, []);
+      assert.deepEqual(centreArcs, []);
+      assert.deepEqual(dots, []);
       assert.equal(strokes.length, "flap" in page && page.flap ? 2 : 1);
       const points = strokes[0];
       if ("cuts" in page) {
@@ -546,10 +561,44 @@ for (const n of [3, 4, 6] as const) {
           2 * geometry(model, n, page).reduce((sum, run) => sum + run.length - 1, 0),
         );
     }
-    for (const page of plan.pages.keys()) sheet(settings, model, 140, true, page);
-    assert.deepEqual(labels.splice(0).sort(), expected);
-    sheet(settings, model, 140, "strips");
-    assert.deepEqual(labels.splice(0).sort(), expected);
+    const mappedPieces: string[] = [];
+    const chain = flatStrip(n, model.initial);
+    const sides = chain.flatMap(({ id, sign }) => [
+      model.pictures[id * sign],
+      model.pictures[-id * sign],
+    ]);
+
+    for (const [i, page] of plan.pages.entries()) {
+      sheet(settings, model, 140, true, i);
+      assert.deepEqual(
+        centreArcs.splice(0),
+        geometry(model, n, page)
+          .flat()
+          .map(({ pic, pts }) => pts[pic.uv.findIndex(([u, v]) => u === 0 && v === 0)]),
+      );
+      const marked = geometry(model, n, page).flatMap((strip) =>
+        strip.filter((_, k) => printStyle === "taping" || k === 0 || k === strip.length - 1),
+      );
+      assert.equal(dots.length, marked.length);
+      for (const [j, [x, y]] of dots.splice(0).entries()) {
+        const [u, v] = marked[j].pts[0];
+        assert(Math.hypot(x - u, y - v) < 0.2);
+      }
+      mappedPieces.push(...labels.filter((_, idx) => idx % 2 === 1));
+      assert.deepEqual(
+        labels.splice(0),
+        geometry(model, n, page).flatMap((strip) =>
+          strip.flatMap(({ pic }) => {
+            const index = sides.indexOf(pic);
+            return [
+              String(Math.floor(index / 2) + 1) + (index % 2 ? "′" : ""),
+              "ABCDEF"[pic.face] + (((pic.sector + 2) % 6) + 1),
+            ];
+          }),
+        ),
+      );
+    }
+    assert.deepEqual(mappedPieces.sort(), [...expected].sort());
   }
 }
 {

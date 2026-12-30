@@ -98,7 +98,7 @@ try {
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
   await swipe(150, 45);
-  await p.waitForSelector('[aria-label="Delete face 1"]:enabled');
+  await p.waitForSelector('[aria-label="Delete face A"]:enabled');
   assert.equal(await p.locator(".grip").first().getAttribute("tabindex"), "-1");
   const trashBox = (await p.locator(".removeFace").first().boundingBox())!;
   for (const [type, dx] of [
@@ -114,16 +114,16 @@ try {
   }
   assert.equal((await state()).faces.length, 6);
   await swipe(35, 130);
-  await p.waitForSelector('[aria-label="Delete face 1"]:disabled', { state: "attached" });
+  await p.waitForSelector('[aria-label="Delete face A"]:disabled', { state: "attached" });
   const original = await state();
   const remove = async (i: number) => {
-    await p.click('[aria-label="Actions for face ' + i + '"]');
-    const trash = p.locator('[aria-label="Delete face ' + i + '"]');
+    await p.click('[aria-label="Actions for face ' + String.fromCharCode(64 + i) + '"]');
+    const trash = p.locator('[aria-label="Delete face ' + String.fromCharCode(64 + i) + '"]');
     const box = (await trash.boundingBox())!;
     await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await p
       .locator(".faceSheet [data-sonner-toast]")
-      .filter({ hasText: "Face " + i + " deleted" })
+      .filter({ hasText: "Face " + String.fromCharCode(64 + i) + " deleted" })
       .first()
       .getByText("Undo", { exact: true })
       .waitFor();
@@ -179,14 +179,15 @@ try {
   assert.equal(added.faces.length, 7);
   assert(added.faces[3].tiles.every((t) => t.empty));
   assert.equal(added.n, 3);
-  await p.click('[aria-label="Edit face 4"]');
+  await p.click('[aria-label="Edit face D"]');
   await p.click('[data-tile="0"]');
   await p.click('[aria-label="Use Coast.jpg"]');
   await p.getByText("Done", { exact: true }).click();
   await p.getByText("3D preview", { exact: true }).click();
   await p.waitForSelector(".recenter");
   await open();
-  const bounds = (i: number) => p.locator('[aria-label="Reorder face ' + i + '"]').boundingBox();
+  const bounds = (i: number) =>
+    p.locator('[aria-label="Reorder face ' + String.fromCharCode(64 + i) + '"]').boundingBox();
   const from = await bounds(4),
     to = await bounds(2);
   assert(from && to);

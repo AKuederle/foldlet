@@ -1,6 +1,7 @@
+import { faceLetter } from "./domain.ts";
 import type { Face, Point, Variant, PrintStyle } from "./domain.ts";
 import { tapeLimit, tapePages, type TapePage } from "./taping.ts";
-import type { Model } from "./model.ts";
+import type { Picture, Model } from "./model.ts";
 type Format = [label: string, width: number, height: number, group: string, note?: string];
 type Size = { n: Variant; format: number; diameter?: number | null; printStyle: PrintStyle };
 type Slot = [strip: number, back: boolean, turns: number, x: number, y: number];
@@ -17,7 +18,7 @@ type Board = StripBoard | ChainBoard | TapePage;
 type Piece = ReturnType<typeof stripGeometry>[number][number];
 import { flatStrip, horizontal } from "./strip.ts";
 import { design, start, section } from "./model.ts";
-import { triangle, H } from "./render.ts";
+import { triangle, H, tileFor } from "./render.ts";
 const din = "DIN paper",
   us = "North American paper",
   inch = "Photo prints · inches",
@@ -97,24 +98,6 @@ export const formatGroups = [dm, metric, inch, din, us].map((label) => ({
     .flatMap((f, i) => (f[3] === label ? [i] : []))
     .sort((a, b) => formats[a][2] - formats[b][2] || formats[a][1] - formats[b][1]),
 }));
-function label(
-  c: CanvasRenderingContext2D,
-  s: string,
-  x: number,
-  y: number,
-  size: number,
-  bold = false,
-  center = false,
-) {
-  c.save();
-  c.translate(x, y);
-  c.scale(size / 100, size / 100);
-  c.fillStyle = "#242421";
-  c.textAlign = center ? "center" : "left";
-  c.font = (bold ? "bold " : "") + "100px DM, sans-serif";
-  c.fillText(s, 0, 0);
-  c.restore();
-}
 // Each entry places one connected strip on the triangular lattice.
 // Columns are half edges and rows are triangle heights. Reflect the backs
 // before rotating. The same placements drive the on-screen assembly map.
@@ -555,7 +538,7 @@ function stripGeometry(model: Model, board: StripBoard) {
     }));
   });
 }
-function winding([[x, y], [a, b], [u, v]]: Point[]) {
+export function winding([[x, y], [a, b], [u, v]]: Point[]) {
   return Math.sign((a - x) * (v - y) - (b - y) * (u - x));
 }
 export function geometry(model: Model, n: Variant, board: Board = packing(n)): Piece[][] {
@@ -592,11 +575,92 @@ export function geometry(model: Model, n: Variant, board: Board = packing(n)): P
     return [{ ...t, pts: winding(cell) === winding(t.pts) ? cell : [a, c, b] }];
   });
 }
-export function panelColor(back: boolean) {
-  return back ? "#ffe5cf" : "white";
+// The front is the side facing up in the unfolded chain. Some packed
+// sections are flipped, so their local "back" flag is not a side identifier.
+export function pieceNumbers(model: Model, n: Variant) {
+  const numbers = new Map<Picture, string>();
+  flatStrip(n, model.initial).forEach(({ id, sign }, i) => {
+    numbers.set(model.pictures[id * sign], String(i + 1));
+    numbers.set(model.pictures[-id * sign], i + 1 + "′");
+  });
+  return numbers;
 }
-function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
-  strip.forEach(({ order, pts, name, back }, i) => {
+export function sideBadge(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  number: string,
+  pic: Picture,
+  blank = false,
+) {
+  c.save();
+  c.translate(x, y);
+  c.scale(0.001, 0.001);
+  c.beginPath();
+  c.arc(0, 0, 222, 0, Math.PI * 2);
+  c.fillStyle = number.endsWith("′") ? "#ffe5cf" : "white";
+  c.fill();
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillStyle = "#151515";
+  c.font = "bold 164px sans-serif";
+  c.fillText(number, 0, -36);
+  c.fillStyle = "#48433f";
+  c.font = "bold 95px sans-serif";
+  c.fillText(blank ? "blank" : triangleName(pic), 0, 100);
+  c.restore();
+}
+export function triangleName(pic: Picture) {
+  return faceLetter(pic.face) + (tileFor(pic.sector) + 1);
+}
+// A physical alignment mark stays on vertex 0 when a piece turns over.
+// The face centre, in contrast, follows the photo's own editor coordinates.
+export function alignmentDot(c: CanvasRenderingContext2D, x: number, y: number) {
+  c.beginPath();
+  c.arc(x, y, 0.043, 0, Math.PI * 2);
+  c.fillStyle = "#ff681b";
+  c.fill();
+  c.strokeStyle = "white";
+  c.lineWidth = 0.037;
+  c.stroke();
+  c.strokeStyle = "#141414";
+  c.lineWidth = 0.018;
+  c.stroke();
+}
+export function faceArc(c: CanvasRenderingContext2D, x: number, y: number, angle: number) {
+  c.beginPath();
+  c.arc(x, y, 0.239, angle - Math.PI / 6, angle + Math.PI / 6);
+  c.strokeStyle = "white";
+  c.lineWidth = 0.055;
+  c.stroke();
+  c.strokeStyle = "#141414";
+  c.lineWidth = 0.024;
+  c.stroke();
+}
+export function cornerMarks(
+  c: CanvasRenderingContext2D,
+  pts: Point[],
+  pic: Picture | null,
+  match: boolean,
+) {
+  const x = (pts[0][0] + pts[1][0] + pts[2][0]) / 3,
+    y = (pts[0][1] + pts[1][1] + pts[2][1]) / 3;
+  if (pic) {
+    const [u, v] = pts[pic.uv.findIndex(([a, b]) => a === 0 && b === 0)];
+    faceArc(c, u, v, Math.atan2(y - v, x - u));
+  }
+  if (match) {
+    const [a, b] = pts[0];
+    alignmentDot(c, a + 0.23 * (x - a), b + 0.23 * (y - b));
+  }
+}
+function drawKey(
+  c: CanvasRenderingContext2D,
+  strip: Piece[],
+  loose: boolean,
+  numbers: Map<Picture, string>,
+) {
+  strip.forEach(({ order, pts, pic }, i) => {
     const [o, l, r] = order.map((v) => pts[v]);
     for (const [a, b, crease] of [
       [l, r, false],
@@ -625,20 +689,8 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
     c.setLineDash([]);
     const x = (o[0] + l[0] + r[0]) / 3,
       y = (o[1] + l[1] + r[1]) / 3;
-    if (loose || i === 0 || i === strip.length - 1) {
-      c.beginPath();
-      c.arc(pts[0][0] * 0.85 + x * 0.15, pts[0][1] * 0.85 + y * 0.15, 0.038, 0, Math.PI * 2);
-      c.fillStyle = "#ff5429";
-      c.fill();
-      c.strokeStyle = "white";
-      c.lineWidth = 0.012;
-      c.stroke();
-    }
-    c.beginPath();
-    c.arc(x, y, 0.182, 0, 2 * Math.PI);
-    c.fillStyle = panelColor(back);
-    c.fill();
-    label(c, name, x, y + 0.05, 0.145, true, true);
+    cornerMarks(c, pts, pic, loose || i === 0 || i === strip.length - 1);
+    sideBadge(c, x, y, numbers.get(pic)!, pic);
   });
 }
 function drawFinish(c: CanvasRenderingContext2D, board: Board, strips: Piece[][], scale: number) {
@@ -673,7 +725,7 @@ export function sheet(
   project: Size & { faces: Face[] },
   model: Model,
   dpi = 300,
-  guide: boolean | "strips" = false,
+  guide: boolean = false,
   page = 0,
 ) {
   const { faces, n, format } = project,
@@ -685,7 +737,7 @@ export function sheet(
   c.fillStyle = "white";
   c.fillRect(0, 0, canvas.width, canvas.height);
   const size = finishedSize(project);
-  const board = guide === "strips" ? packing(n) : (size.pages[page] ?? packing(n));
+  const board = size.pages[page] ?? packing(n);
   const { width, height, left, top } = paperBounds(board);
   if (!guide && !size.fits) throw new RangeError("Diameter does not fit the selected paper");
   const scale = guide
@@ -698,8 +750,10 @@ export function sheet(
   const previewScale = dpi < 200 ? scale : 0;
   for (const strip of strips)
     for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale, 0.7 / scale);
-  if (guide) for (const strip of strips) drawKey(c, strip, project.printStyle === "taping");
-  else drawFinish(c, board, strips, size.scale);
+  if (guide) {
+    const numbers = pieceNumbers(model, n);
+    for (const strip of strips) drawKey(c, strip, project.printStyle === "taping", numbers);
+  } else drawFinish(c, board, strips, size.scale);
   if ("flap" in board && board.flap) {
     const [a, ...rest] = board.flap.pts;
     c.beginPath();

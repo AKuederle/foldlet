@@ -1,3 +1,18 @@
+import { design } from "./src/model.ts";
+import { flatStrip } from "./src/strip.ts";
+function expectedTiles(n: 3 | 4 | 6) {
+  const model = design(n);
+  return flatStrip(n, model.initial).flatMap(({ id, sign }, i) =>
+    [sign, -sign].map((side, j) => {
+      const pic = model.pictures[id * side];
+      return {
+        number: String(i + 1) + (j ? "′" : ""),
+        face: "ABCDEF"[pic.face] + (((pic.sector + 2) % 6) + 1),
+        top: pic.uv[0],
+      };
+    }),
+  );
+}
 import { chromium } from "playwright";
 import { PDFDocument, PageSizes, PDFArray, PDFRawStream, PDFName, PDFDict } from "pdf-lib";
 import { inflateSync } from "node:zlib";
@@ -10,50 +25,119 @@ try {
   await page.addInitScript(() => {
     const proto = CanvasRenderingContext2D.prototype,
       draw = proto.fillText;
+    const transform = proto.transform;
+    proto.transform = function (a, b, c, d, e, f) {
+      this.canvas.dataset.mapping = [a, b, c, d, e, f].join(",");
+      transform.call(this, a, b, c, d, e, f);
+    };
+    const arc = proto.arc;
+    proto.arc = function (x, y, r, start, end, ccw) {
+      if (Math.abs(end - start - Math.PI / 3) < 1e-6) this.canvas.dataset.arc = "yes";
+      if (end - start === Math.PI * 2 && x === 0.5 && y < 0.2) this.canvas.dataset.dot = "yes";
+      arc.call(this, x, y, r, start, end, ccw);
+    };
     proto.fillText = function (text, x, y, ...rest) {
-      if (this.canvas.width === 1600 && this.canvas.height === 780) {
-        const { x: u, y: v } = this.getTransform().transformPoint({ x, y });
-        const data = this.canvas.dataset;
-        data.labels = (data.labels ?? "") + text + " ";
-        const color = (x: number, y: number) =>
-          Array.from(this.getImageData(x, y, 1, 1).data)
-            .slice(0, 3)
-            .join(",");
-        if (u < 800) {
-          if (color(u, v) === "255,229,207") data.backs = (data.backs ?? "") + text + " ";
-          if (color(u, v) === "179,53,18") data.pinch = (data.pinch ?? "") + text + " ";
-        }
+      if (/^\d+′?$/.test(text)) {
+        const { e, f } = this.getTransform();
+        this.canvas.dataset.centers = (this.canvas.dataset.centers ?? "") + e + "," + f + " ";
       }
+      this.canvas.dataset.codes = (this.canvas.dataset.codes ?? "") + text + " ";
       draw.call(this, text, x, y, ...rest);
     };
   });
-  async function checkDiagram(pair: string[]) {
-    const canvas = page.locator(".joinDiagram canvas");
-    await canvas.waitFor();
-    const ids = ["A", "B", "C"].flatMap((letter) => pair.map((id) => letter + id));
-    const data = await canvas.evaluate((canvas) => {
-      const c = (canvas as HTMLCanvasElement).getContext("2d")!;
-      const joins = Array.from({ length: 6 }, (_, i) => {
-        const angle = (i * Math.PI) / 3;
-        return (
-          Array.from(
-            c.getImageData(400 + 145 * Math.cos(angle), 390 + 145 * Math.sin(angle), 1, 1).data,
-          ).join(",") === "0,103,153,255"
-        );
-      });
-      const { labels, backs, pinch } = (canvas as HTMLCanvasElement).dataset;
-      return { labels, backs, pinch, joins };
-    });
+  async function checkSides(n: 3 | 4 | 6, tape: boolean) {
+    const list = page.locator(".assemblyTiles");
+    assert.equal(await list.locator("canvas[data-dot][data-arc]").count(), 6 * n);
+    const tiles = expectedTiles(n);
     assert.deepEqual(
-      data.labels
-        ?.trim()
-        .split(" ")
-        .filter((t) => t.length > 1),
-      ids,
+      await list.locator("strong").allTextContents(),
+      tiles.map((t) => t.number),
     );
-    assert.equal(data.backs?.trim() ?? "", ids.filter((id) => id.includes("′")).join(" "));
-    assert.equal(data.pinch?.trim(), "2 4 6");
-    assert.deepEqual(data.joins, [true, false, true, false, true, false]);
+    assert.deepEqual(
+      await list.locator("small").allTextContents(),
+      tiles.map((t) => t.face),
+    );
+    const mappings = await list
+      .locator("canvas")
+      .evaluateAll((items) =>
+        items.map((item) => item.getAttribute("data-mapping")!.split(",").map(Number)),
+      );
+    for (const [i, [a, b, c, d, e, f]] of mappings.entries()) {
+      const [x, y] = tiles[i].top;
+      assert(a * d - b * c > 0, "tile must not be reflected");
+      assert(
+        Math.abs(a * x + c * y + e - 0.5) < 1e-6 && Math.abs(b * x + d * y + f) < 1e-6,
+        "alignment corner must point up",
+      );
+    }
+    assert.equal(await list.locator("canvas[data-codes]").count(), 0);
+    assert(await list.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    const legend = page.locator(".assemblyLegend");
+    assert.equal(await legend.locator("canvas").count(), tape ? 6 : 8);
+    assert((await legend.innerText()).includes("centre of the face"));
+    const canvases = page.locator(".chainSides canvas");
+    await canvases.first().waitFor();
+    assert.equal(
+      await page.locator(".chainSides").evaluate((el) => el.previousElementSibling?.textContent),
+      n === 3 && tape
+        ? "Both 1 and 1′ start photo side up. Folding brings their blank backs together."
+        : "Flip the chain top to bottom to check the other side.",
+    );
+    assert.deepEqual(await page.locator(".chainSides figcaption").allTextContents(), [
+      "Before folding",
+      "Flip over",
+    ]);
+    const codes = await canvases.evaluateAll((items) =>
+      items.map((item) => item.getAttribute("data-codes")!.trim().split(" ")),
+    );
+    assert.equal(codes.length, 2);
+    const [front, back] = await canvases.evaluateAll((items) =>
+      items.map((item) => ({
+        height: (item as HTMLCanvasElement).height,
+        points: item
+          .getAttribute("data-centers")!
+          .trim()
+          .split(" ")
+          .map((p) => p.split(",").map(Number)),
+      })),
+    );
+    assert.equal(front.points.length, 3 * n + Number(tape));
+    for (const [i, [x, y]] of front.points.entries()) {
+      const [u, v] = back.points[i];
+      assert(Math.abs(x - u) < 1 && Math.abs(y + v - front.height) < 1);
+    }
+    for (const [side, labels] of codes.entries()) {
+      assert.equal(labels.length, 2 * (3 * n + Number(tape)));
+      for (let i = 0; i < 3 * n; i++)
+        assert.equal(labels[2 * i], String(i + 1) + (side && (!tape || i !== 0) ? "′" : ""));
+      if (tape) {
+        assert.equal(labels.at(-2), "1′");
+        assert.equal(labels[1] === "blank", side === 1);
+        assert.equal(labels.at(-1) === "blank", n === 3 ? side === 1 : side === 0);
+      }
+    }
+  }
+  async function checkDiagram(tape: boolean) {
+    const canvas = page.locator(".joinDiagram canvas");
+    const codes = (await canvas.getAttribute("data-codes"))!.trim().split(" ");
+    const positions = (await canvas.getAttribute("data-centers"))!.trim().split(" ");
+    const ids = codes.filter((code) => /^[AB]\d$/.test(code));
+    assert.equal(new Set(ids).size, 12);
+    for (const [i, id] of ids.entries()) {
+      const [x, y] = positions[i].split(",").map(Number);
+      const angle = ((Number(id[1]) - 2.5) * Math.PI) / 3;
+      const radius = 350 / Math.sqrt(3);
+      assert(Math.abs(x - (id[0] === "A" ? 400 : 1200) - radius * Math.cos(angle)) < 1);
+      assert(Math.abs(y - 365 - radius * Math.sin(angle)) < 1);
+    }
+    const seams = await canvas.evaluate((node) => {
+      const c = (node as HTMLCanvasElement).getContext("2d")!;
+      return [400, 1200].map(
+        (cx) => Array.from(c.getImageData(cx + 160, 365, 1, 1).data).join(",") === "0,103,153,255",
+      );
+    });
+    assert.deepEqual(seams, [!tape, false]);
+    assert(!(await page.locator(".guideSteps").allInnerTexts()).join(" ").includes("Open Face C"));
   }
   await page.goto(process.argv[2] ?? "http://localhost:4173/");
   await page.getByRole("button", { name: "Open example" }).click();
@@ -73,13 +157,24 @@ try {
     const file = await event;
     assert(file.suggestedFilename().endsWith(name.toLowerCase() + "-assembly.pdf"));
     const pdf = await PDFDocument.load(await readFile(await file.path()));
-    assert.equal(pdf.getPageCount(), 3 + Math.ceil(prints / 6));
+    assert.equal(pdf.getPageCount(), 4 + Math.ceil(prints / 6));
     assert.equal(pdf.getPage(2).node.Annots()?.size(), 2);
     let index = 1;
     for (const [i, p] of pdf.getPages().entries()) {
       const images = p.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
-      const count = i < 3 ? (i === 1 ? 3 : 1) : Math.min(6, prints - index + 1);
-      assert.equal(images.keys().length, count);
+      const count =
+        i < 3
+          ? i === 1
+            ? 3
+            : i === 0
+              ? name === "Taping"
+                ? 8
+                : 10
+              : 1
+          : Math.min(6, prints - index + 1);
+      if (i === pdf.getPageCount() - 1) {
+        assert.equal(images.keys().length, 18);
+      } else assert.equal(images.keys().length, count);
 
       const streams = p.node.Contents();
       assert(streams instanceof PDFArray);
@@ -87,22 +182,51 @@ try {
       const text = Array.from(content.matchAll(/<([A-F0-9]+)> Tj/g), (m) =>
         new TextDecoder("windows-1252").decode(Buffer.from(m[1], "hex")),
       );
+      if (i === pdf.getPageCount() - 1) {
+        assert.deepEqual(
+          text.slice(-36),
+          expectedTiles(3).flatMap(({ number, face }) => [number.replace("′", "'"), face]),
+        );
+        continue;
+      }
       if (i === 1) {
         const copy = text.join(" ");
-        assert(copy.includes("Turn B over"));
-        assert(copy.includes("A2 on top of A1"));
-        assert(copy.includes("B2 on top of B1"));
-        assert(copy.includes("C2 on top of C1"));
+        assert(!copy.includes("section A"));
+        assert(copy.includes("2 onto 1"));
+        assert(copy.includes("5' onto 4'"));
+        assert(copy.includes("8 onto 7"));
         continue;
       }
       if (i < 3) {
         const copy = text.join(" ");
+        if (i === 0) {
+          assert(copy.includes("Guide to the markings"));
+          assert(copy.includes("Match ringed dots"));
+          assert(copy.includes("The arc marks"));
+          assert(copy.includes("Before folding Flip over"));
+          assert.equal(copy.includes("Both 1 and 1' start photo side up"), name === "Taping");
+        }
+        if (i === 0 && name === "Taping") assert(copy.includes("Keep 1 and 1' separate"));
         assert(
           copy.includes(
-            i === 0 ? (name === "Taping" ? "Cut the triangles" : "Cut the strips") : "Open Face 3",
+            i === 0
+              ? name === "Taping"
+                ? "Cut the triangles"
+                : "Cut around the outside"
+              : "Close the loop",
           ),
         );
-        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "C’3 to A1"));
+        assert(
+          copy.includes(
+            i === 0
+              ? prints === 9
+                ? "7.5 cm"
+                : "10 cm"
+              : name === "Taping"
+                ? "Glue 1 to 1'"
+                : "9' to 1",
+          ),
+        );
         continue;
       }
       const labels = text.filter((t) => t.startsWith("Print "));
@@ -117,8 +241,8 @@ try {
       await file.saveAs(process.env.GUIDE_DIR + "/" + name + prints + ".pdf");
     await page.click("#help");
     await page.waitForSelector("#diagram canvas");
-    assert.equal(await page.locator("#stripMap canvas").count(), 1);
-    assert.equal(await page.locator(".chainDiagram canvas").count(), 3);
+
+    assert.equal(await page.locator(".chainDiagram canvas").count(), 4);
     assert.deepEqual(
       await page
         .locator(".guideSource")
@@ -128,17 +252,19 @@ try {
         "https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf",
       ],
     );
-    await checkDiagram(["′2", "′3"]);
+    await checkDiagram(name === "Taping");
+    await checkSides(3, name === "Taping");
+    assert.equal(await page.locator(".faceKey").count(), 0);
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
-    assert(guide.includes("A3 to B′1"));
+    assert(guide.includes("Fold 2 onto 1"));
     if (name === "Folding") {
-      assert(guide.includes("flap on A1"));
-      assert(guide.includes("flap between the two photos at C′3"));
+      assert(guide.includes("flap attached to 1"));
+      assert(guide.includes("flap between the two photos at 9′"));
       assert(guide.includes("Check both sides before gluing"));
-    } else assert(guide.includes("Tape only C′3 and A1"));
+    } else assert(guide.includes("Glue 1 to 1′"));
     await page.keyboard.press("Escape");
   }
-  for (const n of [4, 6]) {
+  for (const n of [4, 6] as const) {
     await page.evaluate((n) => {
       const key = "fotoflex.workspace";
       const [project] = JSON.parse(localStorage[key]);
@@ -147,25 +273,34 @@ try {
     }, n);
     await page.reload();
     await page.click("#help");
-    await checkDiagram(n === 4 ? ["′2", "4"] : ["3", "6"]);
+
     await page.keyboard.press("Escape");
     for (const name of ["Taping", "Folding"]) {
       await page.getByRole("radio", { name }).click();
+      await page.click("#help");
+      await checkDiagram(name === "Taping");
+      await checkSides(n, name === "Taping");
+      await page.keyboard.press("Escape");
       const event = page.waitForEvent("download");
       await page.getByRole("button", { name: "Assembly guide (A4 PDF)", exact: true }).click();
       const file = await event;
       const pdf = await PDFDocument.load(await readFile(await file.path()));
+      assert.equal(
+        pdf.getPages().at(-1)!.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict).keys()
+          .length,
+        6 * n,
+      );
       const streams = pdf.getPage(1).node.Contents();
       assert(streams instanceof PDFArray);
       const content = inflateSync(streams.lookup(0, PDFRawStream).contents).toString();
       const text = Array.from(content.matchAll(/<([A-F0-9]+)> Tj/g), (m) =>
         new TextDecoder("windows-1252").decode(Buffer.from(m[1], "hex")),
       ).join(" ");
-      assert(text.includes(n === 4 ? "A’4 on top of A’3" : "A2 underneath A1"));
-      assert(text.includes("Hold A1 still"));
+      assert(text.includes(n === 4 ? "4' onto 3'" : "2 under 1"));
+      assert(text.includes("Start at 1"));
       if (name === "Folding") {
-        assert(text.includes(n === 6 ? "Tape B6 to C1" : "already connected"));
-        assert(!text.includes("Tape A6"));
+        assert(text.includes(n === 6 ? "Tape 12 to 13" : "Check the chain"));
+        assert(!text.includes("Tape 6 to 7"));
       }
       if (process.env.GUIDE_DIR)
         await file.saveAs(process.env.GUIDE_DIR + "/" + name + "-" + n + "faces.pdf");

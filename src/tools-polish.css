@@ -201,11 +201,11 @@
 }
 
 /* A map and its key need to fit without horizontal panning. */
-dialog:has(#stripMap) {
+dialog:has(.chainDiagram) {
   width: min(640px, 95vw);
   max-height: 92dvh;
 }
-dialog:has(#stripMap) > .between {
+dialog:has(.chainDiagram) > .between {
   position: sticky;
   z-index: 1;
   top: -25px;
@@ -218,7 +218,7 @@ dialog:has(#stripMap) > .between {
   max-height: 44dvh;
   object-fit: contain;
 }
-#body:has(#stripMap) > p {
+#body:has(.chainDiagram) > p {
   margin: 0 0 14px;
   color: #585851;
 }
@@ -248,15 +248,14 @@ dialog:has(#stripMap) > .between {
   margin-bottom: 0;
 }
 @media (max-width: 680px) {
-  dialog:has(#stripMap) > .between {
+  dialog:has(.chainDiagram) > .between {
     top: -18px;
   }
   .guideSteps li {
     padding-left: 22px;
   }
 }
-.joinDiagram canvas,
-#stripMap canvas {
+.joinDiagram canvas {
   display: block;
   width: 100%;
   max-height: 44dvh;
@@ -295,4 +294,68 @@ dialog:has(#stripMap) > .between {
   text-decoration: underline;
   color: #006799;
   padding: 8px 0;
+}
+
+.chainSides {
+  overflow-x: auto;
+}
+.chainSides figure {
+  min-width: 420px;
+}
+.chainSides figcaption {
+  position: sticky;
+  left: 0;
+  width: fit-content;
+}
+
+.assemblyLegend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  padding: 0;
+  margin: 12px 0 22px;
+  gap: 8px 14px;
+}
+.assemblyLegend li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.assemblyLegend canvas {
+  display: block;
+  width: 52px;
+  height: 26px;
+}
+.assemblyTiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 0;
+  gap: 14px 12px;
+}
+.assemblyTiles li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.assemblyTiles span {
+  min-width: 0;
+  flex: 1;
+}
+.assemblyTiles div {
+  width: 30px;
+}
+.assemblyTiles small {
+  display: block;
+  color: #57534d;
+}
+#body .assemblyTiles canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@media (min-width: 680px) {
+  .assemblyTiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }

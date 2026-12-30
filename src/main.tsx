@@ -1,5 +1,5 @@
 import { downloadFile } from "./download";
-import { six } from "./domain";
+import { six, faceLetter, faceName } from "./domain";
 import type {
   WorkspaceProject,
   Project,
@@ -101,6 +101,11 @@ import {
   instructions,
   joinDiagram,
   chainDiagrams,
+  tileList,
+  tileListHint,
+  tilePhoto,
+  guideLegend,
+  legendIcon,
   chainCaptions,
   references,
   adaptation,
@@ -236,16 +241,8 @@ const Photo = React.memo(function Photo({
   }, [face, thumb, wedge, highlightKey, selecting, canvasWidth, canvasHeight]);
   return <canvas ref={ref} width={canvasWidth} height={canvasHeight} {...props} />;
 });
-function Page({
-  p,
-  model,
-  guide = false,
-}: {
-  p: Project;
-  model: Model;
-  guide?: boolean | "strips";
-}) {
-  const count = guide === "strips" ? 1 : finishedSize(p).pages.length;
+function Page({ p, model, guide = false }: { p: Project; model: Model; guide?: boolean }) {
+  const count = finishedSize(p).pages.length;
   const [selected, select] = useState(0);
   const page = Math.max(0, Math.min(selected, count - 1));
   const ref = useRef<HTMLDivElement>(null);
@@ -255,7 +252,7 @@ function Page({
   }, [p.faces, p.n, p.format, p.diameter, p.printStyle, model, guide, page]);
   return (
     <>
-      <div ref={ref} id={guide === "strips" ? "stripMap" : guide ? "diagram" : "layout"} />
+      <div ref={ref} id={guide ? "diagram" : "layout"} />
       {count > 1 && (
         <div className="pagePicker">
           <button aria-label="Previous print" disabled={!page} onClick={() => select(page - 1)}>
@@ -879,7 +876,7 @@ function Editor({
   }
   function deleteFace(i: number) {
     const remaining = fillFaces(faces.toSpliced(i, 1), n);
-    const id = toast("Face " + (i + 1) + " deleted", {
+    const id = toast(faceName(i) + " deleted", {
       position: "top-center",
       action: {
         label: "Undo",
@@ -1016,7 +1013,7 @@ function Editor({
                   >
                     <button
                       aria-pressed={i === index}
-                      aria-label={"Face " + (i + 1) + (inactive ? ", inactive" : "")}
+                      aria-label={faceName(i) + (inactive ? ", inactive" : "")}
                       title={inactive ? "Inactive face · Edit" : "Edit face"}
                       onClick={() => {
                         change({ index: i });
@@ -1026,7 +1023,7 @@ function Editor({
                       <Photo face={a} thumb />
                       <span>
                         <span className="faceLabel">Face </span>
-                        {i + 1}
+                        {faceLetter(i)}
                         <small>
                           {!a.tiles[0].empty && members(a, 0).length === 6
                             ? a.tiles[0].name
@@ -1165,7 +1162,7 @@ function Editor({
           {modal === "Select photo" && (
             <>
               <p>
-                Face {index + 1} ·{" "}
+                {faceName(index)} ·{" "}
                 {targets.length === 6
                   ? "All 6 triangles"
                   : `${targets.length === 1 ? "Triangle" : "Triangles"} ${targets.map((i) => i + 1).join(", ")}`}
@@ -1237,13 +1234,13 @@ function Editor({
                 if (j === index || !other.tiles.some((t) => !t.empty)) return null;
                 return (
                   <div key={j}>
-                    <h3>From Face {j + 1}</h3>
+                    <h3>From {faceName(j)}</h3>
                     <div className="reuse">
                       {other.tiles.map((t, k) =>
                         t.empty ? null : (
                           <button
                             key={k}
-                            aria-label={`Copy face ${j + 1} triangle ${k + 1}`}
+                            aria-label={`Copy face ${faceLetter(j)} triangle ${k + 1}`}
                             onClick={() => {
                               const source = transfer(t, k, targets[0]);
                               setDraft({
@@ -1424,7 +1421,7 @@ function DesignView() {
                 </>
               ) : (
                 <>
-                  <strong>Face {index + 1}</strong>
+                  <strong>{faceName(index)}</strong>
                   {!f.empty && (
                     <button onClick={openEditor} title="Edit photo" aria-label="Edit photo">
                       <Pencil /> Edit
@@ -1547,15 +1544,29 @@ function PreviewView() {
   );
 }
 function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boolean }) {
-  const { prep, chain, folds } = instructions(p);
+  const { prep, chain, folds, pairCaption, orientation } = instructions(p, model);
   const diagram = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
+  const sides = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     diagram.current!.replaceChildren(joinDiagram(p, model));
     chainDiagrams(p, model).forEach((canvas, i) =>
-      band.current!.children[i].lastElementChild!.replaceChildren(canvas),
+      (i < 2 ? sides : band).current!.children[i % 2].lastElementChild!.replaceChildren(canvas),
     );
   }, [p, model]);
+  const diagrams = (overview: boolean) => (
+    <div
+      className={overview ? "chainDiagram chainSides" : "chainDiagram"}
+      ref={overview ? sides : band}
+    >
+      {(overview ? chainCaptions.slice(0, 2) : chainCaptions.slice(2)).map((label) => (
+        <figure key={label}>
+          <figcaption>{label}</figcaption>
+          <div />
+        </figure>
+      ))}
+    </div>
+  );
   const steps = (items: typeof prep) => (
     <ol className="guideSteps">
       {items.map(([title, text]) => (
@@ -1569,33 +1580,43 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
   return (
     <>
       {fits ? (
+        <AssemblyDownload p={p} model={model} />
+      ) : (
+        <p>
+          Select a compatible diameter and paper size in Print to see the individual print maps.
+        </p>
+      )}
+      <h3>Guide to the markings</h3>
+      <ul className="assemblyLegend">
+        {guideLegend(p.printStyle).map(([mark, description]) => (
+          <li key={mark}>
+            <span
+              aria-hidden="true"
+              ref={(el) => {
+                if (el) el.replaceChildren(legendIcon(mark));
+              }}
+            />
+            {description}
+          </li>
+        ))}
+      </ul>
+      <h3>Match the photos</h3>
+      <p>{orientation}</p>
+      {diagrams(true)}
+      {fits && (
         <>
-          <AssemblyDownload p={p} model={model} />
           <h3>Photo print maps</h3>
           <Page p={p} model={model} guide />
         </>
-      ) : (
-        <p>
-          Strip map only. Select a compatible diameter and paper size in Print to see the individual
-          print maps.
-        </p>
       )}
-      <h3>Prepare the strips</h3>
-      <Page p={p} model={model} guide="strips" />
+
       {steps(prep)}
-      <h3>Fold the continuous strip</h3>
-      <div className="chainDiagram" ref={band}>
-        {chainCaptions.map((label) => (
-          <figure key={label}>
-            <figcaption>{label}</figcaption>
-            <div />
-          </figure>
-        ))}
-      </div>
+      <h3>Fold the chain</h3>
+      {diagrams(false)}
       {steps(chain)}
-      <h3>Close the loop and flex</h3>
+      <h3>Close the loop</h3>
       <div ref={diagram} className="joinDiagram" />
-      <p>Close the blue seam at corner 1. Bring the red corners together as shown on the right.</p>
+      <p>{pairCaption}</p>
       {steps(folds)}
       <h3>Folding references</h3>
       <p>{adaptation.join(" ")}</p>
@@ -1604,6 +1625,24 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
           {label}
         </a>
       ))}
+      <h3>Tile list</h3>
+      <p>{tileListHint}</p>
+      <ul className="assemblyTiles">
+        {tileList(model, p.n).map(({ number, pic, face }) => (
+          <li key={number}>
+            <span
+              aria-hidden="true"
+              ref={(el) => {
+                if (el) el.replaceChildren(tilePhoto(p, pic));
+              }}
+            />
+            <div>
+              <strong>{number}</strong>
+              <small>{face}</small>
+            </div>
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
