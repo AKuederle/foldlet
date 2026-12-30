@@ -10,6 +10,12 @@ try {
   await page.addInitScript(() => {
     const proto = CanvasRenderingContext2D.prototype,
       draw = proto.fillText;
+    const arc = proto.arc;
+    proto.arc = function (x, y, r, start, end, ccw) {
+      if (Math.abs(end - start - Math.PI / 3) < 1e-6) this.canvas.dataset.arc = "yes";
+      if (end - start === Math.PI * 2 && x === 0.5 && y < 0.2) this.canvas.dataset.dot = "yes";
+      arc.call(this, x, y, r, start, end, ccw);
+    };
     proto.fillText = function (text, x, y, ...rest) {
       if (/^\d+′?$/.test(text)) {
         const { e, f } = this.getTransform();
@@ -20,6 +26,18 @@ try {
     };
   });
   async function checkSides(n: number, tape: boolean) {
+    const list = page.locator(".assemblyTiles");
+    assert.equal(await list.locator("canvas[data-dot][data-arc]").count(), 6 * n);
+    assert.deepEqual(
+      await list.locator("strong").allTextContents(),
+      Array.from({ length: 3 * n }, (_, i) => [String(i + 1), i + 1 + "′"]).flat(),
+    );
+    assert.deepEqual(
+      (await list.locator("small").allTextContents()).sort(),
+      Array.from({ length: 6 * n }, (_, i) => "ABCDEF"[Math.floor(i / 6)] + ((i % 6) + 1)),
+    );
+    assert.equal(await list.locator("canvas[data-codes]").count(), 0);
+    assert(await list.evaluate((el) => el.scrollWidth <= el.clientWidth));
     const legend = page.locator(".assemblyLegend");
     assert.equal(await legend.locator("canvas").count(), tape ? 6 : 8);
     assert((await legend.innerText()).includes("centre of the face"));
@@ -105,7 +123,7 @@ try {
     const file = await event;
     assert(file.suggestedFilename().endsWith(name.toLowerCase() + "-assembly.pdf"));
     const pdf = await PDFDocument.load(await readFile(await file.path()));
-    assert.equal(pdf.getPageCount(), 3 + Math.ceil(prints / 6));
+    assert.equal(pdf.getPageCount(), 4 + Math.ceil(prints / 6));
     assert.equal(pdf.getPage(2).node.Annots()?.size(), 2);
     let index = 1;
     for (const [i, p] of pdf.getPages().entries()) {
@@ -120,6 +138,10 @@ try {
                 : 10
               : 1
           : Math.min(6, prints - index + 1);
+      if (i === pdf.getPageCount() - 1) {
+        assert.equal(images.keys().length, 18);
+        continue;
+      }
       assert.equal(images.keys().length, count);
 
       const streams = p.node.Contents();
@@ -224,6 +246,11 @@ try {
       await page.getByRole("button", { name: "Assembly guide (A4 PDF)", exact: true }).click();
       const file = await event;
       const pdf = await PDFDocument.load(await readFile(await file.path()));
+      assert.equal(
+        pdf.getPages().at(-1)!.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict).keys()
+          .length,
+        6 * n,
+      );
       const streams = pdf.getPage(1).node.Contents();
       assert(streams instanceof PDFArray);
       const content = inflateSync(streams.lookup(0, PDFRawStream).contents).toString();

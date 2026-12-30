@@ -13,6 +13,9 @@ import {
   instructions,
   joinDiagram,
   chainDiagrams,
+  tileList,
+  tileListHint,
+  tilePhoto,
   guideLegend,
   legendIcon,
   chainCaptions,
@@ -189,6 +192,18 @@ export async function assemblyPdf(project: Project, model: Model) {
       text("Print " + (start + j + 1) + " of " + pages.length, x, top, 11, bold);
       await map(start + j, x, top + 6, cellWidth - 6, cellHeight - 30);
     }
+  }
+  const { text, map } = addPage("Tile list");
+  text(tileListHint, margin, 106, 10, body, muted);
+  const tiles = tileList(model, n);
+  const rowHeight = 665 / Math.ceil(tiles.length / 4);
+  const photoWidth = Math.min(88, (rowHeight - 9) / 0.87);
+  for (const [i, { pic, number, face }] of tiles.entries()) {
+    const x = margin + (i % 4) * (inner / 4) + (i % 4 >= 2 ? 8 : 0);
+    const top = 121 + Math.floor(i / 4) * rowHeight;
+    await map(await embed(tilePhoto(project, pic)), x, top, photoWidth, rowHeight);
+    text(number, x + photoWidth + 6, top + rowHeight / 2, 14, bold);
+    text(face, x + photoWidth + 6, top + rowHeight / 2 + 15, 10, body, muted);
   }
   return new Blob([new Uint8Array(await pdf.save())], { type: "application/pdf" });
 }

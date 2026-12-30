@@ -1,7 +1,8 @@
 import { horizontal, stripStages, tapeChain } from "./strip";
-import type { Variant, Project } from "./domain";
-import { type Model } from "./model";
+import type { Point, Variant, Project } from "./domain";
+import { type Picture, type Model } from "./model";
 import {
+  triangleName,
   alignmentDot,
   faceArc,
   cornerMarks,
@@ -12,7 +13,7 @@ import {
   sideBadge,
   runCount,
 } from "./print";
-import { path, triangle } from "./render";
+import { H, path, triangle } from "./render";
 
 export function guideLegend(style: Project["printStyle"]) {
   const tape = style === "taping";
@@ -338,3 +339,41 @@ export function chainDiagrams(project: Project, model: Model) {
   });
 }
 export const chainCaptions = ["Before folding", "Flip over", "After step 3", "After step 4"];
+
+export const tileListHint =
+  "Each pair shows both sides of one piece. Turn the ringed dot up to match your photo.";
+
+export function tileList(model: Model, n: Variant) {
+  return Array.from(pieceNumbers(model, n), ([pic, number]) => ({
+    pic,
+    number,
+    face: triangleName(pic),
+  }));
+}
+
+export function tilePhoto(project: Project, pic: Picture) {
+  // Keep the winding of the editor crop when rotating physical vertex 0 to the top.
+  const [[a, b], [x, y], [u, v]] = pic.uv;
+  const direction = Math.sign((x - a) * (v - b) - (u - a) * (y - b));
+  const pts: Point[] = [
+    [0.5, 0],
+    [0.5 + direction * 0.5, H],
+    [0.5 - direction * 0.5, H],
+  ];
+  const canvas = document.createElement("canvas");
+  const scale = 320;
+  canvas.width = scale + 4;
+  canvas.height = Math.ceil(H * scale) + 4;
+  const c = canvas.getContext("2d")!;
+  c.fillStyle = "white";
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.translate(2, 2);
+  c.scale(scale, scale);
+  triangle(c, pts, pic, project.faces, scale);
+  path(c, pts);
+  c.strokeStyle = "#0004";
+  c.lineWidth = 1.5 / scale;
+  c.stroke();
+  cornerMarks(c, pts, pic, true);
+  return canvas;
+}

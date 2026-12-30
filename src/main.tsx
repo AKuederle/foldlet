@@ -101,6 +101,9 @@ import {
   instructions,
   joinDiagram,
   chainDiagrams,
+  tileList,
+  tileListHint,
+  tilePhoto,
   guideLegend,
   legendIcon,
   chainCaptions,
@@ -1622,6 +1625,24 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
           {label}
         </a>
       ))}
+      <h3>Tile list</h3>
+      <p>{tileListHint}</p>
+      <ul className="assemblyTiles">
+        {tileList(model, p.n).map(({ number, pic, face }) => (
+          <li key={number}>
+            <span
+              aria-hidden="true"
+              ref={(el) => {
+                if (el) el.replaceChildren(tilePhoto(p, pic));
+              }}
+            />
+            <div>
+              <strong>{number}</strong>
+              <small>{face}</small>
+            </div>
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
