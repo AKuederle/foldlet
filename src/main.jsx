@@ -182,7 +182,7 @@ function App() {
   const change = (patch) => store((all) => [{ ...all[0], ...patch }, ...all.slice(1)]);
   const restoredFocus = useRef();
   useLayoutEffect(() => {
-    if (restoredFocus.current) return;
+    if (restoredFocus.current != null) return;
     const row = document.querySelector(".row.selected");
     if (!row) return;
     const list = row.parentElement;
