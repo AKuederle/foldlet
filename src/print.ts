@@ -591,6 +591,7 @@ export function sideBadge(
   y: number,
   number: string,
   pic: Picture,
+  blank = false,
 ) {
   c.save();
   c.translate(x, y);
@@ -606,7 +607,7 @@ export function sideBadge(
   c.fillText(number, 0, -36);
   c.fillStyle = "#48433f";
   c.font = "bold 95px sans-serif";
-  c.fillText(triangleName(pic), 0, 100);
+  c.fillText(blank ? "blank" : triangleName(pic), 0, 100);
   c.restore();
 }
 export function triangleName(pic: Picture) {

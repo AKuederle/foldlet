@@ -1,4 +1,4 @@
-import { flatStrip } from "./src/strip.ts";
+import { flatStrip, tapeChain } from "./src/strip.ts";
 import { six } from "./src/domain.ts";
 import type { State } from "./src/model.ts";
 import type { Tile, Point } from "./src/domain.ts";
@@ -43,6 +43,14 @@ for (let n of [3, 4, 6] as const) {
   const flat = stages[0],
     closed = stages[3];
   assert.equal(flat.length, 3 * n);
+  const end = tapeChain(flat).at(-1)!;
+  assert.equal(end.sign, n === 3 ? -1 : 1);
+  assert(flat.every((t) => separate(t.pts, end.pts)));
+  const overlap = tapeChain(closed).at(-1)!;
+  for (const [i, [x, y]] of overlap.pts.entries()) {
+    const [u, v] = closed[0].pts[i];
+    assert(Math.hypot(x - u, y - v) < 1e-7);
+  }
   for (const [i, t] of flat.entries()) {
     assert.equal(t.back, n === 3 && i >= n && i < 2 * n);
     for (const other of flat.slice(i + 1)) assert(separate(t.pts, other.pts));

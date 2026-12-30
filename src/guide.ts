@@ -1,15 +1,7 @@
-import { flatStrip, horizontal, stripStages } from "./strip";
+import { horizontal, stripStages, tapeChain } from "./strip";
 import type { Variant, Project } from "./domain";
 import { type Model, point } from "./model";
-import {
-  finishedSize,
-  formats,
-  geometry,
-  pieceNumbers,
-  sideBadge,
-  runCount,
-  triangleName,
-} from "./print";
+import { finishedSize, formats, geometry, pieceNumbers, sideBadge, runCount } from "./print";
 import { path, projectPanels, triangle } from "./render";
 
 type Step = [string, string];
@@ -22,22 +14,11 @@ export function instructions(project: Project, model: Model) {
   const flapId = pages.flatMap((page) => ("flap" in page && page.flap ? [page.flap.name] : []))[0];
   const flap = pieces.find((t) => t.name === flapId);
   const numbers = pieceNumbers(model, n);
-  const pairs = flatStrip(n, model.initial).map(({ id, sign }) => [
-    model.pictures[id * sign],
-    model.pictures[-id * sign],
-  ]);
-  const first = "1",
-    reverse = "1′";
-  const last = numbers.get(pairs.at(-1)![n === 3 ? 1 : 0])!;
-  const pocket = flapId?.startsWith("C") ? first : last;
-  const rows = [];
-  for (let i = 0; i < pairs.length; i += 6) {
-    const group = pairs.slice(i, i + 6);
-    for (const side of [0, 1])
-      rows.push(
-        group.map((pair) => ({ number: numbers.get(pair[side])!, face: triangleName(pair[side]) })),
-      );
-  }
+  const last = 3 * n + (n === 3 ? "′" : "");
+  const pocket = flapId?.startsWith("C") ? "1" : last;
+  const pairCaption = tape
+    ? "Overlap the two single sheets, 1 and 1′. Check both faces before you glue."
+    : "Close the blue seam at corner 1. Bring the red corners together as shown on the right.";
   const prep: Step[] = [
     [
       "What you’ll need",
@@ -51,7 +32,7 @@ export function instructions(project: Project, model: Model) {
     ],
     [
       "1 and 1′ are the two sides of one triangle",
-      "Match each print to its map. Label each photo with its large number, including the prime mark on backs. Mark corners shown in orange. The small code A3 means triangle 3 on Face A.",
+      "Match each print to its map. Copy the large numbers and prime marks onto removable labels. Stick them clear of folds and edges. Mark the orange corners. The small code A3 means triangle 3 on Face A.",
     ],
   ];
   if (tape)
@@ -61,12 +42,16 @@ export function instructions(project: Project, model: Model) {
         `Line up your ruler with two opposite marks. Cut straight across the sheet. Keep the pieces and margins in place for the next cut. You’ll have ${6 * n} triangles in all.`,
       ],
       [
-        "Glue the photos back to back",
-        `Match each number with its primed partner. Put ${reverse} face down and lay ${first} face up on top. Line up the marked corners, then glue the blank sides together. Repeat for all ${3 * n} pairs.`,
+        "Keep 1 and 1′ separate",
+        `Set 1 and 1′ aside. Put 2′ face down and lay 2 face up on top. Match their marked corners and glue the blank backs together. Repeat through ${3 * n} and ${3 * n}′.`,
       ],
       [
-        "Tape one continuous chain",
-        `Once dry, lay the pieces out as shown in “One continuous chain”, starting with ${first} face up. Leave a tiny gap at each joint. Tape each shared edge on one side, stopping short of the corners. Leave the two ends free.`,
+        "Lay out the chain",
+        `Start with 1 photo side up. Lay out 2 through ${3 * n} in order, numbers without primes facing up. At the far right, place 1′ ${n === 3 ? "photo side up" : "blank side up, with the photo against the table"}. Match the orange corners to the diagram.`,
+      ],
+      [
+        "Tape neighbouring edges",
+        `Tape 1 to 2, then work along the chain to the joint between ${3 * n} and 1′. Leave a tiny gap at each joint. Tape one side only and stop short of the tips. Leave both ends unglued.`,
       ],
     );
   else
@@ -77,7 +62,7 @@ export function instructions(project: Project, model: Model) {
       ],
       [
         "Match the two sides",
-        `Lay the piece with ${reverse} photo side down. Place the piece with ${first} face up on top. Line up the marked corners and creases. Check each pair below before gluing.`,
+        `Lay the piece with 1′ photo side down. Place the piece with 1 face up on top. Line up the marked corners and creases. Match each number to its primed partner along the whole piece.`,
       ],
       [
         "Leave room for the flap",
@@ -88,12 +73,12 @@ export function instructions(project: Project, model: Model) {
   const chain: Step[] = [
     [
       tape || !joins.length ? "Check the chain" : "Join the pieces",
-      `Match the top picture, starting at ${first} on the left. ` +
+      `Match the top picture, starting at 1 on the left. ` +
         (!tape && joins.length ? `Tape ${joins.join(" and ")} edge to edge. ` : "") +
         "Leave both ends free.",
     ],
     [
-      `Start at ${first}`,
+      `Start at 1`,
       "Bend each crease both ways. Keep the left end on the table. Each fold moves everything to the right of that crease. Read the labels on the side now facing you.",
     ],
   ];
@@ -112,27 +97,36 @@ export function instructions(project: Project, model: Model) {
           (n === 4 ? `Fold ${underD} onto ${c}.` : `Leave ${c} flat beside the pair.`);
     chain.push([`Fold at ${a}`, move + (j === 2 ? ` The ends should now meet.` : "")]);
   }
-  const folds: Step[] = [
-    [
-      "Find the last two edges",
-      `Turn the hexagon so the gap points right, towards corner 1. At the bottom right, ${n === 6 ? "lift the top two layers together" : `lift 2′`} to uncover ${first}. Bring ${last} to ${first} so their tips meet at the centre.`,
-    ],
-    tape
-      ? [
-          "Tape the last join",
-          `Tape only ${last} and ${first} together along the blue line. Stop just short of the centre. Fold the layers you lifted back into place.`,
-        ]
-      : [
+  const folds: Step[] = tape
+    ? [
+        [
+          "Overlap the ends without glue",
+          `Hold the hexagon as shown. ${n === 6 ? "In the lower right stack, slide 1′ between 1 and 2." : "Slide 1′ underneath 1 in the lower right stack."} The blank backs of 1 and 1′ should touch. Line up all three corners.`,
+        ],
+        [
+          "Check both faces",
+          "Hold the two ends together. Compare the top with Face A and the underside with Face B. If a photo is out of place, check the folds before you glue.",
+        ],
+        [
+          "Glue 1 to 1′",
+          "Separate just the two blank backs. Spread a thin layer of glue on one, clear of the hinges. Press them together and let the hexagon dry flat. Peel off the visible labels.",
+        ],
+      ]
+    : [
+        [
+          "Find the last two edges",
+          `Turn the hexagon so the gap points right, towards corner 1. At the bottom right, ${n === 6 ? "lift the top two layers together" : "lift 2′"} to uncover 1. Bring ${last} to 1 so their tips meet at the centre.`,
+        ],
+        [
           "Try the flap without glue",
           `Slide the flap between the two photos at ${pocket}. Hold it there and put the layers you lifted back in place.`,
         ],
-    [
-      tape ? "Check both sides" : "Check both sides before gluing",
-      "Peel off the labels as you check each face. Compare the top with Face A in the app. Turn it over and compare with Face B. If a picture is out of place, open the join and check the folds." +
-        (tape
-          ? ""
-          : " When both sides match, pull the flap out, glue both sides of it and slip it back in. Let it dry flat."),
-    ],
+        [
+          "Check both sides before gluing",
+          "Compare the top with Face A and the underside with Face B. If a picture is out of place, check the folds. When both sides match, pull the flap out, glue both sides of it and slip it back in. Let it dry flat and peel off the visible labels.",
+        ],
+      ];
+  folds.push(
     [
       "Open Face C",
       "With Face A up, pinch the blue folds at corners 1, 3 and 5 into ridges. Let the red corners (2, 4 and 6) meet underneath. Pull the three folds apart gently at the centre. Flatten to see Face C. Remove any remaining labels as you flex.",
@@ -141,8 +135,8 @@ export function instructions(project: Project, model: Model) {
       "If the centre won’t open",
       "Lay the hexagon flat again. Check that no tape or glue is holding two layers together where they should separate. Bend any stiff folds back and forth, then try again.",
     ],
-  ];
-  return { prep, chain, folds, rows };
+  );
+  return { prep, chain, folds, pairCaption };
 }
 
 // The same initial state and corner numbering drive the interactive preview.
@@ -212,7 +206,7 @@ export function references(n: Variant) {
   ];
 }
 export const adaptation = [
-  "These templates overlap the ends. Your chain closes with a flap or tape.",
+  "For taping, glue the two end photos together. For folding, use the flap.",
   "Large numbers identify pieces. Small codes identify the photos in the editor.",
 ];
 export function chainDiagrams(project: Project, model: Model) {
@@ -221,7 +215,8 @@ export function chainDiagrams(project: Project, model: Model) {
   return stripStages(n, model.initial)
     .slice(0, 3)
     .map((stage, index) => {
-      const { items, width, height } = horizontal(stage);
+      const tape = project.printStyle === "taping";
+      const { items, width, height } = horizontal(tape ? tapeChain(stage) : stage);
       const canvas = document.createElement("canvas");
       const scale = 220;
       canvas.width = Math.ceil((width + 0.14) * scale);
@@ -237,15 +232,17 @@ export function chainDiagrams(project: Project, model: Model) {
         path(c, t.pts);
         c.fillStyle = "white";
         c.fill();
-        triangle(c, t.pts, model.pictures[t.id * t.sign], project.faces, scale);
+        const closing = tape && t === items.at(-1);
+        const pic = model.pictures[closing ? -t.id : t.id * t.sign];
+        const blank = closing && t.sign === 1;
+        if (!blank) triangle(c, t.pts, pic, project.faces, scale);
         path(c, t.pts);
         c.strokeStyle = "#444";
         c.lineWidth = 0.012;
         c.stroke();
         const x = t.pts.reduce((a, p) => a + p[0] / 3, 0),
           y = t.pts.reduce((a, p) => a + p[1] / 3, 0);
-        const pic = model.pictures[t.id * t.sign];
-        sideBadge(c, x, y, numbers.get(pic)!, pic);
+        sideBadge(c, x, y, numbers.get(pic)!, pic, blank);
       }
       for (const [i, t] of items.entries()) {
         if (index === 0 && project.printStyle === "taping" && i > 0 && i < items.length - 1) {
@@ -263,7 +260,7 @@ export function chainDiagrams(project: Project, model: Model) {
         }
         if (i !== 0 && i !== items.length - 1) continue;
         const a = t.pts[0],
-          b = t.pts[i % n === 0 ? 1 : 2];
+          b = t.pts[i === 0 ? 1 : 2];
         c.beginPath();
         c.moveTo(...a);
         c.lineTo(...b);

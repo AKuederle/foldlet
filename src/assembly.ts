@@ -85,27 +85,22 @@ export async function assemblyPdf(project: Project, model: Model) {
     }
     return { text, map, page };
   }
-  const { prep, chain, folds, rows } = instructions(project, model);
+  const { prep, chain, folds, pairCaption } = instructions(project, model);
   const views = await Promise.all(chainDiagrams(project, model).map(embed));
   for (const [heading, caption, diagram, steps] of [
     [
       "Match the photos",
-      "Use the maps from page 4 to cut your prints. This is the chain you’ll make, front side up.",
+      "Use the maps from page 4 to cut your prints. Lay out the pieces as shown here.",
       "pairs",
       prep,
     ],
     [
       "Fold the chain",
-      "Start on the left. The two blue edges will meet when you close the loop.",
+      "Start on the left. Carry the entire free end with each fold.",
       "chain",
       chain,
     ],
-    [
-      "Close the loop and flex",
-      "Close the blue seam at corner 1. Bring the red corners together as shown on the right.",
-      "join",
-      folds,
-    ],
+    ["Close the loop and flex", pairCaption, "join", folds],
   ] as const) {
     const { text, map, page } = addPage(heading);
     text(caption, margin, 106, 10, body, muted);
@@ -118,34 +113,22 @@ export async function assemblyPdf(project: Project, model: Model) {
       }
     } else await map(diagram === "pairs" ? views[0] : diagram, margin, 116, inner, 180);
     let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 320;
+    const size = diagram === "pairs" ? 12 : 10.5;
     for (const [i, [step, copy]] of steps.entries()) {
       text(String(i + 1).padStart(2, "0"), margin, y, 12, bold, accent);
       text(step, margin + 27, y, 12, bold);
-      y += 16;
+      y += diagram === "pairs" ? 18 : 16;
       let line = "";
       for (const word of copy.split(" ")) {
         const next = line ? line + " " + word : word;
-        if (body.widthOfTextAtSize(next.replaceAll("′", "'"), 10.5) > inner - 27) {
-          text(line, margin + 27, y, 10.5);
-          y += 14;
+        if (body.widthOfTextAtSize(next.replaceAll("′", "'"), size) > inner - 27) {
+          text(line, margin + 27, y, size);
+          y += diagram === "pairs" ? 16 : 14;
           line = word;
         } else line = next;
       }
-      text(line, margin + 27, y, 10.5);
+      text(line, margin + 27, y, size);
       y += 23;
-    }
-    if (diagram === "pairs") {
-      const top = height - margin - 14 - 18 * rows.length;
-      text("Match each front with the back below it", margin, top - 5, 12, bold);
-      rows.forEach((row, i) => {
-        const baseline = top + 16 * (i + 1) + 5 * Math.floor(i / 2);
-        text(i % 2 ? "Back" : "Front", margin, baseline, 10, bold);
-        row.forEach(({ number, face }, j) => {
-          const x = margin + 90 + j * 72;
-          text(number, x, baseline, 12, bold);
-          text(face, x + 21, baseline, 8, body, muted);
-        });
-      });
     }
     if (diagram === "join") {
       text("Folding references", margin, 686, 12, bold);

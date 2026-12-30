@@ -1,5 +1,3 @@
-import { design } from "./src/model.ts";
-import { geometry, triangleName } from "./src/print.ts";
 import { chromium } from "playwright";
 import { PDFDocument, PageSizes, PDFArray, PDFRawStream, PDFName, PDFDict } from "pdf-lib";
 import { inflateSync } from "node:zlib";
@@ -29,43 +27,6 @@ try {
       draw.call(this, text, x, y, ...rest);
     };
   });
-  async function checkPairs(n: 3 | 4 | 6) {
-    const map = geometry(design(n), n).flat();
-    const pairs = map
-      .filter((t) => !t.back)
-      .map((t) =>
-        [
-          triangleName(t.pic),
-          triangleName(map.find((b) => b.name === t.name[0] + "′" + t.name[1])!.pic),
-        ]
-          .sort()
-          .join("/"),
-      )
-      .sort();
-    for (const [i, row] of (await page.locator(".faceKey tbody tr").all()).entries()) {
-      const start = Math.floor(i / 2) * 6;
-      assert.deepEqual(
-        await row.locator("strong").allTextContents(),
-        Array.from(
-          { length: Math.min(6, 3 * n - start) },
-          (_, j) => String(start + j + 1) + (i % 2 ? "′" : ""),
-        ),
-      );
-    }
-    const rows = await page
-      .locator(".faceKey tbody tr")
-      .evaluateAll((rs) =>
-        rs.map((r) => Array.from(r.querySelectorAll("small"), (cell) => cell.textContent)),
-      );
-    assert.deepEqual(
-      rows
-        .flatMap((row, i) =>
-          i % 2 ? [] : row.map((id, j) => [id, rows[i + 1][j]].sort().join("/")),
-        )
-        .sort(),
-      pairs,
-    );
-  }
   async function checkDiagram(n: number) {
     const canvas = page.locator(".joinDiagram canvas");
     await canvas.waitFor();
@@ -142,7 +103,7 @@ try {
       }
       if (i < 3) {
         const copy = text.join(" ");
-        if (i === 0) assert(copy.includes("Front 1 C2 2 C3 3 B1 4 B6 5 A5 6 A6"));
+        if (i === 0 && name === "Taping") assert(copy.includes("Keep 1 and 1' separate"));
         assert(
           copy.includes(
             i === 0
@@ -152,7 +113,17 @@ try {
               : "Open Face C",
           ),
         );
-        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "9' to 1"));
+        assert(
+          copy.includes(
+            i === 0
+              ? prints === 9
+                ? "7.5 cm"
+                : "10 cm"
+              : name === "Taping"
+                ? "Glue 1 to 1'"
+                : "9' to 1",
+          ),
+        );
         continue;
       }
       const labels = text.filter((t) => t.startsWith("Print "));
@@ -178,26 +149,15 @@ try {
         "https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf",
       ],
     );
-    const rows = page.locator(".faceKey tbody tr");
-    assert.equal(await rows.count(), 4);
-    assert.deepEqual(await rows.first().locator("th,small").allTextContents(), [
-      "Front",
-      "C2",
-      "C3",
-      "B1",
-      "B6",
-      "A5",
-      "A6",
-    ]);
     await checkDiagram(3);
-    await checkPairs(3);
+    assert.equal(await page.locator(".faceKey").count(), 0);
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
     assert(guide.includes("Fold 2 onto 1"));
     if (name === "Folding") {
       assert(guide.includes("flap attached to 1"));
       assert(guide.includes("flap between the two photos at 9′"));
       assert(guide.includes("Check both sides before gluing"));
-    } else assert(guide.includes("Tape only 9′ and 1"));
+    } else assert(guide.includes("Glue 1 to 1′"));
     await page.keyboard.press("Escape");
   }
   for (const n of [4, 6] as const) {
@@ -210,7 +170,7 @@ try {
     await page.reload();
     await page.click("#help");
     await checkDiagram(n);
-    await checkPairs(n);
+
     await page.keyboard.press("Escape");
     for (const name of ["Taping", "Folding"]) {
       await page.getByRole("radio", { name }).click();

@@ -1539,7 +1539,7 @@ function PreviewView() {
   );
 }
 function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boolean }) {
-  const { prep, chain, folds, rows } = instructions(p, model);
+  const { prep, chain, folds, pairCaption } = instructions(p, model);
   const diagram = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -1574,21 +1574,6 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
       <h3>Match the photos</h3>
 
       {steps(prep)}
-      <table id="stripMap" className="faceKey">
-        <caption>Match each front with the back below it</caption>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={row[0].number}>
-              <th scope="row">{i % 2 ? "Back" : "Front"}</th>
-              {row.map(({ number, face }) => (
-                <td key={number}>
-                  <strong>{number}</strong> <small>{face}</small>
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
       <h3>Fold the chain</h3>
       <div className="chainDiagram" ref={band}>
         {chainCaptions.map((label) => (
@@ -1601,7 +1586,7 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
       {steps(chain)}
       <h3>Close the loop and flex</h3>
       <div ref={diagram} className="joinDiagram" />
-      <p>Close the blue seam at corner 1. Bring the red corners together as shown on the right.</p>
+      <p>{pairCaption}</p>
       {steps(folds)}
       <h3>Folding references</h3>
       <p>{adaptation.join(" ")}</p>
