@@ -143,6 +143,15 @@ try {
   await p.getByRole("button", { name: "Reset" }).click();
   assert.equal((await canvasSnapshot()).hash, initialSnap.hash);
 
+  await p.evaluate(() => {
+    window.sourceDraws = 0;
+    const proto = CanvasRenderingContext2D.prototype,
+      draw = proto.drawImage;
+    proto.drawImage = function (img, ...args) {
+      if (img instanceof HTMLImageElement && !this.canvas.isConnected) window.sourceDraws++;
+      return draw.call(this, img, ...args);
+    };
+  });
   // Tilt again and verify Recenter restores the view.
   const box = await p.locator(".preview canvas").boundingBox();
   await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -152,7 +161,9 @@ try {
   await p.waitForTimeout(50);
   assert.notEqual((await canvasSnapshot()).hash, initialSnap.hash);
   await p.click('[title="Recenter view"]');
+  await p.evaluate(() => new Promise(requestAnimationFrame));
   assert.equal((await canvasSnapshot()).hash, initialSnap.hash);
+  assert.equal(await p.evaluate(() => window.sourceDraws), 0);
 
   // Fold forward updates active face and disables fold controls while animating.
   const foldForward = p.locator(".foldrow button", { hasText: "Fold forward" }).first();
@@ -181,13 +192,17 @@ try {
   assert.equal(await statusText(), "Face 1 up · Face 2 underneath");
   assert.equal((await canvasSnapshot()).hash, initialSnap.hash);
 
-  // Live active face update while staying in 3D preview: move Face 2 into Face 1 via Alt+ArrowUp.
-  await p.locator(".row button:first-of-type").nth(1).focus();
+  // Keep the selected face fixed and change the photo on the visible reverse.
+  await p.getByRole("button", { name: "Flip over" }).click();
+  await p.waitForFunction(() => !document.querySelector(".foldrow button")?.disabled);
+  const reverse = await canvasSnapshot();
+  const originalCanvas = await p.locator(".preview canvas").elementHandle();
+  await p.evaluate(() => (window.sourceDraws = 0));
+  await p.locator(".row button:first-of-type").nth(2).focus();
   await p.keyboard.press("Alt+ArrowUp");
-  await p.waitForTimeout(100);
-  const reorderedSnap = await canvasSnapshot();
-  assert.notEqual(reorderedSnap.hash, initialSnap.hash);
-
+  await p.waitForFunction(() => window.sourceDraws > 0);
+  assert(await originalCanvas.evaluate((c) => c === document.querySelector(".preview canvas")));
+  assert.notEqual((await canvasSnapshot()).hash, reverse.hash);
   assert.deepEqual(errors, []);
   await context.close();
 

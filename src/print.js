@@ -393,6 +393,7 @@ function repeatBoard([cols, rows, slots]) {
 // Spread strip centers into part of the outer margin, preserving the
 // usable diameter and page count while making room for the printed IDs.
 const stripScale = 0.95;
+const usableFraction = 0.95 * 0.975;
 const plans = new Map();
 function layouts(n, format) {
   const key = n + "-" + format;
@@ -401,7 +402,7 @@ function layouts(n, format) {
     const options = [[packing(n)], ...boards[n].map(repeatBoard)]
       .map((pages) => {
         const { width, height } = pages[0];
-        const max = Math.floor(10 * 2 * stripScale * 0.975 * Math.min(w / width, h / height)) / 10;
+        const max = Math.floor(10 * 2 * usableFraction * Math.min(w / width, h / height)) / 10;
         return { pages, max };
       })
       .sort((a, b) => a.pages.length - b.pages.length || b.max - a.max);
@@ -456,13 +457,19 @@ export function geometry(model, n, board = packing(n)) {
 }
 // The edge opposite the apex is always a cut edge. Stagger facing labels
 // along that edge so two adjacent strips can share the same narrow gutter.
-export function printId({ pts, order }, scale) {
+export function printId({ pts, order }, scale, board, w, h) {
   const [o, l, r] = order.map((i) => pts[i]);
   const mx = (l[0] + r[0]) / 2,
     my = (l[1] + r[1]) / 2;
   const nx = (mx - o[0]) / (stripScale * H),
     ny = (my - o[1]) / (stripScale * H);
-  const height = Math.min(0.025, 1.8 / scale);
+  // Reserve the half millimeter clipped by browser print sections and
+  // a little extra for raster rounding, even on very narrow photo stock.
+  const clearance = Math.min(
+    (w / 2 - 0.65) / scale - Math.abs(mx - board.width / 2),
+    (h / 2 - 0.65) / scale - Math.abs(my - board.height / 2),
+  );
+  const height = Math.min(0.025, 1.8 / scale, clearance / 1.18);
   const width = height * 3.4;
   const point = (along, away) => [
     mx + ny * (along + 0.125) + nx * away,
@@ -482,8 +489,8 @@ export function printId({ pts, order }, scale) {
   };
 }
 
-function drawId(c, t, scale) {
-  const { bounds, width, height, angle } = printId(t, scale);
+function drawId(c, t, scale, board, w, h) {
+  const { bounds, width, height, angle } = printId(t, scale, board, w, h);
   c.save();
   c.translate(...bounds[0]);
   c.rotate(angle);
@@ -560,6 +567,6 @@ export function sheet(project, model, dpi = 300, guide = false, page = 0) {
   const strips = geometry(model, n, board);
   for (const strip of strips) for (const { pts, pic } of strip) triangle(c, pts, pic, faces);
   if (guide) for (const strip of strips) drawKey(c, strip);
-  else for (const strip of strips) for (const t of strip) drawId(c, t, size.scale);
+  else for (const strip of strips) for (const t of strip) drawId(c, t, size.scale, board, w, h);
   return canvas;
 }

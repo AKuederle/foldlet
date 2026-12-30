@@ -142,7 +142,8 @@ export function Preview({ model, faces, index }) {
       drawNow();
       frame.current = requestAnimationFrame(step);
     }
-    step(start);
+    animRef.current = { next, after: false };
+    frame.current = requestAnimationFrame(step);
   }
 
   return (
@@ -178,7 +179,7 @@ export function Preview({ model, faces, index }) {
           title="Recenter view"
           onClick={() => {
             tiltRef.current = [...DEFAULT_TILT];
-            drawNow();
+            scheduleDraw();
           }}
         >
           <Scan />

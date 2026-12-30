@@ -173,10 +173,10 @@ function App() {
 
   useLayoutEffect(() => {
     if (restoredFocus.current == null) return;
-    document
-      .querySelectorAll("#rows .row")
-      [restoredFocus.current.index]?.querySelector(restoredFocus.current.selector)
-      ?.focus();
+    const { index, selector } = restoredFocus.current;
+    const row = document.querySelectorAll("#rows .row")[index];
+    row?.querySelector(selector)?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest", inline: "nearest" });
     restoredFocus.current = null;
   }, [faces]);
   const { forget, record, undo, redo, canUndo, canRedo } = useHistory(
@@ -448,9 +448,9 @@ function App() {
   }, [p, model]);
   const deletion = useRef();
   useEffect(() => {
-    if (deletion.current && deletion.current !== faces) {
+    if (deletion.current && deletion.current.faces !== faces) {
+      toast.dismiss(deletion.current.id);
       deletion.current = null;
-      toast.dismiss("delete-face");
     }
   }, [faces]);
   if (!ready) return <div className="loading">Opening Foldlet…</div>;
@@ -612,16 +612,21 @@ function App() {
   }
   function deleteFace(i) {
     const remaining = fillFaces(faces.toSpliced(i, 1), n);
-    deletion.current = remaining;
-    toast("Face " + (i + 1) + " deleted", {
-      id: "delete-face",
+    if (deletion.current) toast.dismiss(deletion.current.id);
+    const id = toast("Face " + (i + 1) + " deleted", {
       action: {
         label: "Undo",
         onClick: () => {
-          if (latest.current.p.faces === remaining) latest.current.undo();
+          if (latest.current.p.faces !== remaining) return;
+          if (latest.current.modal === "Select photo" || latest.current.modal === "photo") {
+            show("");
+            cancelDraft();
+          }
+          latest.current.undo();
         },
       },
     });
+    deletion.current = { faces: remaining, id };
     setSelection(null);
     record({
       faces: remaining,

@@ -89,7 +89,11 @@ try {
   const remove = async (i) => {
     await p.click('[aria-label="Actions for face ' + i + '"]');
     await p.click('[aria-label="Delete face ' + i + '"]');
-    await p.locator(".faceSheet").getByText("Undo", { exact: true }).waitFor();
+    await p
+      .locator(".faceSheet [data-sonner-toast]")
+      .first()
+      .getByText("Undo", { exact: true })
+      .waitFor();
   };
   await remove(1);
   assert.deepEqual((await state()).faces, original.faces.slice(1));
@@ -113,6 +117,16 @@ try {
   await p.click('[aria-label="Redo"]');
   assert((await state()).faces[5].tiles.every((t) => t.empty));
   await p.click('[aria-label="Undo"]');
+  assert.deepEqual((await state()).faces, original.faces);
+  await open();
+  await remove(1);
+  await p.click('[title="Close"]');
+  await p.emulateMedia({ media: "print" });
+  assert.equal(await p.locator("[data-sonner-toast]").first().isVisible(), false);
+  await p.emulateMedia({ media: "screen" });
+  await p.getByText("Replace", { exact: true }).click();
+  await p.locator("[data-sonner-toast]").first().getByText("Undo", { exact: true }).click();
+  await p.locator("dialog[open]").waitFor({ state: "hidden" });
   assert.deepEqual((await state()).faces, original.faces);
   await p.selectOption('[aria-label="Flexagon variant"]', "3");
   await open();

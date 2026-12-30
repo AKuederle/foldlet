@@ -428,6 +428,7 @@ dialog::backdrop {
   }
 }
 @media print {
+  [data-sonner-toaster],
   #root > * {
     display: none !important;
   }

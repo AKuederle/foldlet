@@ -38,10 +38,26 @@ for (let n of [3, 4, 6]) {
   console.log(n, vis.size);
 }
 
-import { printId, geometry, packing, finishedSize, formats, formatGroups } from "./src/print.js";
+import {
+  sheet,
+  printId,
+  geometry,
+  packing,
+  finishedSize,
+  formats,
+  formatGroups,
+} from "./src/print.js";
 import { create, initial, save } from "./src/projects.js";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.js";
-import { allTiles, exchange, assign, members, reframe, regroup } from "./src/triangles.js";
+import {
+  blankFace,
+  allTiles,
+  exchange,
+  assign,
+  members,
+  reframe,
+  regroup,
+} from "./src/triangles.js";
 
 function separate(a, b) {
   return [a, b].some((points) =>
@@ -69,12 +85,16 @@ for (const n of [3, 4, 6]) {
       assert(pages.length >= previous);
       for (const page of pages)
         assert(page.width * scale <= w * 0.975 + 1e-8 && page.height * scale <= h * 0.975 + 1e-8);
-      if (previous === pages.length) continue;
+      if (
+        previous === pages.length &&
+        finishedSize({ n, format, diameter: (i + 1) / 10 }).pages.length === pages.length
+      )
+        continue;
       previous = pages.length;
       const printed = new Set();
       for (const page of pages) {
         const triangles = geometry(m, n, page).flat();
-        const boxes = triangles.map((t) => printId(t, scale).bounds);
+        const boxes = triangles.map((t) => printId(t, scale, page, w, h).bounds);
         for (const [i, box] of boxes.entries()) {
           for (const other of [...boxes.slice(0, i), ...triangles.map((t) => t.pts)])
             assert(
@@ -84,9 +104,10 @@ for (const n of [3, 4, 6]) {
           assert(
             box.every(
               ([x, y]) =>
-                Math.abs(x - page.width / 2) <= page.width / 1.95 &&
-                Math.abs(y - page.height / 2) <= page.height / 1.95,
+                Math.abs(x - page.width / 2) * scale <= w / 2 - 0.6 &&
+                Math.abs(y - page.height / 2) * scale <= h / 2 - 0.6,
             ),
+            JSON.stringify({ n, format, diameter, box, w, h, page, scale }),
           );
         }
         for (const [index, { pts, pic }] of triangles.entries()) {
@@ -243,3 +264,42 @@ assert.deepEqual(
     [300, 200],
   ],
 );
+
+assert.equal(finishedSize({ n: 6, format: 2, diameter: 53.7 }).pages.length, 1);
+assert.equal(finishedSize({ n: 6, format: 2, diameter: 53.8 }).pages.length, 2);
+
+// Record actual canvas text for every front and back across all sheets.
+const labels = [];
+const ctx = new Proxy(
+  {
+    fillText(text) {
+      labels.push(text);
+    },
+    measureText() {
+      return { width: 160, actualBoundingBoxAscent: 75, actualBoundingBoxDescent: 1 };
+    },
+  },
+  { get: (target, key) => target[key] ?? (() => {}) },
+);
+globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+for (const n of [3, 4, 6]) {
+  const model = design(n);
+  const project = {
+    n,
+    faces: Array.from({ length: n }, blankFace),
+    format: 4,
+    diameter: finishedSize({ n, format: 4 }).max,
+  };
+  const expected = ["A", "B", "C"]
+    .flatMap((letter) =>
+      [letter, letter + "′"].flatMap((prefix) =>
+        Array.from({ length: n }, (_, i) => prefix + (i + 1)),
+      ),
+    )
+    .sort();
+  for (const guide of [false, true]) {
+    for (const page of finishedSize(project).pages.keys()) sheet(project, model, 300, guide, page);
+    assert.deepEqual(labels.splice(0).sort(), expected);
+  }
+}
+delete globalThis.document;

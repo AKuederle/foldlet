@@ -98,18 +98,28 @@ export function path(c, pts) {
   for (const [x, y] of pts) c.lineTo(x, y);
   c.closePath();
 }
-export function triangle(c, pts, pic, faces) {
-  const [a, b, d] = pic.uv,
+function mapping(pts, uv) {
+  const [a, b, d] = uv,
     [A, B, D] = pts;
   const cross = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
   const col = (i, j, sign) =>
     (((B[i] - A[i]) * (d[j] - a[j]) - (D[i] - A[i]) * (b[j] - a[j])) * sign) / cross;
+  const xx = col(0, 1, 1),
+    yx = col(1, 1, 1),
+    xy = col(0, 0, -1),
+    yy = col(1, 0, -1);
+  return [xx, yx, xy, yy, A[0] - xx * a[0] - xy * a[1], A[1] - yx * a[0] - yy * a[1]];
+}
+
+function clipTriangle(c, pts, uv) {
   c.save();
   path(c, pts);
   c.clip();
-  c.translate(...A);
-  c.transform(col(0, 1, 1), col(1, 1, 1), col(0, 0, -1), col(1, 0, -1), 0, 0);
-  c.translate(-a[0], -a[1]);
+  c.transform(...mapping(pts, uv));
+}
+
+export function triangle(c, pts, pic, faces) {
+  clipTriangle(c, pts, pic.uv);
   paint(c, faces[pic.face], pic.sector);
   c.restore();
 }
@@ -301,22 +311,6 @@ function sameTileConfig(entry, f, ppu) {
   );
 }
 
-function drawSpriteClipped(c, pts, uv, sprite) {
-  const [a, b, d] = uv,
-    [A, B, D] = pts;
-  const cross = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
-  const col = (i, j, sign) =>
-    (((B[i] - A[i]) * (d[j] - a[j]) - (D[i] - A[i]) * (b[j] - a[j])) * sign) / cross;
-  c.save();
-  path(c, pts);
-  c.clip();
-  c.translate(...A);
-  c.transform(col(0, 1, 1), col(1, 1, 1), col(0, 0, -1), col(1, 0, -1), 0, 0);
-  c.translate(-a[0], -a[1]);
-  c.drawImage(sprite.canvas, sprite.ox, sprite.oy, sprite.w, sprite.h);
-  c.restore();
-}
-
 export function createPreviewRenderer(canvas) {
   const c = canvas.getContext("2d");
   const cache = new Map();
@@ -450,27 +444,23 @@ export function createPreviewRenderer(canvas) {
         typeof sprite.pattern.setTransform === "function" &&
         patternMatrix
       ) {
-        const [a, b, d] = pic.uv,
-          [A, B, D] = pts;
-        const cross = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
-        const m11 = ((B[0] - A[0]) * (d[1] - a[1]) - (D[0] - A[0]) * (b[1] - a[1])) / cross;
-        const m12 = ((B[1] - A[1]) * (d[1] - a[1]) - (D[1] - A[1]) * (b[1] - a[1])) / cross;
-        const m21 = -(((B[0] - A[0]) * (d[0] - a[0]) - (D[0] - A[0]) * (b[0] - a[0])) / cross);
-        const m22 = -(((B[1] - A[1]) * (d[0] - a[0]) - (D[1] - A[1]) * (b[0] - a[0])) / cross);
+        const [m11, m12, m21, m22, x, y] = mapping(pts, pic.uv);
         if (Math.abs(m11 * m22 - m12 * m21) > 1e-10) {
           const inv = 1 / sprite.ppu;
           patternMatrix.a = m11 * inv;
           patternMatrix.b = m12 * inv;
           patternMatrix.c = m21 * inv;
           patternMatrix.d = m22 * inv;
-          patternMatrix.e = A[0] + m11 * (sprite.ox - a[0]) + m21 * (sprite.oy - a[1]);
-          patternMatrix.f = A[1] + m12 * (sprite.ox - a[0]) + m22 * (sprite.oy - a[1]);
+          patternMatrix.e = x + m11 * sprite.ox + m21 * sprite.oy;
+          patternMatrix.f = y + m12 * sprite.ox + m22 * sprite.oy;
           sprite.pattern.setTransform(patternMatrix);
           c.fillStyle = sprite.pattern;
           c.fill();
         }
       } else {
-        drawSpriteClipped(c, pts, pic.uv, sprite);
+        clipTriangle(c, pts, pic.uv);
+        c.drawImage(sprite.canvas, sprite.ox, sprite.oy, sprite.w, sprite.h);
+        c.restore();
         path(c, pts);
       }
       if (shade > 1e-4) {
