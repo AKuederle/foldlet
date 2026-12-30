@@ -199,7 +199,7 @@ export function instructions(project: Project, model: Model) {
         ],
         [
           "Glue 1 to 1′",
-          "Separate just the two blank backs. Spread a thin layer of glue on one, clear of the hinges. Press them together and let the hexagon dry flat. Peel off the visible labels.",
+          "Separate just the two blank backs. Spread a thin layer of glue on one, clear of the hinges. Press them together and let the hexagon dry flat. Peel off the labels as they come into view.",
         ],
       ]
     : [
@@ -213,7 +213,7 @@ export function instructions(project: Project, model: Model) {
         ],
         [
           "Check both sides before gluing",
-          "Compare the top with Face A and the underside with Face B. If a picture is out of place, check the folds. When both sides match, pull the flap out, glue both sides of it and slip it back in. Let it dry flat and peel off the visible labels.",
+          "Compare the top with Face A and the underside with Face B. If a picture is out of place, check the folds. When both sides match, pull the flap out, glue both sides of it and slip it back in. Let it dry flat and peel off the labels as they come into view.",
         ],
       ];
   const orientation =

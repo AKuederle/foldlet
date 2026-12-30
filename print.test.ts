@@ -65,23 +65,26 @@ try {
       }
     }
   }
-  async function checkDiagram() {
+  async function checkDiagram(tape: boolean) {
     const canvas = page.locator(".joinDiagram canvas");
     const codes = (await canvas.getAttribute("data-codes"))!.trim().split(" ");
-    assert.deepEqual(codes.filter((code) => /^[AB]\d$/.test(code)).sort(), [
-      "A1",
-      "A2",
-      "A3",
-      "A4",
-      "A5",
-      "A6",
-      "B1",
-      "B2",
-      "B3",
-      "B4",
-      "B5",
-      "B6",
-    ]);
+    const positions = (await canvas.getAttribute("data-centers"))!.trim().split(" ");
+    const ids = codes.filter((code) => /^[AB]\d$/.test(code));
+    assert.equal(new Set(ids).size, 12);
+    for (const [i, id] of ids.entries()) {
+      const [x, y] = positions[i].split(",").map(Number);
+      const angle = ((Number(id[1]) - 2.5) * Math.PI) / 3;
+      const radius = 350 / Math.sqrt(3);
+      assert(Math.abs(x - (id[0] === "A" ? 400 : 1200) - radius * Math.cos(angle)) < 1);
+      assert(Math.abs(y - 365 - radius * Math.sin(angle)) < 1);
+    }
+    const seams = await canvas.evaluate((node) => {
+      const c = (node as HTMLCanvasElement).getContext("2d")!;
+      return [400, 1200].map(
+        (cx) => Array.from(c.getImageData(cx + 160, 365, 1, 1).data).join(",") === "0,103,153,255",
+      );
+    });
+    assert.deepEqual(seams, [!tape, false]);
     assert(!(await page.locator(".guideSteps").allInnerTexts()).join(" ").includes("Open Face C"));
   }
   await page.goto(process.argv[2] ?? "http://localhost:4173/");
@@ -188,7 +191,7 @@ try {
         "https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf",
       ],
     );
-    await checkDiagram();
+    await checkDiagram(name === "Taping");
     await checkSides(3, name === "Taping");
     assert.equal(await page.locator(".faceKey").count(), 0);
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
@@ -209,12 +212,12 @@ try {
     }, n);
     await page.reload();
     await page.click("#help");
-    await checkDiagram();
 
     await page.keyboard.press("Escape");
     for (const name of ["Taping", "Folding"]) {
       await page.getByRole("radio", { name }).click();
       await page.click("#help");
+      await checkDiagram(name === "Taping");
       await checkSides(n, name === "Taping");
       await page.keyboard.press("Escape");
       const event = page.waitForEvent("download");
