@@ -228,7 +228,7 @@ export function ProjectCopies({
               Continue with Google
             </Button>
           )}
-          {busy && <small role="status">{blocked ? blockedMessage : "Working…"}</small>}
+          {busy && <small role="status">{blocked && !project ? blockedMessage : "Working…"}</small>}
           {error && <p role="alert">{error}</p>}
         </>
       )}
