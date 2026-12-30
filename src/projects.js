@@ -93,25 +93,6 @@ export async function thumbnail(id) {
   return pendingThumbnails.get(id) ?? readBlob("thumbnails", id);
 }
 
-export async function saveThumbnailIfStored(id, blob) {
-  if (!id || !blob) return;
-  if (pendingPhotos.has(id)) {
-    pendingThumbnails.set(id, blob);
-    return;
-  }
-  const transaction = (await database()).transaction(["photos", "thumbnails"], "readwrite");
-  const photos = transaction.objectStore("photos");
-  const thumbnails = transaction.objectStore("thumbnails");
-  return new Promise((resolve, reject) => {
-    const check = photos.getKey(id);
-    check.onsuccess = () => {
-      if (check.result !== undefined) thumbnails.put(blob, id);
-    };
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error);
-  });
-}
-
 export const reset = { zoom: 100, x: 0, y: 0, r: 0, flip: 1 };
 export const samples = ["Dolomites", "Desert", "Coast", "Alpine", "Forest", "Peak"].map((n) => ({
   name: n + ".jpg",
@@ -230,7 +211,7 @@ async function photosBatch(ids) {
 }
 
 // A single project can use the same photo across many groups.
-export async function restoreFaces(faces, onError, existingImages = null) {
+export async function restoreFaces(faces, onError) {
   const images = new Map();
   const local = [];
   const staticTasks = [];
@@ -239,11 +220,6 @@ export async function restoreFaces(faces, onError, existingImages = null) {
       if (tile.empty) continue;
       const key = tile.id ?? tile.name;
       if (images.has(key)) continue;
-      const reused = existingImages?.get(key);
-      if (reused) {
-        images.set(key, reused);
-        continue;
-      }
       images.set(key, null);
       if (tile.id) {
         local.push([key, tile]);

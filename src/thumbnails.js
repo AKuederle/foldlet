@@ -1,10 +1,4 @@
-import {
-  drawThumbnailBlob,
-  onDiscard,
-  photo,
-  saveThumbnailIfStored,
-  thumbnail,
-} from "./projects.js";
+import { drawThumbnailBlob, onDiscard, photo, thumbnail } from "./projects.js";
 
 const MAX_THUMB_ENTRIES = 128;
 const MAX_FULL_ENTRIES = 6;
@@ -111,7 +105,7 @@ export function createUrlCache(maxEntries) {
     if (pending) return pending;
 
     const promise = Promise.resolve()
-      .then(loader)
+      .then(() => loader(() => inflight.get(key) === promise))
       .then((blob) => {
         if (inflight.get(key) !== promise) return null;
         inflight.delete(key);
@@ -190,15 +184,14 @@ export function releaseFullPhoto(entry) {
 export function loadThumbnail(item) {
   const key = previewKey(item);
   if (!key) return Promise.resolve(null);
-  return thumbCache.getOrLoad(key, async () => {
-    if (item.file) return withDecodeSlot(() => createThumbnailFromBlob(item.file));
+  return thumbCache.getOrLoad(key, async (current) => {
+    if (item.file)
+      return withDecodeSlot(() => (current() ? createThumbnailFromBlob(item.file) : null));
     const stored = await thumbnail(item.id);
     if (stored) return stored;
     const original = await photo(item.id);
     if (!original) return null;
-    const generated = await withDecodeSlot(() => createThumbnailFromBlob(original));
-    if (generated) saveThumbnailIfStored(item.id, generated).catch(() => {});
-    return generated;
+    return withDecodeSlot(() => (current() ? createThumbnailFromBlob(original) : null));
   });
 }
 
@@ -209,6 +202,10 @@ export function loadFullPhoto(item) {
     if (item.file) return item.file;
     return (await photo(item.id)) ?? null;
   });
+}
+
+export function evictFullPhoto(item) {
+  fullCache.evict(previewKey(item));
 }
 
 export function evictPhoto(id) {

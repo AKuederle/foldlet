@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check, X, Trash2, ArrowLeft } from "lucide-react";
 import { decode, projectPhotos, photoKey as key, usesPhoto } from "./projects";
 import {
+  evictFullPhoto,
   acquireFullPhoto,
   acquireThumbnail,
   loadFullPhoto,
@@ -17,6 +18,7 @@ import { toast } from "sonner";
 export function Thumbnail({ item }) {
   const cacheKey = previewKey(item);
   const cached = cacheKey ? peekThumbnail(item) : null;
+  const placeholder = useRef();
   const [entry, setEntry] = useState(() => cached);
 
   useEffect(() => {
@@ -24,10 +26,22 @@ export function Thumbnail({ item }) {
     let alive = true;
     let held = null;
     const hit = peekThumbnail(item);
+    let observer;
     if (hit) {
       held = acquireThumbnail(hit);
       setEntry(hit);
-    } else {
+    } else if (item.file && placeholder.current && window.IntersectionObserver) {
+      observer = new IntersectionObserver(
+        ([record]) => {
+          if (!alive || !record.isIntersecting) return;
+          observer.disconnect();
+          load();
+        },
+        { rootMargin: "200px" },
+      );
+      observer.observe(placeholder.current);
+    } else load();
+    function load() {
       loadThumbnail(item)
         .then((loaded) => {
           if (!alive || !loaded) return;
@@ -40,6 +54,7 @@ export function Thumbnail({ item }) {
     }
     return () => {
       alive = false;
+      observer?.disconnect();
       releaseThumbnail(held);
     };
   }, [cacheKey]);
@@ -56,7 +71,7 @@ export function Thumbnail({ item }) {
     );
   }
   const active = entry?.key === cacheKey ? entry : cached;
-  if (!active?.url) return <i className="thumbPending" aria-hidden="true" />;
+  if (!active?.url) return <i ref={placeholder} className="thumbPending" aria-hidden="true" />;
   return <img draggable={false} loading="lazy" decoding="async" src={active.url} alt="" />;
 }
 
@@ -98,12 +113,15 @@ function PhotoPreview({ item }) {
         // Decode the full-size image before swapping src so the thumbnail stays visible with no blank flash.
         const probe = new Image();
         probe.src = loaded.url;
-        await probe.decode().catch(() => {});
+        await probe.decode();
         if (!alive) return;
         setView({ key: cacheKey, url: loaded.url });
       })
       .catch(() => {
-        if (alive) toast.error("Could not load " + (item.name ?? item.file?.name ?? "photo"));
+        if (alive) {
+          evictFullPhoto(item);
+          toast.error("Could not load " + item.name);
+        }
       });
 
     return () => {

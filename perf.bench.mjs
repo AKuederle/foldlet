@@ -1,21 +1,21 @@
+import { sampleFace } from "./src/triangles.js";
+import { reset } from "./src/projects.js";
 import { chromium } from "playwright";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const url = process.argv[2] ?? "http://localhost:4173/";
-const PHOTO_DIR = process.env.BENCH_PHOTO_DIR || path.join(os.tmpdir(), "fotoflex-bench-photos");
+const PHOTO_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "fotoflex-bench-"));
 const PHOTO_COUNT = 12;
 const PHOTO_W = 4000;
 const PHOTO_H = 3000;
 const FACE_COUNT = 10;
 
 async function ensurePhotos(browser) {
-  fs.mkdirSync(PHOTO_DIR, { recursive: true });
   const files = Array.from({ length: PHOTO_COUNT }, (_, i) =>
     path.join(PHOTO_DIR, `large-${String(i + 1).padStart(2, "0")}.jpg`),
   );
-  if (files.every((f) => fs.existsSync(f) && fs.statSync(f).size > 500_000)) return files;
   const page = await browser.newPage();
   for (let i = 0; i < PHOTO_COUNT; i++) {
     const b64 = await page.evaluate(
@@ -131,66 +131,30 @@ async function seedProjects(page, photoFiles) {
   await page.getByRole("button", { name: "Create project" }).click();
   await page.waitForSelector("#hex");
 
-  // Upload all 12 real-size 4000x3000 photos through the real app flow (generates IDB photos + thumbnails).
-  await page.setInputFiles("#files", photoFiles);
-  await page.waitForFunction(
-    (count) =>
-      JSON.parse(localStorage.getItem("fotoflex.workspace") || "[]")[0]?.library?.length === count,
-    PHOTO_COUNT,
-  );
-  await page.evaluate(() => navigator.locks.request("fotoflex.workspace", () => true));
-
-  // Build 10 faces on Project A (mix of grouped whole-face and multi-photo ungrouped faces)
-  // and 6 faces on Project B, referencing those exact persisted large photos.
+  // Import the same images twice to get independent IDs and stored blobs.
+  for (const count of [PHOTO_COUNT, 2 * PHOTO_COUNT]) {
+    await page.setInputFiles("#files", photoFiles);
+    await page.waitForFunction(
+      (count) => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === count,
+      count,
+    );
+  }
+  const base = await page.evaluate(() => JSON.parse(localStorage["fotoflex.workspace"])[0]);
+  function fixture(name, library, count, splitEvery) {
+    const photos = library.map((item) => ({ ...reset, ...item }));
+    const faces = Array.from({ length: count }, (_, i) =>
+      i % splitEvery === 1
+        ? sampleFace(...Array.from({ length: 6 }, (_, j) => [photos[(i + j) % photos.length], 1]))
+        : sampleFace([photos[i], 6]),
+    );
+    return { ...base, id: crypto.randomUUID(), name, library, faces };
+  }
   await page.evaluate(
-    async ({ faceCount }) => {
-      const ws = JSON.parse(localStorage.getItem("fotoflex.workspace"));
-      const lib = ws[0].library;
-      const reset = { zoom: 100, x: 0, y: 0, r: 0, flip: 1 };
-      const H = Math.sqrt(3) / 2;
-      const center = (i) => {
-        const s = (i + 4) % 6;
-        const a = [Math.cos((s * Math.PI) / 3), Math.sin((s * Math.PI) / 3)];
-        const b = [Math.cos(((s + 1) * Math.PI) / 3), Math.sin(((s + 1) * Math.PI) / 3)];
-        return { x: Math.round((a[0] + b[0]) / 1.5) / 2, y: (Math.sign(a[1] + b[1]) * H) / 2 };
-      };
-      const wholeFace = (item) => {
-        const group = crypto.randomUUID();
-        return {
-          selected: 0,
-          tiles: Array.from({ length: 6 }, (_, i) => {
-            const c = center(i);
-            return { ...reset, ...item, zoom: 200, x: -c.x, y: -c.y, group };
-          }),
-        };
-      };
-      const splitFace = (offset) => ({
-        selected: 0,
-        tiles: Array.from({ length: 6 }, (_, i) => ({
-          ...reset,
-          ...lib[(offset + i) % lib.length],
-        })),
-      });
-
-      const facesA = Array.from({ length: faceCount }, (_, i) =>
-        i % 3 === 1 ? splitFace(i) : wholeFace(lib[i % lib.length]),
-      );
-      const facesB = Array.from({ length: 6 }, (_, i) =>
-        i % 2 === 0 ? wholeFace(lib[(i + 5) % lib.length]) : splitFace(i + 3),
-      );
-      ws[0].n = 6;
-      ws[0].faces = facesA;
-      const projectB = {
-        ...structuredClone(ws[0]),
-        id: crypto.randomUUID(),
-        name: "Large Beta",
-        n: 6,
-        index: 0,
-        faces: facesB,
-      };
-      localStorage.setItem("fotoflex.workspace", JSON.stringify([ws[0], projectB]));
-    },
-    { faceCount: FACE_COUNT },
+    (projects) => localStorage.setItem("fotoflex.workspace", JSON.stringify(projects)),
+    [
+      fixture("Large Alpha", base.library.slice(0, PHOTO_COUNT), FACE_COUNT, 3),
+      fixture("Large Beta", base.library.slice(PHOTO_COUNT), 6, 2),
+    ],
   );
 
   // Reload so all faces decode cleanly through the normal app startup path.
@@ -571,7 +535,7 @@ async function runProfile(browser, photoFiles, profile) {
 
   // 9. Project switching (Project A <-> Project B, both with large 4000x3000 photos)
   const switchProjectTimes = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 6; i++) {
     const targetName = i % 2 === 0 ? "Large Beta" : "Large Alpha";
     await page.click(".project");
     await page.waitForSelector(".projectChoice");
@@ -601,7 +565,8 @@ async function runProfile(browser, photoFiles, profile) {
     }, targetName);
     switchProjectTimes.push(m);
   }
-  results.projectSwitch = stats(switchProjectTimes);
+  results.projectSwitchCold = stats(switchProjectTimes.slice(0, 1));
+  results.projectSwitchWarm = stats(switchProjectTimes.slice(1));
 
   await context.close();
   return { profile: name, viewport, cpuThrottle, results };
@@ -630,5 +595,6 @@ try {
     }
   }
 } finally {
+  fs.rmSync(PHOTO_DIR, { recursive: true, force: true });
   await browser.close();
 }

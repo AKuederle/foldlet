@@ -44,6 +44,8 @@ export function Setup({ brand, cancel, start }) {
   const [name, setName] = useState("");
   const [n, setN] = useState(3);
   const [files, setFiles] = useState([]);
+  const setupFiles = useRef(new Set());
+  useEffect(() => () => evictFiles(setupFiles.current), []);
   const [folder, setFolder] = useState([]);
   const [error, setError] = useState("");
   const picker = useRef(),
@@ -59,6 +61,7 @@ export function Setup({ brand, cancel, start }) {
     if (!list.length) return;
     if (isFolder) setFolder(list);
     else {
+      for (const file of list) setupFiles.current.add(file);
       const additions = list.map((file) => ({ id: crypto.randomUUID(), file }));
       setFiles((prev) => [...prev, ...additions]);
     }
@@ -156,6 +159,7 @@ export function Setup({ brand, cancel, start }) {
                       key={item.id}
                       aria-label={"Remove " + item.file.name}
                       onClick={() => {
+                        setupFiles.current.delete(item.file);
                         evictFiles([item.file]);
                         setFiles(files.filter((entry) => entry !== item));
                       }}

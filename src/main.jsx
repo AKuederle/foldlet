@@ -482,20 +482,9 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
   useEffect(() => {
     let alive = true;
     if (!ready) {
-      const existing = new Map();
-      for (const project of projects) {
-        for (const entry of project.faces) {
-          for (const entryTile of entry.tiles) {
-            if (!entryTile.empty && entryTile.img)
-              existing.set(entryTile.id ?? entryTile.name, entryTile.img);
-          }
-        }
-      }
-      restoreFaces(faces, (name) => toast.error("Could not load " + name), existing).then(
-        (list) => {
-          if (alive) change({ faces: list });
-        },
-      );
+      restoreFaces(faces, (name) => toast.error("Could not load " + name)).then((list) => {
+        if (alive) change({ faces: list });
+      });
     }
     return () => {
       alive = false;

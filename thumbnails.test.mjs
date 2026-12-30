@@ -105,7 +105,7 @@ try {
       if (
         this.canvas.width === 144 &&
         this.canvas.height === 144 &&
-        img instanceof HTMLImageElement
+        (img instanceof HTMLImageElement || img.width > 144 || img.height > 144)
       ) {
         window.__counters.thumbImageDraws++;
       }
