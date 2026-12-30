@@ -56,7 +56,6 @@ header,
 .between,
 .private,
 nav,
-#pager,
 #hint,
 .row {
   display: flex;
@@ -134,10 +133,6 @@ p {
   border-color: var(--accent);
   box-shadow: 0 0 0 0.5px var(--accent);
 }
-.row > .lucide {
-  color: #aaa9a4;
-  width: 16px;
-}
 .row button {
   padding: 0;
   background: none;
@@ -173,11 +168,6 @@ small {
   border: 1.5px dashed #c9c7c1;
   padding: 13px;
   margin-top: 3px;
-}
-[data-slot="separator"] {
-  margin: 27px 0 22px;
-  border: none;
-  border-top: 1px solid var(--line);
 }
 .between {
   justify-content: space-between;
@@ -224,8 +214,7 @@ select {
   min-width: 0;
   padding: 27px 0 32px;
 }
-nav,
-#pager {
+nav {
   padding: 5px;
   background: white;
   border-radius: 13px;
@@ -269,18 +258,6 @@ nav a[aria-current="page"] {
   display: grid;
   justify-items: center;
   gap: 17px;
-}
-#pager {
-  gap: 16px;
-  padding: 5px 7px;
-}
-#pager button {
-  padding: 7px;
-}
-#counter {
-  font-weight: 650;
-  min-width: 76px;
-  text-align: center;
 }
 #hint {
   gap: 7px;
@@ -326,16 +303,6 @@ dialog::backdrop {
   height: 100%;
   object-fit: contain;
   filter: drop-shadow(0 5px 9px #0002);
-}
-#toast {
-  position: fixed;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: #262523;
-  color: white;
-  padding: 13px;
-  border-radius: 10px;
 }
 #paper,
 [hidden] {
@@ -406,9 +373,6 @@ dialog::backdrop {
   #footer {
     gap: 7px;
   }
-  #pager {
-    padding: 1px 5px;
-  }
   #hint {
     font-size: 12px;
   }
@@ -420,9 +384,6 @@ dialog::backdrop {
   }
   .row {
     padding: 7px;
-  }
-  hr {
-    margin: 18px 0;
   }
 }
 @media print {
@@ -475,9 +436,6 @@ button:disabled {
 }
 #add {
   flex: 1;
-}
-.reorder {
-  display: none;
 }
 #rows {
   max-height: clamp(265px, 36vh, 540px);
@@ -551,10 +509,15 @@ button:disabled {
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
 }
-.gallery img {
+.gallery img,
+.gallery .thumbPending {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
+  display: block;
+}
+.thumbPending {
+  background: #eeedea;
 }
 #body .gallery button {
   padding: 0;
@@ -575,6 +538,10 @@ form input {
   flex: 1;
 }
 .loading {
+  max-width: 32rem;
+  padding: 1.5rem;
+  margin: auto;
+  text-align: center;
   display: grid;
   place-items: center;
   height: 90dvh;
@@ -599,9 +566,6 @@ form input {
   #rows {
     max-height: 245px;
   }
-  [data-slot="separator"] {
-    margin: 17px 0;
-  }
 }
 @media (max-width: 680px) {
   #stage {
@@ -621,13 +585,6 @@ form input {
   }
   #rows {
     max-height: none;
-  }
-  .reorder {
-    display: flex;
-    flex-direction: column;
-  }
-  .row .reorder button {
-    padding: 4px 8px;
   }
   .foldrow {
     gap: 4px;
@@ -656,12 +613,6 @@ form input {
 }
 @media (max-width: 680px) {
   .foldrow button {
-    min-height: 40px;
-  }
-  .row .reorder {
-    flex-direction: row;
-  }
-  .row .reorder button {
     min-height: 40px;
   }
 }
@@ -949,7 +900,6 @@ dialog {
   .row.selected {
     box-shadow: 0 0 0 2px var(--accent);
   }
-  .row > .lucide,
   .row small,
   .row .faceLabel {
     display: none;
@@ -982,19 +932,6 @@ dialog {
     gap: 6px;
     flex-wrap: wrap;
     justify-content: center;
-  }
-  #pager {
-    gap: 1px;
-    padding: 4px 0;
-  }
-  #pager button {
-    padding: 7px;
-  }
-  #counter {
-    font-size: 12px;
-  }
-  .options button {
-    min-height: 44px;
   }
 }
 @media (max-width: 365px) {
@@ -1570,11 +1507,13 @@ dialog {
     background: #eeedea;
     border-radius: 10px;
   }
-  .libraryGrid img {
+  .libraryGrid img,
+  .libraryGrid .thumbPending {
     width: 100%;
     height: 100%;
     object-fit: cover;
     pointer-events: none;
+    display: block;
   }
   .libraryGrid button:hover {
     outline: 2px solid #474743;
@@ -1600,9 +1539,6 @@ dialog {
     width: 14px;
     height: 14px;
     stroke-width: 3;
-  }
-  #hex.dropPhoto {
-    filter: brightness(0.7);
   }
 }
 #footer {
@@ -1685,19 +1621,23 @@ dialog {
   background: #eee;
 }
 .projectGrid img,
-.reuse img {
+.projectGrid .thumbPending,
+.reuse img,
+.reuse .thumbPending {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
   display: block;
 }
-.photoView > img {
+.photoView > img,
+.photoView > .thumbPending {
   width: 100%;
   height: min(48dvh, 450px);
   object-fit: contain;
   background: #1e1e1c;
   border-radius: 12px;
   margin: 12px 0;
+  display: block;
 }
 .photoView strong {
   overflow-wrap: anywhere;

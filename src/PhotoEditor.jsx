@@ -55,14 +55,28 @@ export function PhotoEditor({ dialog, photo, tile, index, save, close, max, grou
   useLayoutEffect(() => {
     dialog.current.showModal();
   }, [dialog]);
-  const redraw = useEffectEvent(() => preview(canvas.current, f, tile));
+  const sizeRef = useRef({ w: 0, h: 0 });
+  const drawPreview = (el, photo, target) => {
+    preview(el, photo, target);
+    sizeRef.current = { w: el.width, h: el.height };
+  };
+  const redraw = useEffectEvent(() => {
+    const el = canvas.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio, 2);
+    const nextW = Math.round(rect.width * dpr);
+    const nextH = Math.round(rect.height * dpr);
+    if (nextW === sizeRef.current.w && nextH === sizeRef.current.h) return;
+    drawPreview(el, f, tile);
+  });
   useLayoutEffect(() => {
     const el = canvas.current;
     const observer = new ResizeObserver(() => redraw());
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  useLayoutEffect(() => preview(canvas.current, f, tile), [f, tile]);
+  useLayoutEffect(() => drawPreview(canvas.current, f, tile), [f, tile]);
   function edit(patch) {
     const next = { ...f, ...patch };
     const { x, y } = crop(next, tile);

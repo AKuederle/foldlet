@@ -70,16 +70,16 @@ export function crop(f, tile) {
     b = clamp(v, ys, h);
   return { w, h, x: f.flip * (a * c - b * s), y: a * s + b * c };
 }
-export function drawPhoto(c, f, tile) {
+export function drawPhoto(c, f, tile, source = f.img) {
   const { w, h, x, y } = crop(f, tile);
   c.save();
   c.translate(x, y);
   c.scale(f.flip, 1);
   c.rotate((f.r * Math.PI) / 2);
-  c.drawImage(f.img, -w / 2, -h / 2, w, h);
+  c.drawImage(source, -w / 2, -h / 2, w, h);
   c.restore();
 }
-function paint(c, face, sector) {
+function paint(c, face, sector, sourceFor, pixelScale = 0) {
   const tile = tileFor(sector);
   const f = face.tiles[tile];
   if (f.empty) {
@@ -90,7 +90,18 @@ function paint(c, face, sector) {
   const center = centerOf(tile);
   c.save();
   c.translate(center.x, center.y);
-  drawPhoto(c, f, tile);
+  let source = f.img;
+  if (sourceFor) {
+    if (pixelScale > 0) {
+      const { w, h } = crop(f, tile);
+      if (w * pixelScale <= THUMB_SOURCE_MAX && h * pixelScale <= THUMB_SOURCE_MAX) {
+        source = sourceFor(f.img);
+      }
+    } else {
+      source = sourceFor(f.img);
+    }
+  }
+  drawPhoto(c, f, tile, source);
   c.restore();
 }
 export function path(c, pts) {
@@ -118,36 +129,112 @@ function clipTriangle(c, pts, uv) {
   c.transform(...mapping(pts, uv));
 }
 
-export function triangle(c, pts, pic, faces) {
+export function triangle(c, pts, pic, faces, previewScale = 0) {
   clipTriangle(c, pts, pic.uv);
-  paint(c, faces[pic.face], pic.sector);
+  paint(c, faces[pic.face], pic.sector, previewScale > 0 ? thumbSource : null, previewScale);
   c.restore();
 }
-export function draw(canvas, f, thumb = false, wedge) {
-  if (wedge != null) {
-    const c = canvas.getContext("2d"),
-      s = canvas.width;
-    c.setTransform(s, 0, 0, s, s / 2, s / 2);
-    c.clearRect(-0.5, -0.5, 1, 1);
-    drawPhoto(c, f, wedge);
-    path(c, outline(wedge));
-    c.rect(-1, -1, 2, 2);
-    c.fillStyle = "#10101288";
-    c.fill("evenodd");
-    return;
-  }
+const thumbnailCache = new WeakMap();
+const thumbSourceCache = new WeakMap();
+const THUMB_SOURCE_MAX = 768;
+const hexBaseCache = new WeakMap();
+
+function thumbSource(img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (!(w > THUMB_SOURCE_MAX || h > THUMB_SOURCE_MAX)) return img;
+  let cached = thumbSourceCache.get(img);
+  if (cached) return cached;
+  const scale = THUMB_SOURCE_MAX / Math.max(w, h);
+  cached = document.createElement("canvas");
+  cached.width = Math.max(1, Math.round(w * scale));
+  cached.height = Math.max(1, Math.round(h * scale));
+  const ctx = cached.getContext("2d");
+  if (!ctx) return img;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "medium";
+  ctx.drawImage(img, 0, 0, cached.width, cached.height);
+  thumbSourceCache.set(img, cached);
+  return cached;
+}
+
+function drawWedgeThumb(canvas, f, wedge) {
+  const c = canvas.getContext("2d"),
+    s = canvas.width;
+  c.setTransform(s, 0, 0, s, s / 2, s / 2);
+  c.clearRect(-0.5, -0.5, 1, 1);
+  drawPhoto(c, f, wedge, thumbSource(f.img));
+  path(c, outline(wedge));
+  c.rect(-1, -1, 2, 2);
+  c.fillStyle = "#10101288";
+  c.fill("evenodd");
+}
+
+function drawFaceHex(canvas, f, useThumbSource = false, sizeAware = false) {
   const c = canvas.getContext("2d"),
     s = Math.min(canvas.width / 2, canvas.height / (2 * H));
+  const sourceFor = useThumbSource || sizeAware ? thumbSource : null;
+  const pixelScale = useThumbSource ? 0 : sizeAware ? s : 0;
   c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
   c.clearRect(-2, -2, 4, 4);
+  if (isWholeFaceGroup(f)) {
+    c.save();
+    path(c, SPOKES);
+    c.clip();
+    paint(c, f, sectorFor(0), sourceFor, pixelScale);
+    c.restore();
+    return;
+  }
   for (let i = 0; i < 6; i++) {
     c.save();
     path(c, [[0, 0], point(i), point(i + 1)]);
     c.clip();
-    paint(c, f, i);
+    paint(c, f, i, sourceFor, pixelScale);
     c.restore();
   }
+}
+
+function drawThumbnail(canvas, face, wedge) {
+  const identity = wedge == null ? face.tiles : face;
+  let sizes = thumbnailCache.get(identity);
+  if (!sizes) {
+    sizes = new Map();
+    thumbnailCache.set(identity, sizes);
+  }
+  const { width, height } = canvas;
+  const key = `${wedge ?? "face"}:${width}x${height}`;
+  if (!sizes.has(key)) {
+    const source = document.createElement("canvas");
+    source.width = width;
+    source.height = height;
+    if (wedge == null) drawFaceHex(source, face, width <= 256 && height <= 256);
+    else drawWedgeThumb(source, face, wedge);
+    sizes.set(key, source);
+  }
+  return sizes.get(key);
+}
+
+export function draw(canvas, f, thumb = false, wedge) {
+  const { width, height } = canvas;
+  let source;
+  if (thumb) source = drawThumbnail(canvas, f, wedge);
+  else {
+    const base = hexBaseCache.get(canvas);
+    source = base?.canvas ?? document.createElement("canvas");
+    if (base?.tiles !== f.tiles || source.width !== width || source.height !== height) {
+      source.width = width;
+      source.height = height;
+      drawFaceHex(source, f, false, true);
+      hexBaseCache.set(canvas, { tiles: f.tiles, canvas: source });
+    }
+  }
+  const c = canvas.getContext("2d");
+  c.resetTransform();
+  c.clearRect(0, 0, width, height);
+  c.drawImage(source, 0, 0);
   if (thumb) return;
+  const s = Math.min(canvas.width / 2, canvas.height / (2 * H));
+  c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
   for (let n = 0; n < 6; n++) {
     c.save();
     c.rotate((n * Math.PI) / 3);

@@ -565,7 +565,9 @@ export function sheet(project, model, dpi = 300, guide = false, page = 0) {
   c.translate((canvas.width - width * scale) / 2, (canvas.height - height * scale) / 2);
   c.scale(scale, scale);
   const strips = geometry(model, n, board);
-  for (const strip of strips) for (const { pts, pic } of strip) triangle(c, pts, pic, faces);
+  const previewScale = dpi < 200 ? scale : 0;
+  for (const strip of strips)
+    for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale);
   if (guide) for (const strip of strips) drawKey(c, strip);
   else for (const strip of strips) for (const t of strip) drawId(c, t, size.scale, board, w, h);
   return canvas;

@@ -1,41 +1,77 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check, X, Trash2, ArrowLeft } from "lucide-react";
-import { decode, photo, projectPhotos, photoKey as key, usesPhoto } from "./projects";
+import { decode, imageFiles, projectPhotos, photoKey as key, usesPhoto } from "./projects";
+import { useQuery } from "@tanstack/react-query";
+import { previewId, previewOptions } from "./thumbnails";
 import { toast } from "sonner";
 
-export function Thumbnail({ item }) {
-  const [url, set] = useState();
+export function reportMissing({ name, id }) {
+  toast.error("Could not load " + name, { id: "preview-" + (id ?? name) });
+}
+
+function usePreview(item, full, enabled = true) {
+  const { data, error } = useQuery({ ...previewOptions(item, full), enabled });
+  const name = item.name ?? item.file?.name;
+  const id = previewId(item);
   useEffect(() => {
-    if (!item.id && !item.file) return;
-    let alive = true,
-      local;
-    Promise.resolve(item.file ?? photo(item.id))
-      .then((file) => {
-        if (alive && file) {
-          local = URL.createObjectURL(file);
-          set(local);
+    if (error) reportMissing({ name, id });
+  }, [error, name, id]);
+  return data;
+}
+
+export function Thumbnail({ item }) {
+  if (!item.id && !item.file)
+    return (
+      <img
+        draggable={false}
+        loading="lazy"
+        decoding="async"
+        src={import.meta.env.BASE_URL + item.name}
+        alt=""
+      />
+    );
+  return <LocalThumbnail key={previewId(item)} item={item} />;
+}
+
+function LocalThumbnail({ item }) {
+  const placeholder = useRef();
+  const [visible, setVisible] = useState(false);
+  const enabled = !item.file || visible;
+  const src = usePreview(item, false, enabled);
+  useEffect(() => {
+    if (enabled || src) return;
+    const observer = new IntersectionObserver(
+      (records) => {
+        if (records.at(-1).isIntersecting) {
+          observer.disconnect();
+          setVisible(true);
         }
-      })
-      .catch(() => toast.error("Could not load " + item.name));
-    return () => {
-      alive = false;
-      if (local) URL.revokeObjectURL(local);
-    };
-  }, [item.id, item.file]);
-  return (
-    <img
-      draggable={false}
-      loading="lazy"
-      src={item.id || item.file ? url : import.meta.env.BASE_URL + item.name}
-      alt=""
-    />
-  );
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(placeholder.current);
+    return () => observer.disconnect();
+  }, [enabled, src]);
+  if (!src) return <i ref={placeholder} className="thumbPending" aria-hidden="true" />;
+  return <img draggable={false} loading="lazy" decoding="async" src={src} alt="" />;
+}
+
+function PhotoPreview({ item }) {
+  if (!item.id && !item.file)
+    return <img draggable={false} src={import.meta.env.BASE_URL + item.name} alt="" />;
+  return <LocalPhotoPreview item={item} />;
+}
+
+function LocalPhotoPreview({ item }) {
+  const src = usePreview(item, true);
+  if (!src) return <Thumbnail item={item} />;
+  return <img draggable={false} decoding="async" src={src} alt="" />;
 }
 
 export function usePhotoUpload(project, store) {
   const [uploads, setUploads] = useState(0);
   async function upload(list, target = project) {
-    const images = [...list].filter((f) => f.type.startsWith("image/"));
+    const images = imageFiles(list);
     if (!images.length) return toast.error("Choose image files to add.");
     setUploads((n) => n + 1);
     const added = [];
@@ -156,7 +192,7 @@ export function ProjectPhotos({ project, browse, remove, busy }) {
         <ArrowLeft />
         All photos
       </button>
-      <Thumbnail item={item} />
+      <PhotoPreview item={item} />
       <strong>{item.name}</strong>
       <p className="photoUsage">
         {used.length
@@ -206,12 +242,12 @@ export function Library({ project, actions, folder, clear, drag, apply, active }
   function grid(list) {
     return (
       <div className="libraryGrid">
-        {list.map((item, i) => {
+        {list.map((item) => {
           const chosen = !active.empty && !item.file && key(item) === key(active);
           const placed = !item.file && used.some((t) => key(t) === key(item));
           return (
             <button
-              key={item.file ? i : key(item)}
+              key={item.file ? previewId(item) : key(item)}
               title={item.name}
               aria-label={"Place " + item.name}
               aria-pressed={chosen}

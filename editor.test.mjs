@@ -93,7 +93,8 @@ try {
   await click("Add photos");
   await (await chooser).setFiles(["public/Forest.jpg", "public/Alpine.jpg"]);
   await p.waitForFunction(
-    () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.filter((t) => t.id).length === 2,
+    () =>
+      JSON.parse(localStorage["fotoflex.workspace"])[0].library.filter((t) => t.id).length === 2,
   );
   assert.deepEqual(await tiles(), original);
   assert.equal(await p.locator(".tiles [aria-pressed=true]").count(), 2);
@@ -125,6 +126,7 @@ try {
     await p.reload();
     await p.waitForSelector("#hex");
     assert.equal(await p.locator('[data-tile="0"] canvas').count(), missing ? 0 : 1);
+    if (missing) await p.getByText("Could not load Forest.jpg", { exact: true }).first().waitFor();
     assert.deepEqual(await tiles(), imported);
   }
   await p.setViewportSize({ width: 1280, height: 800 });

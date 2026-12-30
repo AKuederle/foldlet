@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ArrowLeft, Check, FolderOpen, ImagePlus, LockKeyhole, Plus, X } from "lucide-react";
-import { create, example, restoreFaces } from "./projects";
+import { create, example, imageFiles, restoreFaces } from "./projects";
 import { draw } from "./render";
 import { Thumbnail } from "./Library";
+import { evictFiles, previewId } from "./thumbnails";
 
 function Sample({ open }) {
   const [project] = useState(example);
@@ -43,6 +44,8 @@ export function Setup({ brand, cancel, start }) {
   const [name, setName] = useState("");
   const [n, setN] = useState(3);
   const [files, setFiles] = useState([]);
+  const releaseFiles = useEffectEvent(() => evictFiles(files));
+  useEffect(() => () => releaseFiles(), []);
   const [folder, setFolder] = useState([]);
   const [error, setError] = useState("");
   const picker = useRef(),
@@ -52,15 +55,12 @@ export function Setup({ brand, cancel, start }) {
     title.current?.focus();
   }, [step]);
   function pick(e, isFolder) {
-    const list = Array.from(e.target.files).filter((f) => f.type.startsWith("image/"));
+    const list = imageFiles(e.target.files);
     e.target.value = "";
     setError(list.length ? "" : "No images found. Try another selection.");
     if (!list.length) return;
     if (isFolder) setFolder(list);
-    else {
-      const additions = list.map((file) => ({ id: crypto.randomUUID(), file }));
-      setFiles((prev) => [...prev, ...additions]);
-    }
+    else setFiles((prev) => [...prev, ...list]);
   }
   return (
     <div className="setup">
@@ -150,13 +150,16 @@ export function Setup({ brand, cancel, start }) {
               </small>
               {files.length > 0 && (
                 <div className="chosenFiles">
-                  {files.map((item) => (
+                  {files.map((file) => (
                     <button
-                      key={item.id}
-                      aria-label={"Remove " + item.file.name}
-                      onClick={() => setFiles(files.filter((entry) => entry !== item))}
+                      key={previewId({ file })}
+                      aria-label={"Remove " + file.name}
+                      onClick={() => {
+                        evictFiles([file]);
+                        setFiles(files.filter((entry) => entry !== file));
+                      }}
                     >
-                      <Thumbnail item={item} />
+                      <Thumbnail item={{ file }} />
                       <X />
                     </button>
                   ))}
@@ -194,13 +197,7 @@ export function Setup({ brand, cancel, start }) {
               {error && <p role="alert">{error}</p>}
               <button
                 className="setupPrimary"
-                onClick={() =>
-                  start(
-                    create(name.trim() || "My flexagon", n),
-                    files.map((item) => item.file),
-                    folder,
-                  )
-                }
+                onClick={() => start(create(name.trim() || "My flexagon", n), files, folder)}
               >
                 <Check />
                 Create project

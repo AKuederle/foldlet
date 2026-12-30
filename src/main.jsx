@@ -33,17 +33,29 @@ import {
   Ellipsis,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Library, PhotoActions, ProjectPhotos, Thumbnail, usePhotoUpload } from "./Library";
+import {
+  Library,
+  PhotoActions,
+  ProjectPhotos,
+  Thumbnail,
+  usePhotoUpload,
+  reportMissing,
+} from "./Library";
+import { createAtom, useAtom } from "@tanstack/react-store";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { evictFiles, photoQueries, previewId } from "./thumbnails";
 import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 import {
+  imageFiles,
   projectPhotos,
   photoKey,
   clearPhoto,
   decode,
   discardImports,
   initial,
+  storageBlocked,
   WorkspaceConflict,
   reset,
   save,
@@ -75,7 +87,38 @@ import "./tools-polish.css";
 import "./setup.css";
 
 const Workspace = React.createContext(null);
-const root = createRootRoute({ component: App, notFoundComponent: DesignView });
+
+const blockedMessage =
+  "Close other fotoflex tabs on this device to finish opening your photos. This tab will continue automatically.";
+function Opening() {
+  const [blocked] = useAtom(storageBlocked);
+  return (
+    <div className="loading" role="status">
+      {blocked ? blockedMessage : "Opening fotoflex…"}
+    </div>
+  );
+}
+
+const root = createRootRoute({
+  component: App,
+  notFoundComponent: DesignView,
+  pendingComponent: Opening,
+  pendingMs: 150,
+  staleTime: Infinity,
+  async loader() {
+    const projects = initial();
+    const missing = [];
+    if (projects.length)
+      projects[0].faces = await restoreFaces(projects[0].faces, ({ name, id }) =>
+        missing.push({ name, id }),
+      );
+    // Keep a single editable workspace across all child routes.
+    // The atom closes over its initial value, so seed large images after creation.
+    const workspace = createAtom([]);
+    workspace.set(projects);
+    return { workspace, missing };
+  },
+});
 const views = [
   { path: "/", label: "Design", Icon: Hexagon, component: DesignView },
   { path: "/preview", label: "3D preview", Icon: Box, component: PreviewView },
@@ -89,15 +132,33 @@ const router = createRouter({
     ),
   ),
 });
-createRoot(document.getElementById("root")).render(<RouterProvider router={router} />);
+createRoot(document.getElementById("root")).render(
+  <QueryClientProvider client={photoQueries}>
+    <RouterProvider router={router} />
+  </QueryClientProvider>,
+);
 
-function Photo({ face, thumb = false, wedge, ...props }) {
+const Photo = React.memo(function Photo({
+  face,
+  thumb = false,
+  wedge,
+  highlight,
+  selecting = false,
+  width,
+  height,
+  ...props
+}) {
   const ref = useRef();
+  const canvasWidth = width ?? (thumb ? 144 : 1600);
+  const canvasHeight = height ?? (thumb ? 144 : 1386);
+  const highlightKey = highlight ? highlight.join(",") : "";
   useLayoutEffect(() => {
-    draw(ref.current, face, thumb, wedge);
-  }, [face, thumb, wedge]);
-  return <canvas ref={ref} width={thumb ? 144 : 1600} height={thumb ? 144 : 1386} {...props} />;
-}
+    const target =
+      !thumb && (highlight != null || selecting) ? { ...face, highlight, selecting } : face;
+    draw(ref.current, target, thumb, wedge);
+  }, [face, thumb, wedge, highlightKey, selecting, canvasWidth, canvasHeight]);
+  return <canvas ref={ref} width={canvasWidth} height={canvasHeight} {...props} />;
+});
 function Page({ p, model, guide = false }) {
   const count = finishedSize(p).pages.length;
   const [selected, select] = useState(0);
@@ -106,7 +167,7 @@ function Page({ p, model, guide = false }) {
   useLayoutEffect(() => {
     const canvas = sheet(p, model, 140, guide, page);
     ref.current.replaceChildren(canvas);
-  }, [p, model, guide, page]);
+  }, [p.faces, p.n, p.format, p.diameter, model, guide, page]);
   return (
     <>
       <div ref={ref} id={guide ? "diagram" : "layout"} />
@@ -154,9 +215,18 @@ function Brand() {
   );
 }
 function App() {
-  const [projects, store] = useState(initial);
-  const [folder, setFolder] = useState([]);
+  const { workspace, missing } = root.useLoaderData();
+  const [projects, store] = useAtom(workspace);
+  useEffect(() => {
+    missing.forEach(reportMissing);
+  }, [missing]);
+  const [folder, setFolderState] = useState([]);
   const uploads = usePhotoUpload(projects[0], store);
+  function setFolder(next) {
+    const keep = new Set(next);
+    evictFiles(folder.filter((file) => !keep.has(file)));
+    setFolderState(next);
+  }
   function start(project, files, folder) {
     setFolder(folder);
     store((all) => [project, ...all]);
@@ -210,6 +280,12 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
     size = finishedSize(p),
     ready = faces.every((a) => a.tiles.every((t) => t.empty || t.img));
   const change = (patch) => store((all) => [{ ...all[0], ...patch }, ...all.slice(1)]);
+  const [blocked] = useAtom(storageBlocked);
+  useEffect(() => {
+    if (!ready || !blocked) return;
+    const id = toast.info(blockedMessage, { duration: Infinity });
+    return () => toast.dismiss(id);
+  }, [ready, blocked]);
   const restoredFocus = useRef();
   useLayoutEffect(() => {
     if (restoredFocus.current != null) return;
@@ -326,7 +402,7 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
     setSelection(null);
     cancelDraft();
     show((value) => (value === "photo" || value === "Select photo" ? "" : value));
-    setTargets([]);
+    setTargets((prev) => (prev.length ? [] : prev));
   }, [index, p.id, faces.length]);
   function cancelDraft() {
     const imported = draftImport.current;
@@ -461,10 +537,11 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
   }, [projects]);
   useEffect(() => {
     let alive = true;
-    if (!ready)
-      restoreFaces(faces, (name) => toast.error("Could not load " + name)).then((list) => {
+    if (!ready) {
+      restoreFaces(faces, reportMissing).then((list) => {
         if (alive) change({ faces: list });
       });
+    }
     return () => {
       alive = false;
     };
@@ -510,7 +587,7 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
   useEffect(() => {
     if (undoToast != null) return () => toast.dismiss(undoToast);
   }, [undoToast]);
-  if (!ready) return <div className="loading">Opening fotoflex…</div>;
+  if (!ready) return <Opening />;
   function showDesign() {
     if (view !== "/") navigate({ to: "/" });
     if (matchMedia("(max-width:680px)").matches) window.scrollTo(0, 0);
@@ -605,7 +682,7 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
     }
   }
   function openFolder(items) {
-    const list = [...items].filter((f) => f.type.startsWith("image/"));
+    const list = imageFiles(items);
     if (!list.length) return toast.error("No supported images in this folder.");
     setFolder(list);
     show(desktop ? "" : "Folder photos");
@@ -1131,15 +1208,17 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
             <>
               <p>Choose a photo to add to your project.</p>
               <div className="gallery">
-                {folder.map((file, i) => (
-                  <Tile
-                    key={i}
-                    file={file}
-                    select={() => {
+                {folder.map((file) => (
+                  <button
+                    key={previewId({ file })}
+                    aria-label={file.name}
+                    onClick={() => {
                       actions.upload([file]);
                       show("Project photos");
                     }}
-                  />
+                  >
+                    <Thumbnail item={{ file, name: file.name }} />
+                  </button>
                 ))}
               </div>
             </>
@@ -1173,20 +1252,6 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
     </>
   );
 }
-function Tile({ file, select }) {
-  const [url, set] = useState();
-  useEffect(() => {
-    const u = URL.createObjectURL(file);
-    set(u);
-    return () => URL.revokeObjectURL(u);
-  }, [file]);
-  return (
-    <button onClick={select}>
-      <img loading="lazy" src={url} alt={file.name} />
-    </button>
-  );
-}
-
 function DesignView() {
   const {
     p,
@@ -1216,14 +1281,15 @@ function DesignView() {
             <Photo
               id="hex"
               {...tileControls()}
-              face={{
-                ...face,
-                highlight:
-                  hover == null || selection?.includes(hover)
-                    ? (selection ?? active)
-                    : members(face, hover),
-                selecting: !!selection,
-              }}
+              face={face}
+              width={desktop ? 1600 : 960}
+              height={desktop ? 1386 : 832}
+              highlight={
+                hover == null || selection?.includes(hover)
+                  ? (selection ?? active)
+                  : members(face, hover)
+              }
+              selecting={!!selection}
               aria-label="Select a triangle. Hold or Shift-click for multiple selection."
             />
           </div>

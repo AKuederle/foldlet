@@ -47,7 +47,7 @@ import {
   formats,
   formatGroups,
 } from "./src/print.js";
-import { create, example, initial, save } from "./src/projects.js";
+import { create, example, initial, save, decode, restoreFaces } from "./src/projects.js";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.js";
 import {
   blankFace,
@@ -321,4 +321,141 @@ for (const n of [3, 4, 6]) {
     assert.deepEqual(labels.splice(0).sort(), expected);
   }
 }
+{
+  const original = { width: 4000, height: 3000 };
+  const printProject = create("Print source", 3);
+  printProject.diameter = 50;
+  printProject.faces[0].tiles[0] = { ...example().faces[1].tiles[0], img: original, zoom: 120 };
+  const draws = [];
+  ctx.drawImage = (source, ...bounds) => draws.push({ source, bounds });
+  sheet(printProject, design(3), 140, false);
+  const preview = draws.at(-1);
+  assert.equal(preview.source.width, 768);
+  sheet(printProject, design(3), 300, false);
+  assert.equal(draws.at(-1).source, original);
+  assert.deepEqual(draws.at(-1).bounds, preview.bounds);
+}
 delete globalThis.document;
+
+// Local files with identical metadata still need independent previews.
+import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.js";
+{
+  const a = new File(["a"], "same.jpg"),
+    b = new File(["b"], "same.jpg");
+  const original = globalThis.createImageBitmap;
+  const revoked = [];
+  const revoke = URL.revokeObjectURL;
+  let loads = 0;
+  globalThis.createImageBitmap = async () => {
+    loads++;
+    return { width: 12, height: 10, close() {} };
+  };
+  URL.revokeObjectURL = (url) => {
+    revoked.push(url);
+    revoke(url);
+  };
+  try {
+    const load = (file) => photoQueries.fetchQuery(previewOptions({ file }));
+    const [first, second] = await Promise.all([load(a), load(a)]);
+    assert.equal(first, second);
+    assert.equal(await load(a), first);
+    assert.equal(loads, 1);
+    const other = await load(b);
+    assert.notEqual(first, other);
+    evictFiles(new Set([a]));
+    assert.deepEqual(revoked, [first]);
+    assert.equal(await load(b), other);
+    assert.equal(loads, 2);
+    photoQueries.clear();
+    assert.deepEqual(revoked, [first, other]);
+    const expired = await photoQueries.fetchQuery({ ...previewOptions({ file: a }), gcTime: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(revoked, [first, other, expired]);
+    const pending = load(b);
+    evictFiles([b]);
+    await assert.rejects(pending, /CancelledError/);
+    assert.equal(photoQueries.getQueryCache().getAll().length, 0);
+  } finally {
+    globalThis.createImageBitmap = original;
+    URL.revokeObjectURL = revoke;
+  }
+}
+
+// Hold browser image loads open to check batch boundaries and failure isolation.
+{
+  const started = [];
+  const failures = [];
+  globalThis.Image = class {
+    async decode() {}
+    set src(url) {
+      if (this.onload) started.push(this);
+    }
+  };
+  try {
+    const tiles = Array.from({ length: 6 }, (_, i) => ({
+      id: crypto.randomUUID(),
+      name: `photo-${i}`,
+    }));
+    for (const tile of tiles) await decode(tile, new Blob(["test"]));
+    const restored = restoreFaces([{ tiles }], ({ name }) => failures.push(name));
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    await flush();
+    assert.equal(started.length, 3);
+    started[0].onload();
+    started[1].onerror();
+    await flush();
+    assert.equal(started.length, 3);
+    started[2].onload();
+    await flush();
+    assert.equal(started.length, 6);
+    for (const image of started.slice(3)) image.onload();
+    const [face] = await restored;
+    assert.deepEqual(failures, ["photo-1"]);
+    assert.equal(face.tiles[1].unavailable, tiles[1]);
+    for (const i of [0, 2, 3, 4, 5]) assert.equal(face.tiles[i].img, started[i]);
+  } finally {
+    delete globalThis.Image;
+  }
+}
+
+// A failed IndexedDB request must leave successful reads in the same batch intact.
+{
+  const tx = {
+    objectStore: () => ({
+      transaction: tx,
+      get(id) {
+        const req = { result: new Blob([id]) };
+        queueMicrotask(() => {
+          if (id === "good") req.onsuccess();
+          else {
+            const error = new Event("error", { cancelable: true });
+            req.onerror?.(error);
+            if (error.defaultPrevented) tx.oncomplete();
+            else tx.onabort();
+          }
+        });
+        return req;
+      },
+    }),
+  };
+  globalThis.indexedDB = {
+    open() {
+      const req = { result: { transaction: () => tx } };
+      queueMicrotask(() => req.onsuccess());
+      return req;
+    },
+  };
+  globalThis.Image = class {
+    set src(value) {
+      queueMicrotask(this.onload);
+    }
+  };
+  const failures = [];
+  const tiles = ["good", "bad"].map((id) => ({ id, name: id }));
+  const [face] = await restoreFaces([{ tiles }], ({ name }) => failures.push(name));
+  assert.deepEqual(failures, ["bad"]);
+  assert.ok(face.tiles[0].img);
+  assert.equal(face.tiles[1].unavailable, tiles[1]);
+  delete globalThis.Image;
+  delete globalThis.indexedDB;
+}
