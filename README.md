@@ -15,13 +15,15 @@ npm run dev
 - `npm run build` builds the static site in `dist/` with Vite+. TanStack Router uses hash history for static hosting.
 - [GitHub Actions](.github/workflows/pages.yml) tests and deploys `main` to GitHub Pages.
 
-For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node editor.test.mjs`, `node faces.test.mjs`, `node preview.test.mjs`, `node setup.test.mjs`, and `node routing.test.mjs`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
+For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node editor.test.mjs`, `node faces.test.mjs`, `node preview.test.mjs`, `node setup.test.mjs`, `node routing.test.mjs`, and `node thumbnails.test.mjs`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
+
+Run `node perf.bench.mjs` against the same preview to measure desktop and CPU-throttled mobile interactions with twelve generated 12 MP photos. It accepts the same URL argument.
 
 ## Code map
 
 - [model.js](src/model.js) defines the flexagon variants and fold operations. [render.js](src/render.js) draws the faces and 3D preview.
 - [print.js](src/print.js) handles print sizes, sheet layouts, and assembly maps.
-- [projects.js](src/projects.js) stores project state in localStorage (`fotoflex.workspace`) and photos in IndexedDB (database `fotoflex`, store `photos`).
+- [projects.js](src/projects.js) stores project state in localStorage (`fotoflex.workspace`) and photos in IndexedDB (database `fotoflex`, stores `photos` and `thumbnails`).
 
 ## References
 

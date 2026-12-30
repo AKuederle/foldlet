@@ -192,11 +192,13 @@
   position: relative;
   flex: none;
 }
-.chosenFiles img {
+.chosenFiles img,
+.chosenFiles .thumbPending {
   width: 76px;
   height: 76px;
   border-radius: 9px;
   object-fit: cover;
+  display: block;
 }
 .chosenFiles svg {
   position: absolute;

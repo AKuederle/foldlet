@@ -551,10 +551,15 @@ button:disabled {
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
 }
-.gallery img {
+.gallery img,
+.gallery .thumbPending {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
+  display: block;
+}
+.thumbPending {
+  background: #eeedea;
 }
 #body .gallery button {
   padding: 0;
@@ -1570,11 +1575,13 @@ dialog {
     background: #eeedea;
     border-radius: 10px;
   }
-  .libraryGrid img {
+  .libraryGrid img,
+  .libraryGrid .thumbPending {
     width: 100%;
     height: 100%;
     object-fit: cover;
     pointer-events: none;
+    display: block;
   }
   .libraryGrid button:hover {
     outline: 2px solid #474743;
@@ -1685,19 +1692,23 @@ dialog {
   background: #eee;
 }
 .projectGrid img,
-.reuse img {
+.projectGrid .thumbPending,
+.reuse img,
+.reuse .thumbPending {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
   display: block;
 }
-.photoView > img {
+.photoView > img,
+.photoView > .thumbPending {
   width: 100%;
   height: min(48dvh, 450px);
   object-fit: contain;
   background: #1e1e1c;
   border-radius: 12px;
   margin: 12px 0;
+  display: block;
 }
 .photoView strong {
   overflow-wrap: anywhere;

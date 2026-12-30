@@ -3,6 +3,7 @@ import { ArrowLeft, Check, FolderOpen, ImagePlus, LockKeyhole, Plus, X } from "l
 import { create, example, restoreFaces } from "./projects";
 import { draw } from "./render";
 import { Thumbnail } from "./Library";
+import { evictFiles } from "./thumbnails";
 
 function Sample({ open }) {
   const [project] = useState(example);
@@ -154,7 +155,10 @@ export function Setup({ brand, cancel, start }) {
                     <button
                       key={item.id}
                       aria-label={"Remove " + item.file.name}
-                      onClick={() => setFiles(files.filter((entry) => entry !== item))}
+                      onClick={() => {
+                        evictFiles([item.file]);
+                        setFiles(files.filter((entry) => entry !== item));
+                      }}
                     >
                       <Thumbnail item={item} />
                       <X />

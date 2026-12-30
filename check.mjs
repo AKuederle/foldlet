@@ -322,3 +322,79 @@ for (const n of [3, 4, 6]) {
   }
 }
 delete globalThis.document;
+
+// Verify bounded ref-counted LRU URL cache deduplication, eviction, and deletion safety.
+import { createUrlCache } from "./src/thumbnails.js";
+{
+  const created = [];
+  const revoked = [];
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = (blob) => {
+    const url = `blob:test/${created.length + 1}:${blob.tag}`;
+    created.push(url);
+    return url;
+  };
+  URL.revokeObjectURL = (url) => revoked.push(url);
+  try {
+    const cache = createUrlCache(2);
+    let loads = 0;
+    let resolveA;
+    const loaderA = () => {
+      loads++;
+      return new Promise((res) => (resolveA = res));
+    };
+    // Concurrent deduplication: two callers share one loader and one object URL.
+    const p1 = cache.getOrLoad("a", loaderA);
+    const p2 = cache.getOrLoad("a", loaderA);
+    await Promise.resolve();
+    assert.equal(loads, 1);
+    resolveA({ tag: "a" });
+    const [e1, e2] = await Promise.all([p1, p2]);
+    assert.equal(loads, 1);
+    assert.equal(e1, e2);
+    assert.equal(created.length, 1);
+    cache.acquire(e1);
+
+    // Loading b and c exceeds bound (2); a has refs=1 so it stays alive while unreferenced b is evicted.
+    const eb = await cache.getOrLoad("b", async () => ({ tag: "b" }));
+    const urlB = eb.url;
+    const ec = await cache.getOrLoad("c", async () => ({ tag: "c" }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(cache.peek("a"), e1);
+    assert.equal(cache.peek("b"), null);
+    assert.equal(cache.peek("c"), ec);
+    assert.deepEqual(revoked, [urlB]);
+
+    // More mounted thumbnails than the warm cache limit must all display.
+    cache.acquire(ec);
+    const extra = await cache.getOrLoad("extra", async () => ({ tag: "extra" }));
+    assert(extra.url);
+    cache.acquire(extra);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert(extra.url);
+    cache.release(extra);
+    assert.equal(cache.peek("extra"), null);
+    cache.release(ec);
+
+    // Evicting while referenced defers URL revocation until the last release.
+    const urlA = e1.url;
+    cache.evict("a");
+    assert.equal(cache.peek("a"), null);
+    assert(!revoked.includes(urlA));
+    cache.release(e1);
+    assert(revoked.includes(urlA));
+
+    // Evicting an in-flight load discards its result so deleted items never resurrect.
+    let resolveD;
+    const pd = cache.getOrLoad("d", () => new Promise((res) => (resolveD = res)));
+    await Promise.resolve();
+    cache.evict("d");
+    resolveD({ tag: "d" });
+    assert.equal(await pd, null);
+    assert.equal(cache.peek("d"), null);
+  } finally {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+  }
+}
