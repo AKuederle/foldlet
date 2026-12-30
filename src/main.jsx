@@ -13,10 +13,7 @@ import {
   BookOpen,
   Printer,
   ImagePlus,
-  RotateCcw,
-  RotateCw,
-  FlipHorizontal2,
-  RefreshCcw,
+  Crop,
   GripVertical,
   LockKeyhole,
   Pencil,
@@ -41,7 +38,7 @@ import {
   FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 import { create, decode, initial, reset, save, restoreFaces } from "./projects";
@@ -115,7 +112,7 @@ function App() {
   const files = useRef(),
     directory = useRef(),
     slot = useRef(),
-    slider = useRef(),
+    hold = useRef(),
     dragTile = useRef(),
     source = useRef(),
     dialog = useRef(),
@@ -174,11 +171,60 @@ function App() {
   const handlers = useCrop(
     f,
     edit,
-    ready && mode === 0 && !swapFrom,
+    ready && mode === 0 && !swapFrom && !modal,
     centerOf(tile),
     (pos) => selectTile(wedgeAt(pos)),
     maxZoom,
   );
+  function openEditor() {
+    show("photo");
+  }
+  function cancelHold() {
+    clearTimeout(hold.current?.timer);
+    hold.current = null;
+  }
+  useEffect(() => cancelHold, [mode, modal, index, p.id]);
+  function withHold(events, i) {
+    return {
+      ...events,
+      onContextMenu: (e) => e.preventDefault(),
+      onPointerDown(e) {
+        events.onPointerDown(e);
+        if (hold.current || !e.isPrimary || e.button !== 0) {
+          cancelHold();
+          return;
+        }
+        hold.current = {
+          x: e.clientX,
+          y: e.clientY,
+          timer: setTimeout(() => {
+            if (i != null) selectTile(i);
+            dragTile.current = null;
+            openEditor();
+          }, 480),
+        };
+      },
+      onPointerMove(e) {
+        if (hold.current) {
+          if (Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) < 7) return;
+          cancelHold();
+        }
+        events.onPointerMove(e);
+      },
+      onPointerUp(e) {
+        cancelHold();
+        events.onPointerUp(e);
+      },
+      onPointerCancel(e) {
+        cancelHold();
+        events.onPointerCancel(e);
+      },
+      onLostPointerCapture(e) {
+        cancelHold();
+        events.onLostPointerCapture?.(e);
+      },
+    };
+  }
   function tileAt(e) {
     const target = document.elementFromPoint(e.clientX, e.clientY);
     const button = target?.closest("[data-tile]");
@@ -240,7 +286,7 @@ function App() {
     };
   }, [p.id]);
   useEffect(() => {
-    if (modal) dialog.current.showModal();
+    if (modal && modal !== "photo") dialog.current.showModal();
     else dialog.current?.close();
   }, [modal]);
   useEffect(() => {
@@ -570,47 +616,6 @@ function App() {
               e.target.value = "";
             }}
           />
-          {mode === 0 && (
-            <div className="adjust">
-              <Separator />
-              <div className="between">
-                <h2>{face.split ? "Triangle " + (tile + 1) : "Adjust photo"}</h2>
-                <button id="reset" onClick={() => edit(reset)}>
-                  <RefreshCcw />
-                  Reset
-                </button>
-              </div>
-              <div className="between zoom">
-                <label htmlFor="zoom">Zoom</label>
-                <output>{f.zoom}%</output>
-              </div>
-              <input
-                type="range"
-                id="zoom"
-                min="100"
-                max={maxZoom}
-                value={f.zoom}
-                style={{ "--fill": ((f.zoom - 100) * 100) / (maxZoom - 100) + "%" }}
-                onPointerDown={() => (slider.current = {})}
-                onPointerUp={() => (slider.current = null)}
-                onChange={(e) => edit({ zoom: +e.target.value }, slider.current)}
-              />
-              <div className="tools">
-                {[-1, 1].map((d) => (
-                  <button
-                    key={d}
-                    title={d < 0 ? "Rotate left" : "Rotate right"}
-                    onClick={() => edit({ r: f.r + d * f.flip, x: -d * f.y, y: d * f.x })}
-                  >
-                    {d < 0 ? <RotateCcw /> : <RotateCw />}
-                  </button>
-                ))}
-                <button title="Flip horizontally" onClick={() => edit({ x: -f.x, flip: -f.flip })}>
-                  <FlipHorizontal2 />
-                </button>
-              </div>
-            </div>
-          )}
           <div className="private">
             <LockKeyhole />
             Saved on this device
@@ -666,7 +671,7 @@ function App() {
                                   if (face.split && target != null) swapTiles(swapFrom, target);
                                 },
                               }
-                            : handlers)}
+                            : withHold(handlers))}
                         />
                       </div>
                       <button className="glass next" title="Next face" onClick={() => step(1)}>
@@ -689,6 +694,9 @@ function App() {
                               Face {index + 1}
                               {face.split ? " · T" + (tile + 1) : " of " + n}
                             </strong>
+                            <button onClick={openEditor} title="Edit photo" aria-label="Edit photo">
+                              <Crop /> <span>Crop</span>
+                            </button>
                             {face.split && (
                               <button
                                 onClick={() => setPending({ index, tile, id: p.id })}
@@ -715,7 +723,7 @@ function App() {
                             aria-label={"Triangle " + (i + 1)}
                             aria-pressed={tile === i}
                             data-tile={i}
-                            {...tileEvents(i)}
+                            {...(swapFrom ? tileEvents(i) : withHold(tileEvents(i), i))}
                           >
                             <Photo face={t} thumb />
                             <span>{i + 1}</span>
@@ -726,8 +734,8 @@ function App() {
                     <span id="hint">
                       <Move />
                       {face.split
-                        ? "Drag thumbnails to swap · Drag the photo to reposition"
-                        : "Drag to move · Pinch or scroll to zoom"}
+                        ? "Hold a triangle to edit · Drag thumbnails to swap"
+                        : "Hold to edit · Drag to move · Pinch to zoom"}
                     </span>
                   </div>
                 )}
@@ -751,6 +759,19 @@ function App() {
           )}
         </section>
       </main>
+      {modal === "photo" && (
+        <PhotoEditor
+          photo={f}
+          tile={tile}
+          index={index}
+          max={maxZoom}
+          close={() => show("")}
+          save={(draft) => {
+            edit(draft);
+            show("");
+          }}
+        />
+      )}
       <dialog ref={dialog} onCancel={() => show("")} aria-label={modal}>
         <div className="between">
           <h2>{modal}</h2>

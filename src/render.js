@@ -14,36 +14,55 @@ export function centerOf(tile) {
     b = point(s + 1);
   return { x: Math.round((a[0] + b[0]) / 1.5) / 2, y: (Math.sign(a[1] + b[1]) * H) / 2 };
 }
+export function outline(tile) {
+  if (tile == null) return Array.from({ length: 6 }, (_, i) => point(i));
+  const i = sectorFor(tile),
+    c = centerOf(tile);
+  return [[0, 0], point(i), point(i + 1)].map(([x, y]) => [x - c.x, y - c.y]);
+}
+// Project cutout corners onto the rotated photo axes. The center must stay
+// within both intervals so even the sharpest corner is covered.
 export function crop(f, tile) {
-  const size = tile == null ? 1 : 0.5;
-  const { img, r, zoom } = f;
+  const angle = (f.r * Math.PI) / 2,
+    c = Math.cos(angle),
+    s = Math.sin(angle);
+  const project = (x, y) => [x * f.flip * c + y * s, -x * f.flip * s + y * c];
+  const pts = outline(tile).map(([x, y]) => project(x, y));
+  const [u, v] = project(f.x, f.y);
+  const xs = pts.map((p) => p[0]),
+    ys = pts.map((p) => p[1]);
   const scale =
-    ((Math.max(2 / (r % 2 ? img.height : img.width), (2 * H) / (r % 2 ? img.width : img.height)) *
-      zoom) /
-      100) *
-    size;
-  const w = img.width * scale,
-    h = img.height * scale;
-  function bound(x, max) {
-    return Math.min(max, Math.max(-max, x));
+    (Math.max(
+      (Math.max(...xs) - Math.min(...xs)) / f.img.width,
+      (Math.max(...ys) - Math.min(...ys)) / f.img.height,
+    ) *
+      f.zoom) /
+    100;
+  const w = f.img.width * scale,
+    h = f.img.height * scale;
+  function clamp(pos, coords, len) {
+    return Math.max(Math.max(...coords) - len / 2, Math.min(Math.min(...coords) + len / 2, pos));
   }
-  return {
-    w,
-    h,
-    x: bound(f.x, Math.max(0, (r % 2 ? h : w) / 2 - size)),
-    y: bound(f.y, Math.max(0, (r % 2 ? w : h) / 2 - H * size)),
-  };
+  const a = clamp(u, xs, w),
+    b = clamp(v, ys, h);
+  return { w, h, x: f.flip * (a * c - b * s), y: a * s + b * c };
+}
+export function drawPhoto(c, f, tile) {
+  const { w, h, x, y } = crop(f, tile);
+  c.save();
+  c.translate(x, y);
+  c.scale(f.flip, 1);
+  c.rotate((f.r * Math.PI) / 2);
+  c.drawImage(f.img, -w / 2, -h / 2, w, h);
+  c.restore();
 }
 function paint(c, face, sector) {
   const tile = face.split ? tileFor(sector) : null;
   const f = tile == null ? face : face.tiles[tile];
   const center = centerOf(tile);
-  const { w, h, x, y } = crop(f, tile);
   c.save();
-  c.translate(center.x + x, center.y + y);
-  c.scale(f.flip, 1);
-  c.rotate((f.r * Math.PI) / 2);
-  c.drawImage(f.img, -w / 2, -h / 2, w, h);
+  c.translate(center.x, center.y);
+  drawPhoto(c, f, tile);
   c.restore();
 }
 export function path(c, pts) {

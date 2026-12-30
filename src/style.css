@@ -55,7 +55,6 @@ header,
 nav,
 #pager,
 #hint,
-.tools,
 .row {
   display: flex;
   align-items: center;
@@ -188,23 +187,8 @@ small {
 .between {
   justify-content: space-between;
 }
-#reset {
-  font-size: 13px;
-  color: #757470;
-  padding: 5px;
-  gap: 6px;
-}
-#reset .lucide,
 .private .lucide {
   width: 15px;
-}
-.zoom {
-  margin: 21px 0 15px;
-  font-weight: 550;
-}
-output {
-  font-size: 13px;
-  color: #65645f;
 }
 input[type="range"] {
   appearance: none;
@@ -224,11 +208,6 @@ input::-webkit-slider-thumb {
   background: var(--accent);
   box-shadow: 0 1px 3px #0002;
 }
-.tools {
-  gap: 9px;
-  margin: 24px 0;
-}
-.tools button,
 select {
   border: 1px solid var(--line);
   flex: 1;
@@ -635,12 +614,6 @@ form input {
   [data-slot="separator"] {
     margin: 17px 0;
   }
-  .tools {
-    margin: 20px 0;
-  }
-  .zoom {
-    margin-top: 14px;
-  }
 }
 @media (max-width: 680px) {
   #stage {
@@ -719,9 +692,7 @@ form input {
     padding-inline: 6px;
   }
 }
-.adjust {
-  display: contents;
-}
+
 #diagram {
   aspect-ratio: auto;
 }
@@ -734,46 +705,6 @@ dialog {
 @media (max-width: 680px) {
   aside {
     padding-top: 14px;
-  }
-  .adjust {
-    display: none;
-  }
-  main:has([data-edit="true"]) .adjust {
-    order: -1;
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    column-gap: 16px;
-    row-gap: 7px;
-    padding-bottom: 14px;
-    margin-bottom: 15px;
-    border-bottom: 1px solid var(--line);
-  }
-  .adjust [data-slot="separator"],
-  .adjust h2 {
-    display: none;
-  }
-  .adjust > .between:first-of-type {
-    grid-column: 2;
-  }
-  .adjust > .between:has(#reset) {
-    grid-area: 1/2/3/3;
-  }
-  .adjust .zoom {
-    grid-area: 1/1;
-    margin: 0;
-  }
-  .adjust #zoom {
-    grid-area: 2/1;
-    margin: 5px 0 8px;
-    touch-action: none;
-  }
-  .adjust .tools {
-    grid-area: 3/1/4/3;
-    margin: 3px 0 0;
-  }
-  #reset {
-    padding: 10px;
   }
   .private {
     margin-top: 16px;
@@ -973,17 +904,6 @@ button.glass:hover,
   right: 4%;
   top: 105px;
 }
-#zoom {
-  height: 30px;
-  background: linear-gradient(to right, var(--accent) var(--fill, 0%), #deded9 var(--fill, 0%))
-    center/100% 5px no-repeat;
-}
-.zoom {
-  margin-bottom: 4px;
-}
-.tools {
-  margin-top: 12px;
-}
 @media (min-width: 681px) and (max-width: 960px) {
   header {
     gap: 5px;
@@ -1093,45 +1013,6 @@ button.glass:hover,
     width: 17px;
     height: 17px;
     line-height: 17px;
-  }
-  main:has([data-edit="true"]) .adjust {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    grid-template-rows: auto auto;
-    gap: 2px 12px;
-    padding: 0 0 8px;
-    margin: 0 0 6px;
-  }
-  .adjust > .between:has(#reset) {
-    grid-area: 2/2;
-  }
-  .adjust .tools {
-    grid-area: 2/1;
-    margin: 0;
-    gap: 5px;
-  }
-  .adjust .tools button {
-    padding: 0;
-    height: 44px;
-  }
-  .adjust .zoom {
-    display: contents;
-  }
-  .adjust label {
-    display: none;
-  }
-  .adjust output {
-    grid-area: 1/2;
-    text-align: center;
-  }
-  .adjust #zoom {
-    grid-area: 1/1;
-    margin: 0;
-    height: 38px;
-  }
-  #zoom::-webkit-slider-thumb {
-    width: 20px;
-    height: 20px;
   }
   aside {
     padding: 4px 14px 14px;
@@ -1280,9 +1161,6 @@ dialog:has(.options) {
   }
   #rows {
     scrollbar-width: thin;
-  }
-  .adjust #zoom {
-    height: 42px;
   }
   .editor {
     padding-top: 2px;
@@ -1508,4 +1386,134 @@ dialog:has(.options) {
 }
 .sizeNote strong {
   color: #a63611;
+}
+.floating button:not(:last-child) {
+  padding-right: 0;
+  border-radius: 0;
+}
+#hex,
+.tiles button {
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.photoEditor[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: #18191b;
+  color: white;
+  width: min(960px, 96vw);
+  height: min(900px, 94dvh);
+  padding: 0;
+  overflow: hidden;
+}
+.photoEditor::backdrop {
+  background: #090a0bd9;
+}
+.photoEditor button:not(.primary) {
+  background: transparent;
+  color: inherit;
+}
+.photoEditor button:not(.primary):hover {
+  background: #ffffff20;
+}
+.editHeader,
+.editActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.editHeader {
+  padding: 12px 16px;
+}
+.editHeader button,
+.editActions button {
+  min-height: 44px;
+}
+.editHeader button.primary {
+  color: white;
+  background: var(--accent);
+}
+#detailPhoto {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  touch-action: none;
+  cursor: grab;
+  background: #101113;
+}
+#detailPhoto:active {
+  cursor: grabbing;
+}
+.editPanel {
+  width: min(560px, 100%);
+  margin: auto;
+  padding: 10px 24px 24px;
+}
+.editActions {
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.editActions button:last-child {
+  margin-left: auto;
+}
+.editPanel label {
+  display: grid;
+  grid-template-columns: 52px 1fr 58px;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  font-weight: 600;
+}
+.editPanel output {
+  color: #fafafa;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-size: 13px;
+}
+.editPanel input[type="range"] {
+  height: 32px;
+  background: linear-gradient(to right, var(--accent) var(--fill), #505156 var(--fill)) center/100%
+    4px no-repeat;
+  touch-action: none;
+}
+.editPanel input::-webkit-slider-thumb {
+  background: white;
+  height: 20px;
+  width: 20px;
+}
+@media (max-width: 680px) {
+  .photoEditor[open] {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+  .editHeader {
+    padding: 8px 6px;
+  }
+  .editPanel {
+    padding: 8px 16px max(16px, env(safe-area-inset-bottom));
+  }
+  .editor:has(.tiles) .floating button span {
+    display: none;
+  }
+}
+@media (max-height: 500px) {
+  .editPanel {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 12px;
+    width: 100%;
+    padding: 4px 12px;
+  }
+  .editActions {
+    grid-row: span 2;
+    gap: 0;
+  }
+  .editHeader {
+    padding-block: 2px;
+  }
 }

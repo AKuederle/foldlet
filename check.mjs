@@ -39,7 +39,7 @@ for (let n of [3, 4, 6]) {
 }
 
 import { geometry, packing, finishedSize, formats } from "./src/print.js";
-import { centerOf, wedgeAt } from "./src/render.js";
+import { centerOf, wedgeAt, crop, outline } from "./src/render.js";
 import { layout, exchange } from "./src/triangles.js";
 
 function separate(a, b) {
@@ -124,3 +124,26 @@ const a = { index: 0, tile: 1 },
 const moved = exchange([split], a, b);
 assert.equal(moved[0].tiles[4].x, -split.tiles[1].x);
 assert.deepEqual(exchange(moved, b, a)[0].tiles, split.tiles);
+
+// Free rotation must cover every cutout corner and survive a mode switch.
+for (const flip of [-1, 1])
+  for (const r of [-2, 0, 0.13, 0.5, 1.75, 3.8]) {
+    const photo = { img: { width: 1600, height: 940 }, flip, r, x: 3, y: -2, zoom: 132 };
+    const whole = crop(photo, null);
+    const tiles = layout({ ...photo, x: whole.x, y: whole.y }, true).tiles;
+    for (const tile of [null, 0, 1, 2, 3, 4, 5]) {
+      const bounds = crop(photo, tile);
+      for (const [x, y] of outline(tile)) {
+        const dx = flip * (x - bounds.x),
+          dy = y - bounds.y,
+          angle = (r * Math.PI) / 2;
+        assert(Math.abs(dx * Math.cos(angle) + dy * Math.sin(angle)) <= bounds.w / 2 + 1e-8);
+        assert(Math.abs(dy * Math.cos(angle) - dx * Math.sin(angle)) <= bounds.h / 2 + 1e-8);
+      }
+      if (tile == null) continue;
+      const piece = crop(tiles[tile], tile),
+        c = centerOf(tile);
+      assert(Math.abs(piece.w - whole.w) < 1e-8);
+      assert(Math.hypot(piece.x + c.x - whole.x, piece.y + c.y - whole.y) < 1e-8);
+    }
+  }
