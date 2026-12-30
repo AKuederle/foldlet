@@ -50,7 +50,8 @@ async function createThumbnailFromBlob(blob) {
 
 // File metadata isn't unique. Keep keys serializable without retaining closed folders.
 const fileIds = new WeakMap();
-function fileId(file) {
+export function previewId({ file, id }) {
+  if (!file) return id;
   if (!fileIds.has(file)) fileIds.set(file, crypto.randomUUID());
   return fileIds.get(file);
 }
@@ -63,7 +64,7 @@ photoQueries.getQueryCache().subscribe(({ type, query }) => {
 
 export function previewOptions({ file, id }, full = false) {
   return queryOptions({
-    queryKey: ["photo", file ? fileId(file) : id, full ? "original" : "thumbnail"],
+    queryKey: ["photo", previewId({ file, id }), full ? "original" : "thumbnail"],
     networkMode: "always",
     staleTime: "static",
     gcTime: full ? 15_000 : 120_000,

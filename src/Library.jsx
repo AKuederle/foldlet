@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check, X, Trash2, ArrowLeft } from "lucide-react";
 import { decode, projectPhotos, photoKey as key, usesPhoto } from "./projects";
 import { useQuery } from "@tanstack/react-query";
-import { previewOptions } from "./thumbnails";
+import { previewId, previewOptions } from "./thumbnails";
 import { toast } from "sonner";
 
 function usePreview(item, full, enabled = true) {
   const { data, error } = useQuery({ ...previewOptions(item, full), enabled });
   const name = item.name ?? item.file?.name;
+  const id = previewId(item);
   useEffect(() => {
-    if (error) toast.error("Could not load " + name);
-  }, [error, name]);
+    if (error) toast.error("Could not load " + name, { id: "preview-" + id });
+  }, [error, name, id]);
   return data;
 }
 
@@ -25,13 +26,13 @@ export function Thumbnail({ item }) {
         alt=""
       />
     );
-  return <LocalThumbnail item={item} />;
+  return <LocalThumbnail key={previewId(item)} item={item} />;
 }
 
 function LocalThumbnail({ item }) {
   const placeholder = useRef();
-  const [visible, setVisible] = useState(null);
-  const enabled = !item.file || !window.IntersectionObserver || visible === item.file;
+  const [visible, setVisible] = useState(false);
+  const enabled = !item.file || !window.IntersectionObserver || visible;
   const src = usePreview(item, false, enabled);
   useEffect(() => {
     if (enabled || src) return;
@@ -39,14 +40,14 @@ function LocalThumbnail({ item }) {
       (records) => {
         if (records.at(-1).isIntersecting) {
           observer.disconnect();
-          setVisible(item.file);
+          setVisible(true);
         }
       },
       { rootMargin: "200px" },
     );
     observer.observe(placeholder.current);
     return () => observer.disconnect();
-  }, [enabled, src, item.file]);
+  }, [enabled, src]);
   if (!src) return <i ref={placeholder} className="thumbPending" aria-hidden="true" />;
   return <img draggable={false} loading="lazy" decoding="async" src={src} alt="" />;
 }

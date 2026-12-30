@@ -94,7 +94,10 @@ const root = createRootRoute({
     if (projects.length)
       projects[0].faces = await restoreFaces(projects[0].faces, (name) => missing.push(name));
     // Keep a single editable workspace across all child routes.
-    return { workspace: createAtom(projects), missing };
+    // The atom closes over its initial value, so seed large images after creation.
+    const workspace = createAtom([]);
+    workspace.set(projects);
+    return { workspace, missing };
   },
 });
 const views = [
