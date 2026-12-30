@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check, X, Trash2, ArrowLeft } from "lucide-react";
-import { decode, projectPhotos, photoKey as key, usesPhoto } from "./projects";
+import { decode, imageFiles, projectPhotos, photoKey as key, usesPhoto } from "./projects";
 import { useQuery } from "@tanstack/react-query";
 import { previewId, previewOptions } from "./thumbnails";
 import { toast } from "sonner";
@@ -67,7 +67,7 @@ function LocalPhotoPreview({ item }) {
 export function usePhotoUpload(project, store) {
   const [uploads, setUploads] = useState(0);
   async function upload(list, target = project) {
-    const images = [...list].filter((f) => f.type.startsWith("image/"));
+    const images = imageFiles(list);
     if (!images.length) return toast.error("Choose image files to add.");
     setUploads((n) => n + 1);
     const added = [];
@@ -238,12 +238,12 @@ export function Library({ project, actions, folder, clear, drag, apply, active }
   function grid(list) {
     return (
       <div className="libraryGrid">
-        {list.map((item, i) => {
+        {list.map((item) => {
           const chosen = !active.empty && !item.file && key(item) === key(active);
           const placed = !item.file && used.some((t) => key(t) === key(item));
           return (
             <button
-              key={item.file ? i : key(item)}
+              key={item.file ? previewId(item) : key(item)}
               title={item.name}
               aria-label={"Place " + item.name}
               aria-pressed={chosen}

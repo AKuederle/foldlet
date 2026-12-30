@@ -283,6 +283,8 @@ export async function restoreFaces(faces, onError) {
   }));
 }
 
+export const imageFiles = (files) =>
+  Array.from(files).filter((file) => file.type.startsWith("image/"));
 export const photoKey = (item) => item.id ?? item.name;
 export const usesPhoto = (tile, item) => photoKey(tile.unavailable ?? tile) === photoKey(item);
 export function projectPhotos(project) {

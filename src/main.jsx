@@ -36,11 +36,12 @@ import { Button } from "@/components/ui/button";
 import { Library, PhotoActions, ProjectPhotos, Thumbnail, usePhotoUpload } from "./Library";
 import { createAtom, useAtom } from "@tanstack/react-store";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { evictFiles, photoQueries } from "./thumbnails";
+import { evictFiles, photoQueries, previewId } from "./thumbnails";
 import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 import {
+  imageFiles,
   projectPhotos,
   photoKey,
   clearPhoto,
@@ -657,7 +658,7 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
     }
   }
   function openFolder(items) {
-    const list = [...items].filter((f) => f.type.startsWith("image/"));
+    const list = imageFiles(items);
     if (!list.length) return toast.error("No supported images in this folder.");
     setFolder(list);
     show(desktop ? "" : "Folder photos");
@@ -1183,9 +1184,9 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
             <>
               <p>Choose a photo to add to your project.</p>
               <div className="gallery">
-                {folder.map((file, i) => (
+                {folder.map((file) => (
                   <button
-                    key={i}
+                    key={previewId({ file })}
                     aria-label={file.name}
                     onClick={() => {
                       actions.upload([file]);
