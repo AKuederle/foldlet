@@ -1,3 +1,4 @@
+import { seedSixFaces } from "./test-workspace.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch();
@@ -10,12 +11,13 @@ try {
   p.setDefaultTimeout(3000);
   const errors = [];
   p.on("pageerror", (error) => errors.push(error));
+  await seedSixFaces(p);
   await p.goto(process.argv[2] ?? "http://localhost:4173/");
   const state = () =>
     p.evaluate(() =>
       navigator.locks.request(
-        "foldlet.workspace",
-        () => JSON.parse(localStorage["foldlet.workspace"])[0],
+        "fotoflex.workspace",
+        () => JSON.parse(localStorage["fotoflex.workspace"])[0],
       ),
     );
   const open = () => p.click('[aria-label="Face options"]');
@@ -196,7 +198,7 @@ try {
   for (let i = 1; i <= 12; i++) await touch("touchMove", from.y + 18 + ((to.y - from.y) * i) / 12);
   await touch("touchEnd");
   await p.waitForFunction(
-    () => JSON.parse(localStorage["foldlet.workspace"])[0].faces[1].tiles[1].empty,
+    () => JSON.parse(localStorage["fotoflex.workspace"])[0].faces[1].tiles[1].empty,
   );
   const moved = await state();
   assert.equal(moved.faces[1].tiles[0].name, "Coast.jpg");
@@ -256,7 +258,7 @@ try {
   }
   await drop();
   await p.waitForFunction(() =>
-    JSON.parse(localStorage["foldlet.workspace"])[0].faces[3].tiles.some(
+    JSON.parse(localStorage["fotoflex.workspace"])[0].faces[3].tiles.some(
       (t) => t.name === "test.jpg",
     ),
   );
@@ -271,7 +273,7 @@ try {
   await p.waitForFunction(
     () =>
       new Promise((resolve) => {
-        const db = indexedDB.open("foldlet");
+        const db = indexedDB.open("fotoflex");
         db.onsuccess = () => {
           const req = db.result.transaction("photos").objectStore("photos").count();
           req.onsuccess = () => {

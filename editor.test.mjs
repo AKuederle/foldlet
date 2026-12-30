@@ -1,3 +1,4 @@
+import { seedSixFaces } from "./test-workspace.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
@@ -7,13 +8,14 @@ try {
   p.setDefaultTimeout(5000);
   const errors = [];
   p.on("pageerror", (error) => errors.push(error));
+  await seedSixFaces(p);
   await p.goto(process.argv[2] ?? "http://localhost:4173/");
   await p.waitForSelector("#hex");
   const workspace = () =>
     p.evaluate(() =>
       navigator.locks.request(
-        "foldlet.workspace",
-        () => JSON.parse(localStorage["foldlet.workspace"])[0],
+        "fotoflex.workspace",
+        () => JSON.parse(localStorage["fotoflex.workspace"])[0],
       ),
     );
   const tiles = async () => (await workspace()).faces[0].tiles;
@@ -47,7 +49,7 @@ try {
   const count = await p.evaluate(
     () =>
       new Promise((resolve) => {
-        const db = indexedDB.open("foldlet");
+        const db = indexedDB.open("fotoflex");
         db.onsuccess = () => {
           const request = db.result.transaction("photos").objectStore("photos").count();
           request.onsuccess = () => resolve(request.result);
@@ -91,7 +93,7 @@ try {
   await click("Add photos");
   await (await chooser).setFiles(["public/Forest.jpg", "public/Alpine.jpg"]);
   await p.waitForFunction(
-    () => JSON.parse(localStorage["foldlet.workspace"])[0].library.filter((t) => t.id).length === 2,
+    () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.filter((t) => t.id).length === 2,
   );
   assert.deepEqual(await tiles(), original);
   assert.equal(await p.locator(".tiles [aria-pressed=true]").count(), 2);
@@ -199,7 +201,7 @@ try {
   const keys = await p.evaluate(
     () =>
       new Promise((resolve) => {
-        const db = indexedDB.open("foldlet");
+        const db = indexedDB.open("fotoflex");
         db.onsuccess = () => {
           const req = db.result.transaction("photos").objectStore("photos").getAllKeys();
           req.onsuccess = () => resolve(req.result);

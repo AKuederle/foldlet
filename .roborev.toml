@@ -1,6 +1,6 @@
 # Project-specific review guidelines
 review_guidelines = """
-Foldlet is experimental. Permit breaking changes to APIs and saved projects.
+fotoflex is experimental. Permit breaking changes to APIs and saved projects.
 Flag migrations, compatibility aliases, legacy readers and shims, and require
 all in-repository callers and tests to change together. Check that the delivery
 summary identifies breaking changes. Protect the local-only photo workflow.

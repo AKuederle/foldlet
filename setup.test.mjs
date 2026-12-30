@@ -1,0 +1,88 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+const browser = await chromium.launch();
+const url = process.argv[2] ?? "http://localhost:4173/";
+try {
+  for (const width of [320, 375, 1280]) {
+    const page = await browser.newPage({
+      viewport: { width, height: width === 320 ? 568 : 800 },
+      hasTouch: width < 600,
+    });
+    page.setDefaultTimeout(4000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error));
+    const click = (name) => page.getByRole("button", { name, exact: true }).click();
+    const projects = () =>
+      page.evaluate(() =>
+        navigator.locks.request("fotoflex.workspace", () =>
+          JSON.parse(localStorage.getItem("fotoflex.workspace")),
+        ),
+      );
+    const fits = async () =>
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.goto(url);
+    await page.waitForSelector(".sampleFan");
+    assert.equal(await projects(), null);
+    await fits();
+    if (width === 375) {
+      await click("Open example");
+      await page.waitForSelector("#hex");
+      assert.equal(await page.locator(".row.inactive").count(), 1);
+      assert.equal((await projects())[0].faces.length, 4);
+      await page.reload();
+      await page.click(".project");
+      await click("New project");
+      await click("Cancel setup");
+      await click("New project");
+    }
+    await click("Start blank");
+    await page
+      .getByLabel("Project name", { exact: true })
+      .filter({ visible: true })
+      .fill("Lake trip");
+    await page.getByText("Tetra-hexaflexagon", { exact: true }).click();
+    await fits();
+    await click("Continue");
+    const note = page.getByText(/add more photos later/);
+    await note.waitFor();
+    assert(await note.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    assert.equal(await page.getByText("Connect folder").isVisible(), width > 960);
+    if (width !== 320) {
+      await page
+        .locator(".setup input[accept]")
+        .setInputFiles(["public/Peak.jpg", "public/Coast.jpg"]);
+      await click("Remove Coast.jpg");
+    }
+    if (width === 1280) {
+      await page.locator(".setup input[webkitdirectory]").setInputFiles(resolve("public"));
+      await page.getByRole("button", { name: "Disconnect folder" }).waitFor();
+    }
+    await click("Back");
+    assert.equal(await page.locator(".setupName input").inputValue(), "Lake trip");
+    await click("Continue");
+    await fits();
+    await click("Create project");
+    await page.waitForSelector("#hex");
+    if (width === 1280) await page.getByText("Device folder", { exact: true }).waitFor();
+    if (width !== 320)
+      await page.waitForFunction(
+        () => JSON.parse(localStorage["fotoflex.workspace"])[0].library[0]?.name === "Peak.jpg",
+      );
+    const data = await projects();
+    assert.equal(data.length, width === 375 ? 2 : 1);
+    assert.equal(data[0].name, "Lake trip");
+    assert.equal(data[0].n, 4);
+    assert.equal(data[0].faces.length, 4);
+    assert(data[0].faces.every((f) => f.tiles.every((t) => t.empty)));
+    assert.equal(data[0].library.length, width === 320 ? 0 : 1);
+    await page.reload();
+    await page.waitForSelector("#hex");
+    assert.deepEqual(await projects(), data);
+    await fits();
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}

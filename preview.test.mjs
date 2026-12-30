@@ -66,6 +66,7 @@ try {
   const errors = [];
   p.on("pageerror", (error) => errors.push(error));
   await p.goto(url);
+  await p.getByRole("button", { name: "Open example" }).click();
   await p.waitForSelector("#hex");
 
   // Ungroup Face 1 and place a different photo on wedge 0 so both per-wedge and whole-face sprite paths run.
@@ -217,6 +218,7 @@ try {
   const rmErrors = [];
   rmPage.on("pageerror", (error) => rmErrors.push(error));
   await rmPage.goto(url);
+  await rmPage.getByRole("button", { name: "Open example" }).click();
   await rmPage.waitForSelector("#hex");
   await rmPage.getByText("3D preview", { exact: true }).click();
   await rmPage.waitForSelector(".preview canvas");

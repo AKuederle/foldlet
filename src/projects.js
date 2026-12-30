@@ -1,11 +1,11 @@
-import { sampleFace } from "./triangles.js";
+import { blankFace, sampleFace } from "./triangles.js";
 
-const projectKey = "foldlet.workspace";
+const projectKey = "fotoflex.workspace";
 let db;
 const pendingPhotos = new Map();
 async function database() {
   db ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open("foldlet", 1);
+    const req = indexedDB.open("fotoflex", 1);
     req.onupgradeneeded = () => req.result.createObjectStore("photos");
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -39,16 +39,29 @@ export const reset = { zoom: 100, x: 0, y: 0, r: 0, flip: 1 };
 export const samples = ["Dolomites", "Desert", "Coast", "Alpine", "Forest", "Peak"].map((n) => ({
   name: n + ".jpg",
 }));
-export function create(name) {
+export function create(name, n) {
   return {
     name,
     id: crypto.randomUUID(),
-    n: 3,
+    n,
     index: 0,
     format: 2,
     diameter: null,
+    library: [],
+    faces: Array.from({ length: n }, blankFace),
+  };
+}
+export function example() {
+  const photos = samples.map((item) => ({ ...reset, ...item }));
+  return {
+    ...create("Mountain escape", 3),
     library: samples,
-    faces: samples.map((sample) => sampleFace({ ...reset, ...sample })),
+    faces: [
+      sampleFace([photos[0], 6]),
+      sampleFace(...photos.map((photo) => [photo, 1])),
+      sampleFace([photos[2], 3], [photos[1], 2], [photos[4], 1]),
+      sampleFace([photos[3], 6]),
+    ],
   };
 }
 export async function decode(data, file) {
@@ -72,7 +85,7 @@ export class WorkspaceConflict extends Error {}
 let snapshot;
 export function initial() {
   snapshot = localStorage.getItem(projectKey);
-  return JSON.parse(snapshot || "null") || [create("My flexagon")];
+  return JSON.parse(snapshot ?? "[]");
 }
 export function save(projects) {
   const next = JSON.stringify(projects, (k, v) =>

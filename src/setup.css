@@ -1,0 +1,236 @@
+.welcome {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 12px;
+  background: radial-gradient(#deddd8 0.9px, transparent 1px) center/18px 18px #f8f8f5;
+}
+.welcome .setup {
+  background: white;
+  padding: 32px 38px 26px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 12px 48px #3531260d;
+}
+.setup {
+  width: min(440px, 100%);
+  min-width: 0;
+  margin: auto;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.setupTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  margin-bottom: 16px;
+  position: relative;
+}
+.setupTop .brand {
+  margin: auto;
+}
+.setupTop strong {
+  font-size: 20px;
+}
+.setupTop span {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #686863;
+}
+.setupTop button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.setupTop .lucide {
+  width: 22px;
+  height: 22px;
+}
+.sampleFan {
+  position: relative;
+  aspect-ratio: 2.08;
+  margin: 22px auto 24px;
+  filter: drop-shadow(0 6px 6px #28201522);
+}
+.sampleFan canvas {
+  position: absolute;
+  width: 55%;
+  left: 22.5%;
+  top: 0;
+}
+.sampleFan canvas:first-child {
+  z-index: 1;
+  filter: drop-shadow(0 2px 6px #17171150);
+}
+.sampleFan canvas:nth-child(2) {
+  left: 0;
+  transform: rotate(-14deg) scale(0.8);
+}
+.sampleFan canvas:last-child {
+  left: auto;
+  right: 0;
+  transform: rotate(14deg) scale(0.8);
+}
+.setup h1 {
+  font-weight: 700;
+  font-size: clamp(23px, 6.6vw, 29px);
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+  margin: 8px 0 12px;
+  outline: none;
+}
+.setup p {
+  font-size: 16px;
+  line-height: 1.45;
+  color: #65655f;
+  margin: 0 auto 24px;
+  max-width: 34ch;
+}
+.setup .setupPrimary,
+.setup .setupSecondary {
+  display: flex;
+  width: 100%;
+  min-height: 50px;
+  border-radius: 12px;
+  font-size: 16px;
+  margin-top: 12px;
+}
+.setup .setupPrimary {
+  background: var(--accent);
+  color: white;
+  font-weight: 700;
+}
+.setup .setupPrimary:hover {
+  background: #d94016;
+}
+.setup .setupSecondary {
+  border: 1px solid #dcdcd7;
+}
+.setupPrivacy {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  color: #686863;
+  font-size: 13px;
+  margin-top: 24px;
+}
+.setupPrivacy svg {
+  width: 15px;
+}
+.setupName,
+.setup fieldset {
+  text-align: left;
+  display: block;
+  margin: 22px 0;
+  font-weight: 600;
+  padding: 0;
+  border: none;
+}
+.setup legend {
+  padding: 0;
+}
+.setupName input,
+.setup fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  min-height: 48px;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  margin-top: 8px;
+}
+.setup fieldset label {
+  cursor: pointer;
+  font-size: 15px;
+}
+.setup fieldset label:has(:checked) {
+  border-color: var(--accent);
+  background: #fff5ee;
+}
+.setup input[type="radio"] {
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.setup fieldset small {
+  margin-left: auto;
+  color: #62625d;
+}
+.photoNote,
+.setupFolder small {
+  white-space: normal;
+  display: block;
+  color: #686863;
+  font-size: 13px;
+  margin: 8px 8px 24px;
+}
+.setupFolder span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.setup [role="alert"] {
+  color: #b33112;
+  margin: 10px auto;
+}
+.chosenFiles {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 12px 2px 6px;
+}
+.chosenFiles button {
+  padding: 0;
+  position: relative;
+  flex: none;
+}
+.chosenFiles img {
+  width: 76px;
+  height: 76px;
+  border-radius: 9px;
+  object-fit: cover;
+}
+.chosenFiles svg {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: #111a;
+  color: white;
+  border-radius: 50%;
+  padding: 3px;
+  width: 24px;
+  height: 24px;
+}
+@media (max-width: 960px) {
+  .setupFolder {
+    display: none;
+  }
+}
+@media (max-width: 500px) {
+  .welcome {
+    background: white;
+    padding: 16px 22px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .welcome .setup {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+  .setupTop {
+    margin-bottom: 10px;
+  }
+  .setup fieldset label {
+    font-size: 14px;
+    padding: 10px;
+    gap: 7px;
+  }
+}
