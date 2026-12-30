@@ -51,6 +51,14 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, op
   function swipeEnd(e) {
     const start = drag.current;
     if (start?.id !== e.pointerId) return;
+    if (
+      !suppress.current &&
+      !e.currentTarget.contains(document.elementFromPoint(e.clientX, e.clientY))
+    ) {
+      suppress.current = true;
+      cancelSwipe();
+      return;
+    }
     if (suppress.current)
       reveal((expanded ? -68 : 0) + e.clientX - start.x < -34 ? "actions" : null);
     cancelSwipe();
@@ -103,6 +111,7 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, op
               {...attributes}
               {...listeners}
               aria-label={"Reorder face " + (i + 1)}
+              tabIndex={expanded ? -1 : 0}
               className="grip"
             >
               <GripVertical />

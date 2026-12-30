@@ -28,6 +28,7 @@ try {
   }
   await swipe(150, 45);
   await p.waitForSelector('[aria-label="Delete face 1"]:enabled');
+  assert.equal(await p.locator(".grip").first().getAttribute("tabindex"), "-1");
   await swipe(35, 130);
   await p.waitForSelector('[aria-label="Delete face 1"]:disabled');
   const original = await state();

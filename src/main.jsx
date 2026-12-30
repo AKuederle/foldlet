@@ -162,7 +162,7 @@ function App() {
     if (restoredFocus.current == null) return;
     document
       .querySelectorAll("#rows .row")
-      [restoredFocus.current]?.querySelector("button")
+      [restoredFocus.current.index]?.querySelector(restoredFocus.current.selector)
       ?.focus();
     restoredFocus.current = null;
   }, [faces]);
@@ -177,7 +177,10 @@ function App() {
       const list = row.parentElement;
       const pos = Array.from(list.children).indexOf(row);
       const next = restored.findIndex((f) => f.tiles === faces[pos].tiles);
-      restoredFocus.current = next >= 0 ? next : Math.min(pos, restored.length - 1);
+      restoredFocus.current = {
+        index: next >= 0 ? next : Math.min(pos, restored.length - 1),
+        selector: document.activeElement.matches(".replace") ? ".replace" : "button",
+      };
     },
   );
   const actions = { ...usePhotoUpload(p, store), manage: () => show("Project photos") };
@@ -398,7 +401,7 @@ function App() {
     else dialog.current?.close();
   }, [modal]);
   useEffect(() => {
-    if (modal === "Face options")
+    if (modal === "Face options" && !document.activeElement?.closest(".faceScroll"))
       dialog.current.querySelector("[data-current=true]")?.scrollIntoView({ block: "nearest" });
   }, [modal, faces.length]);
   useEffect(() => {
