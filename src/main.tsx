@@ -96,7 +96,14 @@ import {
 import { useHistory } from "./useHistory";
 import { draw, wedgeAt } from "./render";
 import { PrintSize } from "./PrintSize";
-import { instructions, joinDiagram } from "./guide";
+import {
+  instructions,
+  joinDiagram,
+  chainDiagrams,
+  chainCaptions,
+  references,
+  adaptation,
+} from "./guide";
 import { formats, sheet, finishedSize } from "./print";
 import { design } from "./model";
 import { FaceOrder } from "./FaceOrder";
@@ -1541,10 +1548,14 @@ function PreviewView() {
   );
 }
 function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boolean }) {
-  const { prep, folds } = instructions(p);
+  const { prep, chain, folds } = instructions(p);
   const diagram = useRef<HTMLDivElement>(null);
+  const band = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     diagram.current!.replaceChildren(joinDiagram(p, model));
+    chainDiagrams(p, model).forEach((canvas, i) =>
+      band.current!.children[i].lastElementChild!.replaceChildren(canvas),
+    );
   }, [p, model]);
   const steps = (items: typeof prep) => (
     <ol className="guideSteps">
@@ -1573,12 +1584,27 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
       <h3>Prepare the strips</h3>
       <Page p={p} model={model} guide="strips" />
       {steps(prep)}
-      <h3>Fold, join and flex</h3>
+      <h3>Fold the continuous strip</h3>
+      <div className="chainDiagram" ref={band}>
+        {chainCaptions.map((label) => (
+          <figure key={label}>
+            <figcaption>{label}</figcaption>
+            <div />
+          </figure>
+        ))}
+      </div>
+      {steps(chain)}
+      <h3>Close the loop and flex</h3>
       <div ref={diagram} className="joinDiagram" />
-      <p>
-        Blue lines show the three joins. Bring the red corners together as in the right-hand view.
-      </p>
+      <p>Close the blue seam at corner 1. Bring the red corners together as shown on the right.</p>
       {steps(folds)}
+      <h3>Folding references</h3>
+      <p>{adaptation.join(" ")}</p>
+      {references(p.n).map(([label, url]) => (
+        <a className="guideSource" key={url} href={url} target="_blank" rel="noreferrer">
+          {label}
+        </a>
+      ))}
     </>
   );
 }

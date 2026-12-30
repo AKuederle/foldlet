@@ -1,7 +1,14 @@
-import { PDFDocument, PageSizes, StandardFonts, rgb } from "pdf-lib";
+import { PDFName, PDFString, PDFDocument, PageSizes, StandardFonts, rgb } from "pdf-lib";
 import type { Project } from "./domain";
 import type { Model } from "./model";
-import { instructions, joinDiagram } from "./guide";
+import {
+  instructions,
+  joinDiagram,
+  chainDiagrams,
+  chainCaptions,
+  references,
+  adaptation,
+} from "./guide";
 import { finishedSize, formats, sheet } from "./print";
 
 export async function assemblyPdf(project: Project, model: Model) {
@@ -44,22 +51,24 @@ export async function assemblyPdf(project: Project, model: Model) {
     );
     text(String(pdf.getPageCount()), width - margin - 10, height - 34, 10, bold);
     async function map(
-      index: number | "strips" | "join",
+      index: number | "strips" | "join" | HTMLCanvasElement,
       x: number,
       top: number,
       w: number,
       h: number,
     ) {
       const canvas =
-        index === "join"
-          ? joinDiagram(project, model)
-          : sheet(
-              project,
-              model,
-              120,
-              index === "strips" ? "strips" : true,
-              typeof index === "number" ? index : 0,
-            );
+        index instanceof HTMLCanvasElement
+          ? index
+          : index === "join"
+            ? joinDiagram(project, model)
+            : sheet(
+                project,
+                model,
+                120,
+                index === "strips" ? "strips" : true,
+                typeof index === "number" ? index : 0,
+              );
       const image = await pdf.embedJpg(canvas.toDataURL("image/jpeg", 0.92));
       canvas.width = 0;
       const fit = image.scaleToFit(w, h);
@@ -69,27 +78,41 @@ export async function assemblyPdf(project: Project, model: Model) {
         y: height - top - (h + fit.height) / 2,
       });
     }
-    return { text, map };
+    return { text, map, page };
   }
-  const { prep, folds } = instructions(project);
+  const { prep, chain, folds } = instructions(project);
   for (const [heading, caption, diagram, steps] of [
     [
       "Prepare the strips",
-      "Strip map   /   White labels show fronts, shaded labels show backs. Leave the blue edges free.",
+      "Section key   /   White labels show fronts, shaded labels show backs. Cut using the photo print maps.",
       "strips",
       prep,
     ],
     [
-      "Fold, join and flex",
-      "Blue lines show the three joins. Bring the red corners together as in the right-hand view.",
+      "Fold the continuous strip",
+      "Follow the labels from A1 to the end of C. Blue lines mark section boundaries and the two free ends.",
+      "chain",
+      chain,
+    ],
+    [
+      "Close the loop and flex",
+      "Close the blue seam at corner 1. Bring the red corners together as shown on the right.",
       "join",
       folds,
     ],
   ] as const) {
-    const { text, map } = addPage(heading);
+    const { text, map, page } = addPage(heading);
     text(caption, margin, 106, 10, body, muted);
-    await map(diagram, margin, 116, inner, diagram === "join" ? 180 : 212);
-    let y = diagram === "join" ? 320 : 355;
+    if (diagram === "chain") {
+      const views = chainDiagrams(project, model);
+      for (const [i, view] of views.entries()) {
+        const x = margin + (i === 2 ? inner / 2 : 0),
+          top = i === 0 ? 135 : 318;
+        text(chainCaptions[i], x, top, 11, bold);
+        await map(view, x, top + 7, i ? inner / 2 - 8 : inner, 148);
+      }
+    } else await map(diagram, margin, 116, inner, diagram === "join" ? 180 : 212);
+    let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 355;
     for (const [i, [step, copy]] of steps.entries()) {
       text(String(i + 1).padStart(2, "0"), margin, y, 12, bold, accent);
       text(step, margin + 27, y, 12, bold);
@@ -105,6 +128,31 @@ export async function assemblyPdf(project: Project, model: Model) {
       }
       text(line, margin + 27, y, 10.5);
       y += 23;
+    }
+    if (diagram === "join") {
+      text("Folding references", margin, 686, 12, bold);
+      text(adaptation[0], margin, 703, 9, body, muted);
+      text(adaptation[1], margin, 716, 9, body, muted);
+      const links = references(n).map(([label, url], i) => {
+        const top = 738 + i * 33;
+        text(label, margin, top, 10, bold);
+        text(url, margin, top + 12, 9, body, rgb(0, 0.34, 0.54));
+        return pdf.context.register(
+          pdf.context.obj({
+            Type: "Annot",
+            Subtype: "Link",
+            Rect: [
+              margin,
+              height - top - 15,
+              margin + body.widthOfTextAtSize(url, 9),
+              height - top + 10,
+            ],
+            Border: [0, 0, 0],
+            A: { S: "URI", URI: PDFString.of(url) },
+          }),
+        );
+      });
+      page.node.set(PDFName.of("Annots"), pdf.context.obj(links));
     }
   }
   for (let start = 0; start < pages.length; start += 6) {

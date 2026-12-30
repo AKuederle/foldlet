@@ -13,6 +13,7 @@ function placed(tile: Tile) {
   assert(!tile.empty);
   return tile;
 }
+import { stripStages } from "./src/strip.ts";
 import { unroll, pinch, choices, flip, design, signature } from "./src/model.ts";
 import assert from "node:assert/strict";
 function edges(s: State) {
@@ -35,6 +36,43 @@ function edges(s: State) {
 for (let n of [3, 4, 6] as const) {
   let { ids, pictures, initial } = design(n);
   assert.equal(Object.keys(pictures).length, 6 * n);
+  // Follow the physical hinges independently of the preview. At closure every
+  // physical corner must land on its exact model vertex, even in buried layers.
+  const stages = stripStages(n, initial);
+  const flat = stages[0],
+    closed = stages[3];
+  assert.equal(flat.length, 3 * n);
+  for (const [i, t] of flat.entries()) {
+    assert.equal(t.back, n === 3 && i >= n && i < 2 * n);
+    for (const other of flat.slice(i + 1)) assert(separate(t.pts, other.pts));
+  }
+  for (const [i, t] of closed.entries()) {
+    const wedge = initial.findIndex((p) => unroll(p).some((l) => l.id === t.id));
+    const [center, start, end] = t.pts;
+    const corner = (k: number) => [
+      0.5 + Math.cos(((k - 2) * Math.PI) / 3),
+      Math.sqrt(3) / 2 + Math.sin(((k - 2) * Math.PI) / 3),
+    ];
+    for (const [j, pt] of [center, start, end].entries()) {
+      const target = j === 0 ? [0.5, Math.sqrt(3) / 2] : corner(wedge + j - 1);
+      assert(Math.hypot(pt[0] - target[0], pt[1] - target[1]) < 1e-7);
+    }
+    assert.equal(t.sign, 1);
+    assert.equal(t.id, flat[i].id);
+  }
+  function stack(p: State[number]): number[] {
+    return Array.isArray(p) ? p.flatMap(stack) : [p.id];
+  }
+  for (const pat of initial) {
+    const ids = stack(pat);
+    assert.deepEqual(
+      closed
+        .filter((t) => ids.includes(t.id))
+        .sort((a, b) => b.layer - a.layer)
+        .map((t) => t.id),
+      ids,
+    );
+  }
   let q = [initial],
     vis = new Set();
   while (q.length) {
@@ -72,6 +110,23 @@ function separate(a: Point[], b: Point[]) {
 for (const n of [3, 4, 6] as const) {
   const m = design(n);
   const pieces = geometry(m, n).flat();
+  const whole = finishedSize({ printStyle: "folding", n, format: 0, diameter: 40 });
+  const runs = whole.pages.flatMap((page) => geometry(m, n, page));
+  assert.deepEqual(
+    runs.map((run) => run.length),
+    [3 * n, 3 * n],
+  );
+  for (const [i, t] of runs[0].entries()) {
+    assert.equal(t.back, !runs[1][i].back);
+    assert.equal(t.name.replace("′", ""), runs[1][i].name.replace("′", ""));
+    if (i)
+      assert.equal(
+        t.pts.filter(([x, y]) =>
+          runs[0][i - 1].pts.some(([a, b]) => Math.hypot(x - a, y - b) < 1e-8),
+        ).length,
+        2,
+      );
+  }
   const { width, height } = packing(n);
   for (const format of formats.keys()) {
     const { max, value } = finishedSize({ printStyle: "folding", n, format });
@@ -423,7 +478,11 @@ for (const n of [3, 4, 6] as const) {
             );
           }
         }
-      } else assert.equal(points.length, 2 * (n - 1) * page.items.length);
+      } else
+        assert.equal(
+          points.length,
+          2 * geometry(model, n, page).reduce((sum, run) => sum + run.length - 1, 0),
+        );
     }
     for (const page of plan.pages.keys()) sheet(settings, model, 140, true, page);
     assert.deepEqual(labels.splice(0).sort(), expected);

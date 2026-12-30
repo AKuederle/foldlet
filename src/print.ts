@@ -6,9 +6,15 @@ type Size = { n: Variant; format: number; diameter?: number | null; printStyle: 
 type Slot = [strip: number, back: boolean, turns: number, x: number, y: number];
 type StripBoard = { width: number; height: number; rotate?: boolean; items: Slot[] };
 type Template = [number, number, [number, number, number, number][]];
-type Board = StripBoard | TapePage;
+type ChainBoard = {
+  width: number;
+  height: number;
+  runs: { shape: ReturnType<typeof horizontal>; offset: number; reverse: boolean; y: number }[];
+};
+type Board = StripBoard | ChainBoard | TapePage;
 type Piece = ReturnType<typeof stripGeometry>[number][number];
-import { section } from "./model.ts";
+import { horizontal, stripStages } from "./strip.ts";
+import { start, section } from "./model.ts";
 import { triangle, H } from "./render.ts";
 const din = "DIN paper",
   us = "North American paper",
@@ -384,12 +390,48 @@ function repeatBoard([cols, rows, slots]: Template): StripBoard[] {
 // usable diameter and leaving white gutters for cutting out whole strips.
 const stripScale = 0.95;
 const usableFraction = 0.95 * 0.975;
-const plans = new Map<string, { pages: StripBoard[]; max: number }[]>();
+// Keep original hinges whenever that costs no additional photo prints.
+// Same-length mirrored runs have identical cuts on both sides.
+function connectedPlans(n: Variant) {
+  const flat = stripStages(n, start(n))[0];
+  return [3 * n, 2 * n].flatMap((split) => {
+    const runs = [0, split]
+      .filter((offset) => offset < flat.length)
+      .map((offset) => ({ offset, shape: horizontal(flat.slice(offset, offset + split)) }));
+    function board(sides: boolean[]): ChainBoard {
+      let height = 0;
+      const rows = sides.flatMap((reverse) =>
+        runs.map((run) => {
+          const y = height;
+          height += run.shape.height;
+          return { ...run, y, reverse };
+        }),
+      );
+      return { width: Math.max(...runs.map((r) => r.shape.width)), height, runs: rows };
+    }
+    return [[board([false, true])], [board([false]), board([true])]];
+  });
+}
+export function runCount(pages: Board[]) {
+  return (
+    pages.reduce(
+      (count, page) =>
+        count +
+        ("runs" in page
+          ? page.runs.length
+          : "items" in page
+            ? page.items.length
+            : page.triangles.length),
+      0,
+    ) / 2
+  );
+}
+const plans = new Map<string, { pages: (StripBoard | ChainBoard)[]; max: number }[]>();
 function layouts(n: Variant, format: number) {
   const key = n + "-" + format;
   if (!plans.has(key)) {
     const [, w, h] = formats[format];
-    const options = [[packing(n)], ...boards[n].map(repeatBoard)]
+    const options = [...connectedPlans(n), [packing(n)], ...boards[n].map(repeatBoard)]
       .map((pages) => {
         const { width, height } = pages[0];
         const max = Math.floor(10 * 2 * usableFraction * Math.min(w / width, h / height)) / 10;
@@ -398,6 +440,7 @@ function layouts(n: Variant, format: number) {
       .sort(
         (a, b) =>
           a.pages.length - b.pages.length ||
+          runCount(a.pages) - runCount(b.pages) ||
           a.pages[0].width * a.pages[0].height - b.pages[0].width * b.pages[0].height ||
           b.max - a.max,
       );
@@ -465,7 +508,31 @@ function winding([[x, y], [a, b], [u, v]]: Point[]) {
 }
 export function geometry(model: Model, n: Variant, board: Board = packing(n)): Piece[][] {
   if ("items" in board) return stripGeometry(model, board);
-  const source = stripGeometry(model, packing(n)).flat();
+  if ("runs" in board)
+    return board.runs.map(({ shape, offset, reverse, y }) =>
+      shape.items.map((t, i) => {
+        const back = t.back !== reverse;
+        const pts = t.pts.map(([u, v]): Point => [
+          board.width / 2 + (u - shape.width / 2) * stripScale,
+          y + shape.height / 2 + (v - shape.height / 2) * (reverse ? -1 : 1) * stripScale,
+        ]);
+        return {
+          pts,
+          order: t.order,
+          back,
+          name: "ABC"[Math.floor((offset + i) / n)] + (back ? "′" : "") + ((i % n) + 1),
+          pic: model.pictures[t.id * t.sign * (reverse ? -1 : 1)],
+        };
+      }),
+    );
+  // Keep the two sides of each physical triangle consecutive through all cuts.
+  const source = stripGeometry(model, packing(n))
+    .flat()
+    .sort(
+      (a, b) =>
+        a.name.replace("′", "").localeCompare(b.name.replace("′", "")) ||
+        Number(a.back) - Number(b.back),
+    );
   return board.triangles.map((cell, i) => {
     const t = source[board.offset + i];
     // Preserve corner 0 and the winding, including the mirrored backs.

@@ -73,11 +73,12 @@ try {
     const file = await event;
     assert(file.suggestedFilename().endsWith(name.toLowerCase() + "-assembly.pdf"));
     const pdf = await PDFDocument.load(await readFile(await file.path()));
-    assert.equal(pdf.getPageCount(), 2 + Math.ceil(prints / 6));
+    assert.equal(pdf.getPageCount(), 3 + Math.ceil(prints / 6));
+    assert.equal(pdf.getPage(2).node.Annots()?.size(), 2);
     let index = 1;
     for (const [i, p] of pdf.getPages().entries()) {
       const images = p.node.Resources()!.lookup(PDFName.of("XObject"), PDFDict);
-      const count = i < 2 ? 1 : Math.min(6, prints - index + 1);
+      const count = i < 3 ? (i === 1 ? 3 : 1) : Math.min(6, prints - index + 1);
       assert.equal(images.keys().length, count);
 
       const streams = p.node.Contents();
@@ -86,7 +87,11 @@ try {
       const text = Array.from(content.matchAll(/<([A-F0-9]+)> Tj/g), (m) =>
         Buffer.from(m[1], "hex").toString(),
       );
-      if (i < 2) {
+      if (i === 1) {
+        assert(text.join(" ").includes("Turn B over"));
+        continue;
+      }
+      if (i < 3) {
         const copy = text.join(" ");
         assert(
           copy.includes(
@@ -97,7 +102,7 @@ try {
               : "Make the first flex",
           ),
         );
-        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "A3 to B1"));
+        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "C3 to A1"));
         continue;
       }
       const labels = text.filter((t) => t.startsWith("Print "));
@@ -113,6 +118,16 @@ try {
     await page.click("#help");
     await page.waitForSelector("#diagram canvas");
     assert.equal(await page.locator("#stripMap canvas").count(), 1);
+    assert.equal(await page.locator(".chainDiagram canvas").count(), 3);
+    assert.deepEqual(
+      await page
+        .locator(".guideSource")
+        .evaluateAll((links) => links.map((a) => a.getAttribute("href"))),
+      [
+        "https://flexagon.net/flexagons/trihexaflexagon.pdf",
+        "https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf",
+      ],
+    );
     await checkDiagram(["′2", "′3"]);
     assert((await page.locator(".guideSteps").allInnerTexts()).join(" ").includes("A3 to B1"));
     await page.keyboard.press("Escape");
@@ -144,13 +159,7 @@ try {
             .toUpperCase(),
         ),
       );
-      assert(
-        content.includes(
-          Buffer.from("A" + n + " to B1")
-            .toString("hex")
-            .toUpperCase(),
-        ),
-      );
+      assert(content.includes(Buffer.from("Hold A1 still").toString("hex").toUpperCase()));
       if (process.env.GUIDE_DIR)
         await file.saveAs(process.env.GUIDE_DIR + "/" + name + "-" + n + "faces.pdf");
     }

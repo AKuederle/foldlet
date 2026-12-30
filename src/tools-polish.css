@@ -273,3 +273,26 @@ dialog:has(#stripMap) > .between {
 #body .assemblyDownload:hover {
   background: #eae9e5;
 }
+.chainDiagram figure {
+  margin: 16px 0;
+}
+.chainDiagram figcaption {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.chainDiagram figure div {
+  overflow-x: auto;
+}
+.chainDiagram canvas {
+  display: block;
+  width: 100%;
+  min-width: 420px;
+  max-height: 34dvh;
+  object-fit: contain;
+}
+.guideSource {
+  display: block;
+  text-decoration: underline;
+  color: #006799;
+  padding: 8px 0;
+}

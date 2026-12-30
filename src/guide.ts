@@ -1,6 +1,7 @@
-import type { Project } from "./domain";
+import { horizontal, stripStages } from "./strip";
+import type { Variant, Project } from "./domain";
 import { type Model, point } from "./model";
-import { finishedSize, formats, geometry, panelColor } from "./print";
+import { finishedSize, formats, geometry, panelColor, runCount } from "./print";
 import { path, projectPanels, triangle } from "./render";
 
 type Step = [string, string];
@@ -8,6 +9,7 @@ export function instructions(project: Project) {
   const { n, printStyle, format } = project;
   const { pages, value, fits } = finishedSize(project);
   const tape = printStyle === "taping";
+  const count = tape || !fits ? 3 : runCount(pages);
   const prep: Step[] = [
     [
       "Gather your supplies",
@@ -39,53 +41,64 @@ export function instructions(project: Project) {
         `Lay out A1 through A${n} as on the strip map, fronts up. Leave a hairline gap. Tape each shared edge separately, stopping short of the tips. Leave the blue ends free. Repeat for B and C. Bend each hinge both ways.`,
       ],
     );
-  else
+  else {
     prep.push(
       [
         "Cut the strips",
-        `Cut around the outside of each photo strip. Keep all ${n} triangles in each strip connected. The thin solid lines are creases. Mark the six strip IDs in pencil on their blank sides.`,
+        `Cut around the ${2 * count} printed strips. Keep every thin solid line intact. Crease each line both ways. A, B and C are consecutive parts of one band. Leave them connected wherever they share a crease.`,
       ],
       [
-        "Match fronts to backs",
-        "Bend each crease gently both ways. Turn A′ photo side down under A, with A1 over A′1 and the dotted corners together. Check that the other numbers and crease lines align. Repeat with B and C.",
+        "Pair front and reverse",
+        "Use the print maps to match each strip with the one carrying the opposite labels. Turn its partner photo side down. Put A1 over A′1 and align all dotted corners and creases. Repeat for any remaining strips.",
       ],
       [
-        "Glue three strips",
-        "Apply a thin layer of adhesive to each blank side, keeping the creases clear. Press each matched pair together from one end to the other. Let the strips dry flat. Work every crease in both directions. Leave the blue ends free.",
+        "Glue blank sides together",
+        `Spread adhesive thinly, keeping creases clear. Press from one end to the other. Let dry flat and bend each hinge both ways. You now have ${count === 1 ? "one double-sided strip" : count + " double-sided strips"}. The map above shows the three sections separately for identification.`,
       ],
     );
-  const folds: Step[] = [
+  }
+  const chain: Step[] = [
     [
-      "Start with strip A",
-      "Put the white-label side up as in the strip map. Hold triangle 1 still. At each fold, move the entire remaining tail with the triangle you turn. Over means toward you, under means behind. Do not glue the layers together.",
+      "Make one continuous strip",
+      (n === 3
+        ? count === 3
+          ? "Turn B over so its shaded labels face up between A and C. "
+          : "Lay A face up. The shaded B labels should already face up. Keep C front side up. "
+        : "Keep A, B and C front side up. ") +
+        (count === 1
+          ? "The full strip is already connected."
+          : `Match orange dots at each blue seam. Tape ${count === 3 ? "A" + n + " to B1 and " : ""}B${n} to C1 edge to edge. Leave a hairline gap.`) +
+        ` Keep A1 and C${n} free.`,
+    ],
+    [
+      "Work from A toward C",
+      "Pre-crease every hinge both ways. Hold A1 still. Each turn moves the entire remaining tail, including B and C. Over means toward you, under means behind. Keep folded layers loose.",
+    ],
+    [
+      "Fold A",
+      n === 3
+        ? "Fold 2 over 1. The two Face 3 photos touch inside. Leave 3 beside the pair. A′2 and A′3 face you, and B1 has turned face up."
+        : n === 4
+          ? "Fold 2 over 1. Fold 4 over 3. The two stacks show A′2 and A4. Keep them side by side."
+          : "Fold 2 under 1. Fold 4 over 3. Swing the 3–4 pair over the 1–2 pair at the 2–3 hinge. Fold 6 over 5. Check the stacks from top down (3, 4, 1, 2) and (6, 5).",
+    ],
+    [
+      "Wrap B, then C",
+      "Hold B1 and repeat the same numbered folds on B, carrying C. Compare with the second checkpoint. Hold C1 and repeat on C. The strip now wraps around a single center. Its two free edges should meet without twisting.",
     ],
   ];
-  if (n === 6)
-    folds.push(
-      [
-        "Build the first two pairs",
-        "Fold 2 under 1, carrying 3 through 6 with it. Fold 4 over 3, carrying 5 and 6. Keep the two pairs next to each other.",
-      ],
-      [
-        "Stack four, then two",
-        "Turn the 3–4 pair over the 1–2 pair along the 2–3 hinge. Carry 5 and 6 along. Fold 6 over 5. From top to bottom the stacks should be 3, 4, 1, 2 and 6, 5.",
-      ],
-    );
-  else
-    folds.push([
-      "Fold the section",
-      n === 3
-        ? "Fold 2 over 1 along their shared edge, bringing 3 with it. Leave 3 open beside the pair. You should see A′2 and A′3."
-        : "Fold 2 over 1, bringing 3 and 4 with it. Fold 4 over 3. Leave the two pairs side by side. You should see A′2 and A4.",
-    ]);
-  folds.push(
+  const folds: Step[] = [
     [
-      "Complete the hexagon",
-      `Repeat the same folds on B and C. Each section fills two wedges. Arrange A, B and C clockwise as shown, with the orange dots at the center. Check that Face 1 is visible and the six outer edges are even.`,
+      "Check the open seam",
+      `Rotate the hexagon until the gap points right, toward corner 1. Compare all six visible panels with the diagram. Each pair of wedges should contain ${n === 3 ? "two layers and one layer" : n === 4 ? "two layers each" : "four layers and two layers"}. Count each double-sided triangle as one layer.`,
     ],
     [
-      "Close the three hinges",
-      `Join the blue edges of A${n} to B1, B${n} to C1 and C${n} to A1. Lift other layers out of the way. Tape only those two leaves at each join. Leave a tiny gap and keep tape clear of the center. Turn it over to check Face 2.`,
+      "Close the loop",
+      `Join C${n} to A1 along their free blue edges. ${n === 6 ? "Lift A3 and A4 together" : "Lift A2"} to reach A1. Match the orange corners at the center. Tape across the seam from C${n} onto A1 only, stopping short of both tips. Lower the lifted layers.`,
+    ],
+    [
+      "Check both sides",
+      "Face 1 should be complete. Turn the whole hexagon over to see Face 2. If a sector is wrong, reopen the last seam and check the strip diagrams. Every other photo is folded inside. Never glue the stacks shut.",
     ],
     [
       "Make the first flex",
@@ -95,8 +108,8 @@ export function instructions(project: Project) {
       "If it sticks",
       "Do not force it. Check for tape catching a second layer or glue across a hinge. Loosen stiff folds and try again. On later faces, try the other three alternating corners or flip the hexagon over.",
     ],
-  );
-  return { prep, folds };
+  ];
+  return { prep, chain, folds };
 }
 
 // The same initial state and corner numbering drive the interactive preview.
@@ -159,3 +172,71 @@ export function joinDiagram(project: Project, model: Model) {
   }
   return canvas;
 }
+
+export function references(n: Variant) {
+  const name = { 3: "trihexaflexagon", 4: "tetrahexaflexagon", 6: "hexahexaflexagon-a" }[n];
+  return [
+    ["Robin Moseley · " + n + "-face template", "https://flexagon.net/flexagons/" + name + ".pdf"],
+    [
+      "Think Maths · Strip folding and pinch flex",
+      "https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf",
+    ],
+  ];
+}
+export const adaptation = [
+  "These templates overlap the ends. Fotoflex uses an edge-to-edge tape hinge instead.",
+  "Follow the fotoflex panel IDs and fold order above.",
+];
+export function chainDiagrams(project: Project, model: Model) {
+  const n = project.n;
+  return stripStages(n, model.initial)
+    .slice(0, 3)
+    .map((stage, index) => {
+      const { items, width, height } = horizontal(stage);
+      const canvas = document.createElement("canvas");
+      const scale = 220;
+      canvas.width = Math.ceil((width + 0.14) * scale);
+      canvas.height = Math.ceil((height + 0.14) * scale);
+      const c = canvas.getContext("2d")!;
+      c.fillStyle = "white";
+      c.fillRect(0, 0, canvas.width, canvas.height);
+      c.scale(scale, scale);
+      c.translate(0.07, 0.07);
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      for (const [i, t] of [...items.entries()].sort((a, b) => a[1].layer - b[1].layer)) {
+        triangle(c, t.pts, model.pictures[t.id * t.sign], project.faces, scale);
+        path(c, t.pts);
+        c.strokeStyle = "#444";
+        c.lineWidth = 0.012;
+        c.stroke();
+        const x = t.pts.reduce((a, p) => a + p[0] / 3, 0),
+          y = t.pts.reduce((a, p) => a + p[1] / 3, 0);
+        c.beginPath();
+        c.arc(x, y, 0.21, 0, 2 * Math.PI);
+        c.fillStyle = panelColor(t.back);
+        c.fill();
+        c.fillStyle = "#151515";
+        c.font = "bold .185px sans-serif";
+        c.fillText("ABC"[Math.floor(i / n)] + (t.back ? "′" : "") + ((i % n) + 1), x, y);
+      }
+      for (const [i, t] of items.entries()) {
+        if (i % n !== 0 && i !== items.length - 1) continue;
+        const a = t.pts[0],
+          b = t.pts[i % n === 0 ? 1 : 2];
+        c.beginPath();
+        c.moveTo(...a);
+        c.lineTo(...b);
+        c.strokeStyle = "#006799";
+        c.lineWidth = 0.04;
+        c.stroke();
+        c.beginPath();
+        c.arc(...a, 0.05, 0, 2 * Math.PI);
+        c.fillStyle = "#ff5429";
+        c.fill();
+      }
+      canvas.setAttribute("aria-label", chainCaptions[index]);
+      return canvas;
+    });
+}
+export const chainCaptions = ["One continuous strip", "After folding A", "After folding A and B"];
