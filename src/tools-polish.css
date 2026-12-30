@@ -104,9 +104,10 @@
   }
   .preview .status3 {
     font-size: 13px;
+    margin-top: 6px;
   }
-  #stage:has(.preview) {
-    height: clamp(470px, 78svh, 720px);
+  .preview {
+    gap: 4px;
   }
 }
 @media (max-width: 360px) {

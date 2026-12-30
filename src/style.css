@@ -22,6 +22,7 @@ p {
   margin: 0;
 }
 button,
+nav a,
 select {
   font: inherit;
   font-weight: 600;
@@ -36,9 +37,11 @@ select {
   justify-content: center;
   gap: 9px;
 }
+nav a:hover,
 button:hover {
   background: #f3f2ef;
 }
+nav a:focus-visible,
 button:focus-visible,
 canvas:focus-visible {
   outline: 3px solid #ef8f5a;
@@ -240,12 +243,13 @@ nav,
     0 1px 2px #3a322609;
   gap: 3px;
 }
-nav button {
+nav a {
+  text-decoration: none;
   font-size: 13px;
   color: #686864;
   padding: 10px 17px;
 }
-nav button.active {
+nav a[aria-current="page"] {
   background: #292a28;
   color: white;
 }
@@ -363,7 +367,7 @@ dialog::backdrop {
     width: 46px;
     height: 46px;
   }
-  nav button {
+  nav a {
     padding: 9px;
   }
   #object {
@@ -401,7 +405,7 @@ dialog::backdrop {
     width: min(78%, 37svh);
     min-width: 220px;
   }
-  nav button {
+  nav a {
     font-size: 12px;
     gap: 5px;
   }
@@ -618,8 +622,9 @@ form input {
     position: relative;
     height: clamp(410px, 59svh, 570px);
   }
-  #stage:has(.preview) {
-    height: clamp(505px, 70svh, 640px);
+  #stage[data-workspace="true"] {
+    height: clamp(398px, 57svh, 590px);
+    padding: 10px 0;
   }
   .project {
     font-size: 0;
@@ -686,7 +691,7 @@ form input {
     padding-inline: 5px;
     gap: 4px;
   }
-  nav button {
+  nav a {
     padding-inline: 6px;
   }
 }
@@ -903,17 +908,10 @@ dialog {
     padding: 0;
     justify-content: center;
   }
-  #stage[data-edit="true"] {
-    height: clamp(380px, 55svh, 570px);
-    padding: 10px 0;
-  }
-  #stage[data-edit="true"]:has(.tiles) {
-    height: clamp(430px, 62svh, 620px);
-  }
   nav {
     padding: 3px;
   }
-  nav button {
+  nav a {
     min-height: 41px;
     padding: 9px 11px;
   }
@@ -1038,12 +1036,6 @@ dialog {
   }
 }
 @media (max-width: 680px) {
-  #stage[data-edit="true"] {
-    height: clamp(335px, 50svh, 540px);
-  }
-  #stage[data-edit="true"]:has(.tiles) {
-    height: clamp(398px, 57svh, 590px);
-  }
   #rows {
     scrollbar-width: thin;
   }

@@ -8,7 +8,9 @@ import {
   createRootRoute,
   createRoute,
   useNavigate,
-  useLocation,
+  Link,
+  Outlet,
+  useMatches,
 } from "@tanstack/react-router";
 import {
   BookOpen,
@@ -70,12 +72,19 @@ import "./style.css";
 import "./design-polish.css";
 import "./tools-polish.css";
 
-const root = createRootRoute({ component: App });
-const paths = ["/", "/preview", "/print"];
+const Workspace = React.createContext(null);
+const root = createRootRoute({ component: App, notFoundComponent: DesignView });
+const views = [
+  { path: "/", label: "Design", Icon: Hexagon, component: DesignView },
+  { path: "/preview", label: "3D preview", Icon: Box, component: PreviewView },
+  { path: "/print", label: "Print", Icon: Printer, component: PrintView },
+];
 const router = createRouter({
   history: createHashHistory(),
   routeTree: root.addChildren(
-    paths.map((path) => createRoute({ getParentRoute: () => root, path, component: () => null })),
+    views.map(({ path, component }) =>
+      createRoute({ getParentRoute: () => root, path, component }),
+    ),
   ),
 });
 createRoot(document.getElementById("root")).render(<RouterProvider router={router} />);
@@ -121,7 +130,8 @@ function Page({ p, model, guide = false }) {
 }
 function App() {
   const navigate = useNavigate(),
-    mode = Math.max(0, paths.indexOf(useLocation().pathname));
+    view = useMatches({ select: (matches) => matches.at(-1).routeId }),
+    printing = view === "/print";
   const [projects, store] = useState(initial),
     [modal, show] = useState(""),
     [pending, setPending] = useState(null),
@@ -137,7 +147,7 @@ function App() {
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
   }, []);
-  const desktop = wide && mode === 0;
+  const desktop = wide && !printing;
   const libraryDrag = useRef();
   const directory = useRef(),
     draftImport = useRef(),
@@ -169,7 +179,7 @@ function App() {
       view = list.getBoundingClientRect();
     if (box.right > view.right || box.left < view.left) list.scrollLeft += box.left - view.left - 6;
     if (box.bottom > view.bottom || box.top < view.top) list.scrollTop += box.top - view.top - 6;
-  }, [index, mode, p.id, faces.length, ready]);
+  }, [index, printing, p.id, faces.length, ready]);
 
   useLayoutEffect(() => {
     if (restoredFocus.current == null) return;
@@ -182,7 +192,7 @@ function App() {
   const { forget, record, undo, redo, canUndo, canRedo } = useHistory(
     p,
     change,
-    mode === 0 && !modal,
+    !printing && !modal,
     (restored) => {
       setSelection(null);
       const row = document.activeElement?.closest("#rows .row");
@@ -220,7 +230,7 @@ function App() {
     else change(patch);
   }
   const swapFrom =
-    pending && mode === 0 && pending.id === p.id && pending.index < faces.length ? pending : null;
+    pending && view === "/" && pending.id === p.id && pending.index < faces.length ? pending : null;
   useEffect(() => {
     if (!pending && !selection) return;
     function cancel(e) {
@@ -235,7 +245,7 @@ function App() {
   useEffect(() => {
     setPending(null);
     setHover(null);
-  }, [mode, n, p.id, modal]);
+  }, [view, n, p.id, modal]);
   useLayoutEffect(() => {
     if (!pending) return;
     const source = faces[pending.index];
@@ -263,10 +273,13 @@ function App() {
   }
   useEffect(() => {
     setSelection(null);
+  }, [view]);
+  useEffect(() => {
+    setSelection(null);
     cancelDraft();
     show((value) => (value === "photo" || value === "Select photo" ? "" : value));
     setTargets([]);
-  }, [index, mode, p.id, faces.length]);
+  }, [index, p.id, faces.length]);
   function cancelDraft() {
     const imported = draftImport.current;
     draftImport.current = null;
@@ -315,7 +328,7 @@ function App() {
     clearTimeout(hold.current?.timer);
     hold.current = null;
   }
-  useEffect(() => cancelHold, [mode, modal, index, p.id]);
+  useEffect(() => cancelHold, [view, modal, index, p.id]);
   function tileControls(i) {
     return {
       ...desktopEvents(i),
@@ -372,7 +385,7 @@ function App() {
     return null;
   }
   const latest = useRef();
-  latest.current = { p, record, modal, undo, cancelDraft };
+  latest.current = { p, record, modal, undo, cancelDraft, view };
   // Native modal dialogs make every element outside them inert. Move the
   // shared toast host without remounting Sonner or losing pending actions.
   const [toastHost] = useState(() => document.createElement("div"));
@@ -454,8 +467,8 @@ function App() {
     }
   }, [faces]);
   if (!ready) return <div className="loading">Opening Foldlet…</div>;
-  function go(i) {
-    navigate({ to: paths[i] });
+  function showDesign() {
+    if (view !== "/") navigate({ to: "/" });
     if (matchMedia("(max-width:680px)").matches) window.scrollTo(0, 0);
   }
   function commitImport(start, updated) {
@@ -521,7 +534,7 @@ function App() {
           (result.length > 1 ? "s" : "") +
           (list.length > limit ? " · first " + limit + " files used" : ""),
       );
-      go(0);
+      if (latest.current.view === view) showDesign();
     } catch {
       toast.error("Could not save the image. Check the file format and browser storage.");
     }
@@ -562,8 +575,9 @@ function App() {
     try {
       const data = { ...reset, id: item.file ? crypto.randomUUID() : item.id, name: item.name };
       const image = item.img ? { ...data, img: item.img } : await decode(data, item.file);
-      if (!commitImport(index, assign(face, ids, image)) && item.file)
-        await discardImports([image]);
+      if (commitImport(index, assign(face, ids, image))) {
+        if (view === "/preview" && latest.current.view === view) showDesign();
+      } else if (item.file) await discardImports([image]);
     } catch {
       toast.error("Could not place this photo. Try another image.");
     }
@@ -671,7 +685,7 @@ function App() {
     setFolder([]);
     store([next, ...projects.filter((a) => a.id !== next.id)]);
     show("");
-    go(0);
+    showDesign();
   }
   return (
     <>
@@ -690,7 +704,7 @@ function App() {
           <Folder />
           <span title={p.name}>{p.name}</span>
         </button>
-        {mode === 0 && (
+        {!printing && (
           <div className="history">
             <button title="Undo" aria-label="Undo" disabled={!canUndo} onClick={undo}>
               <Undo2 />
@@ -736,7 +750,7 @@ function App() {
               className="mobileMore"
               aria-label="Face options"
               onClick={() => {
-                go(0);
+                showDesign();
                 show("Face options");
               }}
             >
@@ -776,7 +790,7 @@ function App() {
                       title={inactive ? "Inactive face · Edit" : "Edit face"}
                       onClick={() => {
                         change({ index: i });
-                        go(0);
+                        showDesign();
                       }}
                     >
                       <Photo face={a} thumb />
@@ -795,7 +809,7 @@ function App() {
                       aria-label={"Face " + (i + 1) + " options"}
                       onClick={() => {
                         change({ index: i });
-                        go(0);
+                        showDesign();
                         show("Face options");
                       }}
                     >
@@ -811,13 +825,13 @@ function App() {
               title="Add face"
               onClick={() => {
                 addFace();
-                go(0);
+                showDesign();
               }}
             >
               <Plus />
             </button>
           </div>
-          {mode === 0 && !desktop && <PhotoActions {...actions} />}
+          {!printing && !desktop && <PhotoActions {...actions} />}
           <input
             ref={directory}
             type="file"
@@ -834,205 +848,42 @@ function App() {
             Saved on this device
           </div>
         </aside>
-        <section id="stage" data-edit={mode === 0}>
-          <nav>
-            {[Hexagon, Box, Printer].map((Icon, i) => (
-              <button
-                key={i}
-                aria-pressed={mode === i}
-                className={mode === i ? "active" : ""}
-                onClick={() => go(i)}
-              >
+        <section id="stage" data-workspace={!printing}>
+          <nav aria-label="Workspace">
+            {views.map(({ path, label, Icon }) => (
+              <Link key={path} to={path} activeOptions={{ exact: true }} resetScroll={false}>
                 <Icon />
-                {["Design", "3D preview", "Print"][i]}
-              </button>
+                {label}
+              </Link>
             ))}
           </nav>
-          {mode === 1 ? (
-            <Preview
-              key={p.id + n + ":" + index}
-              model={model}
-              faces={faces}
-              index={index < n ? index : 0}
-            />
-          ) : (
-            <>
-              <div className="space">
-                {mode === 2 ? (
-                  size.fits ? (
-                    <Page p={p} model={model} />
-                  ) : (
-                    <div className="invalidSize">
-                      Choose a diameter that fits the paper or select Fit.
-                    </div>
-                  )
-                ) : (
-                  <div className="editor">
-                    <div className="cropArea">
-                      <div id="object">
-                        <Photo
-                          id="hex"
-                          {...tileControls()}
-                          face={{
-                            ...face,
-                            highlight:
-                              hover == null || selection?.includes(hover)
-                                ? (selection ?? active)
-                                : members(face, hover),
-                            selecting: !!selection,
-                          }}
-                          aria-label="Select a triangle. Hold or Shift-click for multiple selection."
-                        />
-                      </div>
-                      {!selection && (
-                        <div className="floating glass">
-                          {swapFrom ? (
-                            <>
-                              <strong role="status">Tap a destination triangle</strong>
-                              <button onClick={() => setPending(null)}>
-                                <X />
-                                Cancel
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <strong>Face {index + 1}</strong>
-                              {!f.empty && (
-                                <button
-                                  onClick={openEditor}
-                                  title="Edit photo"
-                                  aria-label="Edit photo"
-                                >
-                                  <Pencil /> Edit
-                                </button>
-                              )}
-                              {active.length > 1 ? (
-                                <button
-                                  onClick={() =>
-                                    updateFace({
-                                      ...face,
-                                      tiles: face.tiles.map((t, i) =>
-                                        active.includes(i) ? { ...t, group: undefined } : t,
-                                      ),
-                                    })
-                                  }
-                                >
-                                  Ungroup
-                                </button>
-                              ) : (
-                                !f.empty && (
-                                  <button
-                                    onClick={() =>
-                                      setPending({ index, tile, id: p.id, photo: face.tiles[tile] })
-                                    }
-                                  >
-                                    <ArrowLeftRight />
-                                    Swap
-                                  </button>
-                                )
-                              )}
-                              <button onClick={() => choose(active)}>
-                                {f.empty ? <ImagePlus /> : <ImageUp />}
-                                {f.empty ? "Select photo" : "Replace"}
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    {selection && (
-                      <div className="multiBar">
-                        <button aria-label="Cancel selection" onClick={() => setSelection(null)}>
-                          <X />
-                        </button>
-                        <strong aria-live="polite">{selection.length}/6</strong>
-                        <button
-                          onClick={() =>
-                            setSelection(
-                              selection.length === 6
-                                ? []
-                                : [...selection, ...allTiles.filter((i) => !selection.includes(i))],
-                            )
-                          }
-                        >
-                          {selection.length === 6 ? "Deselect all" : "Select all"}
-                        </button>
-                        {canGroup && <button onClick={groupSelection}>Group</button>}
-                        <button
-                          className="primary"
-                          disabled={!selection.length}
-                          onClick={() => choose(selection)}
-                        >
-                          <ImagePlus />
-                          Select photo
-                        </button>
-                      </div>
-                    )}
-                    <div className="tiles" aria-label="Triangles" role="group">
-                      {face.tiles.map((t, i) => {
-                        const ids = members(face, i);
-                        if (i !== ids[0]) return null;
-                        return (
-                          <div key={i} className={ids.length > 1 ? "tileGroup" : "tileSingle"}>
-                            {ids.map((j) => (
-                              <button
-                                key={j}
-                                title={"Triangle " + (j + 1)}
-                                aria-label={"Triangle " + (j + 1)}
-                                aria-pressed={(selection ?? active).includes(j)}
-                                data-tile={j}
-                                {...tileControls(j)}
-                              >
-                                {face.tiles[j].empty ? (
-                                  <Plus />
-                                ) : (
-                                  <Photo face={face.tiles[j]} thumb wedge={j} />
-                                )}
-                                <span>{j + 1}</span>
-                              </button>
-                            ))}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {!selection && (
-                      <span id="hint">
-                        {index >= n
-                          ? "Inactive face · Excluded from preview and print"
-                          : desktop
-                            ? "Shift-click to select multiple · Double-click to edit"
-                            : "Hold a triangle to select multiple"}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-              {mode === 2 && (
-                <div id="footer">
-                  <PrintSize project={p} change={change} />
-                  <div className="printActions">
-                    <button
-                      id="go"
-                      className="primary"
-                      disabled={!size.fits}
-                      onClick={() => window.print()}
-                    >
-                      <Printer /> Print / Save PDF
-                    </button>
-                    <button id="download" disabled={!size.fits} onClick={download}>
-                      <Download />
-                      {size.pages.length > 1 ? "JPEGs (ZIP)" : "JPEG"}
-                    </button>
-                  </div>
-                  <small>
-                    {formats[format][4]
-                      ? "At dm, order the matching JPEG size without cropping."
-                      : "Print one-sided at 100%. Turn off cropping, headers and footers."}
-                  </small>
-                </div>
-              )}
-            </>
-          )}
+          <Workspace.Provider
+            value={{
+              p,
+              model,
+              desktop,
+              face,
+              hover,
+              selection,
+              active,
+              tileControls,
+              swapFrom,
+              setPending,
+              f,
+              openEditor,
+              updateFace,
+              tile,
+              choose,
+              setSelection,
+              canGroup,
+              groupSelection,
+              size,
+              change,
+              download,
+            }}
+          >
+            <Outlet />
+          </Workspace.Provider>
         </section>
         {desktop && (
           <Library
@@ -1197,7 +1048,7 @@ function App() {
               edit={(i) => {
                 change({ index: i });
                 show("");
-                go(0);
+                showDesign();
               }}
               remove={deleteFace}
             />
@@ -1310,5 +1161,210 @@ function Tile({ file, select }) {
     <button onClick={select}>
       <img loading="lazy" src={url} alt={file.name} />
     </button>
+  );
+}
+
+function DesignView() {
+  const {
+    p,
+    desktop,
+    face,
+    hover,
+    selection,
+    active,
+    tileControls,
+    swapFrom,
+    setPending,
+    f,
+    openEditor,
+    updateFace,
+    tile,
+    choose,
+    setSelection,
+    canGroup,
+    groupSelection,
+  } = React.useContext(Workspace);
+  const { index, n } = p;
+  return (
+    <div className="space">
+      <div className="editor">
+        <div className="cropArea">
+          <div id="object">
+            <Photo
+              id="hex"
+              {...tileControls()}
+              face={{
+                ...face,
+                highlight:
+                  hover == null || selection?.includes(hover)
+                    ? (selection ?? active)
+                    : members(face, hover),
+                selecting: !!selection,
+              }}
+              aria-label="Select a triangle. Hold or Shift-click for multiple selection."
+            />
+          </div>
+          {!selection && (
+            <div className="floating glass">
+              {swapFrom ? (
+                <>
+                  <strong role="status">Tap a destination triangle</strong>
+                  <button onClick={() => setPending(null)}>
+                    <X />
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <strong>Face {index + 1}</strong>
+                  {!f.empty && (
+                    <button onClick={openEditor} title="Edit photo" aria-label="Edit photo">
+                      <Pencil /> Edit
+                    </button>
+                  )}
+                  {active.length > 1 ? (
+                    <button
+                      onClick={() =>
+                        updateFace({
+                          ...face,
+                          tiles: face.tiles.map((t, i) =>
+                            active.includes(i) ? { ...t, group: undefined } : t,
+                          ),
+                        })
+                      }
+                    >
+                      Ungroup
+                    </button>
+                  ) : (
+                    !f.empty && (
+                      <button
+                        onClick={() =>
+                          setPending({ index, tile, id: p.id, photo: face.tiles[tile] })
+                        }
+                      >
+                        <ArrowLeftRight />
+                        Swap
+                      </button>
+                    )
+                  )}
+                  <button onClick={() => choose(active)}>
+                    {f.empty ? <ImagePlus /> : <ImageUp />}
+                    {f.empty ? "Select photo" : "Replace"}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+        {selection && (
+          <div className="multiBar">
+            <button aria-label="Cancel selection" onClick={() => setSelection(null)}>
+              <X />
+            </button>
+            <strong aria-live="polite">{selection.length}/6</strong>
+            <button
+              onClick={() =>
+                setSelection(
+                  selection.length === 6
+                    ? []
+                    : [...selection, ...allTiles.filter((i) => !selection.includes(i))],
+                )
+              }
+            >
+              {selection.length === 6 ? "Deselect all" : "Select all"}
+            </button>
+            {canGroup && <button onClick={groupSelection}>Group</button>}
+            <button
+              className="primary"
+              disabled={!selection.length}
+              onClick={() => choose(selection)}
+            >
+              <ImagePlus />
+              Select photo
+            </button>
+          </div>
+        )}
+        <div className="tiles" aria-label="Triangles" role="group">
+          {face.tiles.map((t, i) => {
+            const ids = members(face, i);
+            if (i !== ids[0]) return null;
+            return (
+              <div key={i} className={ids.length > 1 ? "tileGroup" : "tileSingle"}>
+                {ids.map((j) => (
+                  <button
+                    key={j}
+                    title={"Triangle " + (j + 1)}
+                    aria-label={"Triangle " + (j + 1)}
+                    aria-pressed={(selection ?? active).includes(j)}
+                    data-tile={j}
+                    {...tileControls(j)}
+                  >
+                    {face.tiles[j].empty ? (
+                      <Plus />
+                    ) : (
+                      <Photo face={face.tiles[j]} thumb wedge={j} />
+                    )}
+                    <span>{j + 1}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+        {!selection && (
+          <span id="hint">
+            {index >= n
+              ? "Inactive face · Excluded from preview and print"
+              : desktop
+                ? "Shift-click to select multiple · Double-click to edit"
+                : "Hold a triangle to select multiple"}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+function PreviewView() {
+  const { p, model } = React.useContext(Workspace);
+  const { faces, n, index } = p;
+  return (
+    <Preview
+      key={p.id + n + ":" + index}
+      model={model}
+      faces={faces}
+      index={index < n ? index : 0}
+    />
+  );
+}
+function PrintView() {
+  const { p, model, size, change, download } = React.useContext(Workspace);
+  const { format } = p;
+  return (
+    <>
+      <div className="space">
+        {size.fits ? (
+          <Page p={p} model={model} />
+        ) : (
+          <div className="invalidSize">Choose a diameter that fits the paper or select Fit.</div>
+        )}
+      </div>
+      <div id="footer">
+        <PrintSize project={p} change={change} />
+        <div className="printActions">
+          <button id="go" className="primary" disabled={!size.fits} onClick={() => window.print()}>
+            <Printer /> Print / Save PDF
+          </button>
+          <button id="download" disabled={!size.fits} onClick={download}>
+            <Download />
+            {size.pages.length > 1 ? "JPEGs (ZIP)" : "JPEG"}
+          </button>
+        </div>
+        <small>
+          {formats[format][4]
+            ? "At dm, order the matching JPEG size without cropping."
+            : "Print one-sided at 100%. Turn off cropping, headers and footers."}
+        </small>
+      </div>
+    </>
   );
 }
