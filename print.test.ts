@@ -35,6 +35,10 @@ try {
   async function checkSides(n: number, tape: boolean) {
     const canvases = page.locator(".chainSides canvas");
     await canvases.first().waitFor();
+    assert.deepEqual(await page.locator(".chainSides figcaption").allTextContents(), [
+      "Before folding",
+      "Flip over",
+    ]);
     const codes = await canvases.evaluateAll((items) =>
       items.map((item) => item.getAttribute("data-codes")!.trim().split(" ")),
     );
@@ -141,6 +145,10 @@ try {
       }
       if (i < 3) {
         const copy = text.join(" ");
+        if (i === 0) {
+          assert(copy.includes("Before folding Flip over"));
+          assert.equal(copy.includes("Both 1 and 1' start photo side up"), name === "Taping");
+        }
         if (i === 0 && name === "Taping") assert(copy.includes("Keep 1 and 1' separate"));
         assert(
           copy.includes(

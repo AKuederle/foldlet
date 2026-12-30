@@ -73,7 +73,7 @@ export function instructions(project: Project, model: Model) {
   const chain: Step[] = [
     [
       tape || !joins.length ? "Check the chain" : "Join the pieces",
-      `Start with the front facing up and 1 on the left. ` +
+      `Start as shown under “Before folding”, with 1 on the left. ` +
         (!tape && joins.length ? `Tape ${joins.join(" and ")} edge to edge. ` : "") +
         "Leave both ends free.",
     ],
@@ -136,7 +136,11 @@ export function instructions(project: Project, model: Model) {
       "Lay the hexagon flat again. Check that no tape or glue is holding two layers together where they should separate. Bend any stiff folds back and forth, then try again.",
     ],
   );
-  return { prep, chain, folds, pairCaption };
+  const orientation =
+    tape && n === 3
+      ? "Both 1 and 1′ start photo side up. Folding brings their blank backs together."
+      : "Flip the chain top to bottom to check the other side.";
+  return { prep, chain, folds, pairCaption, orientation };
 }
 
 // The same initial state and corner numbering drive the interactive preview.
@@ -281,4 +285,4 @@ export function chainDiagrams(project: Project, model: Model) {
     return canvas;
   });
 }
-export const chainCaptions = ["Front", "Back", "After step 3", "After step 4"];
+export const chainCaptions = ["Before folding", "Flip over", "After step 3", "After step 4"];

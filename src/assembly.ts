@@ -85,15 +85,10 @@ export async function assemblyPdf(project: Project, model: Model) {
     }
     return { text, map, page };
   }
-  const { prep, chain, folds, pairCaption } = instructions(project, model);
+  const { prep, chain, folds, pairCaption, orientation } = instructions(project, model);
   const views = await Promise.all(chainDiagrams(project, model).map(embed));
   for (const [heading, caption, diagram, steps] of [
-    [
-      "Match the photos",
-      "Use the maps from page 4 to cut your prints. Flip the chain top to bottom to check the back.",
-      "pairs",
-      prep,
-    ],
+    ["Match the photos", "Print maps start on page 4. " + orientation, "pairs", prep],
     [
       "Fold the chain",
       "Start on the left. Carry the entire free end with each fold.",
@@ -107,8 +102,10 @@ export async function assemblyPdf(project: Project, model: Model) {
     if (diagram === "pairs") {
       for (const i of [0, 1]) {
         const top = 117 + i * 104;
-        text(chainCaptions[i], margin, top + 51, 11, bold);
-        await map(views[i], margin + 38, top, inner - 38, 98);
+        chainCaptions[i]
+          .split(" ")
+          .forEach((word, line) => text(word, margin, top + 45 + line * 13, 11, bold));
+        await map(views[i], margin + 45, top, inner - 45, 98);
       }
     } else if (diagram === "chain") {
       for (const i of [0, 2, 3]) {

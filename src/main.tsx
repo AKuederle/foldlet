@@ -1539,7 +1539,7 @@ function PreviewView() {
   );
 }
 function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boolean }) {
-  const { prep, chain, folds, pairCaption } = instructions(p, model);
+  const { prep, chain, folds, pairCaption, orientation } = instructions(p, model);
   const diagram = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
   const sides = useRef<HTMLDivElement>(null);
@@ -1582,7 +1582,7 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
         </p>
       )}
       <h3>Match the photos</h3>
-      <p>Flip the chain top to bottom to check the back.</p>
+      <p>{orientation}</p>
       {diagrams(true)}
       {fits && (
         <>
