@@ -41,7 +41,6 @@ import {
   projectPhotos,
   photoKey,
   clearPhoto,
-  create,
   decode,
   discardImports,
   initial,
@@ -69,9 +68,11 @@ import { design } from "./model";
 import { FaceOrder } from "./FaceOrder";
 import { arrayMove } from "@dnd-kit/sortable";
 import { Preview } from "./Preview";
+import { Setup } from "./Setup";
 import "./style.css";
 import "./design-polish.css";
 import "./tools-polish.css";
+import "./setup.css";
 
 const Workspace = React.createContext(null);
 const root = createRootRoute({ component: App, notFoundComponent: DesignView });
@@ -138,18 +139,47 @@ function reportSaveError(error, message) {
     });
   } else toast.error(message);
 }
+function Brand() {
+  return (
+    <div className="brand">
+      <svg width="37" height="40" viewBox="0 0 36 40" aria-hidden="true">
+        <path fill="#ff5429" d="M1 10 18 0 35 10 18 20 18 40 1 30Z" />
+        <path fill="#ff9567" d="M1 10 18 20 35 10 18 0Z" />
+        <path fill="#ff592c" d="M1 10 18 0 18 20Z" />
+        <path fill="#c93611" d="M18 20 35 10 35 30 18 40Z" />
+        <path fill="#ff7448" d="M18 20 35 30 18 40Z" />
+      </svg>{" "}
+      fotoflex
+    </div>
+  );
+}
 function App() {
+  const [projects, store] = useState(initial);
+  const [folder, setFolder] = useState([]);
+  const uploads = usePhotoUpload(projects[0], store);
+  function start(project, files, folder) {
+    setFolder(folder);
+    store((all) => [project, ...all]);
+    if (files.length) uploads.upload(files, project);
+  }
+  if (!projects.length)
+    return (
+      <div className="welcome">
+        <Setup brand={<Brand />} start={start} />
+      </div>
+    );
+  return <Editor {...{ projects, store, folder, setFolder, uploads, start }} />;
+}
+function Editor({ projects, store, folder, setFolder, uploads, start }) {
   const navigate = useNavigate(),
     view = useMatches({ select: (matches) => matches.at(-1).routeId }),
     printing = view === "/print";
-  const [projects, store] = useState(initial),
-    [modal, show] = useState(""),
+  const [modal, show] = useState(""),
     [pending, setPending] = useState(null),
     [selection, setSelection] = useState(null),
     [draft, setDraft] = useState(null),
     [targets, setTargets] = useState([]),
-    [hover, setHover] = useState(null),
-    [folder, setFolder] = useState([]);
+    [hover, setHover] = useState(null);
   const [wide, setWide] = useState(() => matchMedia("(min-width: 961px)").matches);
   useEffect(() => {
     const mq = matchMedia("(min-width: 961px)");
@@ -214,7 +244,7 @@ function App() {
       restoredFocus.current = next >= 0 ? next : Math.min(pos, restored.length - 1);
     },
   );
-  const actions = { ...usePhotoUpload(p, store), manage: () => show("Project photos") };
+  const actions = { ...uploads, manage: () => show("Project photos") };
   const [deleting, setDeleting] = useState(false);
   async function removePhoto(item) {
     setDeleting(true);
@@ -480,7 +510,7 @@ function App() {
   useEffect(() => {
     if (undoToast != null) return () => toast.dismiss(undoToast);
   }, [undoToast]);
-  if (!ready) return <div className="loading">Opening Foldlet…</div>;
+  if (!ready) return <div className="loading">Opening fotoflex…</div>;
   function showDesign() {
     if (view !== "/") navigate({ to: "/" });
     if (matchMedia("(max-width:680px)").matches) window.scrollTo(0, 0);
@@ -704,16 +734,7 @@ function App() {
   return (
     <>
       <header>
-        <div className="brand">
-          <svg width="37" height="40" viewBox="0 0 36 40" aria-hidden="true">
-            <path fill="#ff5429" d="M1 10 18 0 35 10 18 20 18 40 1 30Z" />
-            <path fill="#ff9567" d="M1 10 18 20 35 10 18 0Z" />
-            <path fill="#ff592c" d="M1 10 18 0 18 20Z" />
-            <path fill="#c93611" d="M18 20 35 10 35 30 18 40Z" />
-            <path fill="#ff7448" d="M18 20 35 30 18 40Z" />
-          </svg>{" "}
-          Foldlet
-        </div>
+        <Brand />
         <button className="project" onClick={() => show("Projects")}>
           <Folder />
           <span title={p.name}>{p.name}</span>
@@ -924,12 +945,23 @@ function App() {
         onCancel={(e) => (deleting ? e.preventDefault() : show(""))}
         aria-label={modal}
       >
-        <div className="between">
-          <h2>{modal === "Face options" ? "Edit faces" : modal}</h2>
-          <button title="Close" disabled={deleting} onClick={() => show("")}>
-            <X />
-          </button>
-        </div>
+        {modal === "New project" ? (
+          <Setup
+            cancel={() => show("Projects")}
+            start={(...args) => {
+              start(...args);
+              show("");
+              showDesign();
+            }}
+          />
+        ) : (
+          <div className="between">
+            <h2>{modal === "Face options" ? "Edit faces" : modal}</h2>
+            <button title="Close" disabled={deleting} onClick={() => show("")}>
+              <X />
+            </button>
+          </div>
+        )}
         <div id="body">
           {modal === "Select photo" && (
             <>
@@ -1062,25 +1094,10 @@ function App() {
                   <span>{a.n} faces</span>
                 </button>
               ))}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const name = e.target.elements.project.value.trim();
-                  if (name) chooseProject(create(name));
-                }}
-              >
-                <input
-                  required
-                  name="project"
-                  aria-label="New project name"
-                  placeholder="New project name"
-                  maxLength="60"
-                />
-                <Button>
-                  <Plus />
-                  Create
-                </Button>
-              </form>
+              <Button onClick={() => show("New project")}>
+                <Plus />
+                New project
+              </Button>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

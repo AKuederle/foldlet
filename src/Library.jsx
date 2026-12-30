@@ -34,7 +34,7 @@ export function Thumbnail({ item }) {
 
 export function usePhotoUpload(project, store) {
   const [uploads, setUploads] = useState(0);
-  async function upload(list) {
+  async function upload(list, target = project) {
     const images = [...list].filter((f) => f.type.startsWith("image/"));
     if (!images.length) return toast.error("Choose image files to add.");
     setUploads((n) => n + 1);
@@ -61,7 +61,7 @@ export function usePhotoUpload(project, store) {
         );
       if (added.length) {
         store((all) =>
-          all.map((p) => (p.id === project.id ? { ...p, library: [...added, ...p.library] } : p)),
+          all.map((p) => (p.id === target.id ? { ...p, library: [...added, ...p.library] } : p)),
         );
         if (rejected)
           toast.warning(
@@ -218,7 +218,7 @@ export function Library({ project, actions, folder, clear, drag, apply, active }
               draggable
               onDragStart={(e) => {
                 drag.current = item;
-                e.dataTransfer.setData("application/x-foldlet", "photo");
+                e.dataTransfer.setData("application/x-fotoflex", "photo");
                 e.dataTransfer.effectAllowed = "copy";
               }}
               onDragEnd={() => {

@@ -1,3 +1,4 @@
+import { seedSixFaces } from "./test-workspace.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { design, choices, pinch, flip } from "./src/model.js";
@@ -65,6 +66,7 @@ try {
   p.setDefaultTimeout(8000);
   const errors = [];
   p.on("pageerror", (error) => errors.push(error));
+  await seedSixFaces(p);
   await p.goto(url);
   await p.waitForSelector("#hex");
 
@@ -217,6 +219,7 @@ try {
   const rmErrors = [];
   rmPage.on("pageerror", (error) => rmErrors.push(error));
   await rmPage.goto(url);
+  await rmPage.getByRole("button", { name: "Open example" }).click();
   await rmPage.waitForSelector("#hex");
   await rmPage.getByText("3D preview", { exact: true }).click();
   await rmPage.waitForSelector(".preview canvas");

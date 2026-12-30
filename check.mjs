@@ -47,7 +47,7 @@ import {
   formats,
   formatGroups,
 } from "./src/print.js";
-import { create, initial, save } from "./src/projects.js";
+import { create, example, initial, save } from "./src/projects.js";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.js";
 import {
   blankFace,
@@ -148,17 +148,36 @@ for (const n of [3, 4, 6]) {
     assert.equal(wedgeAt({ x: center[0], y: center[1] }), (pic.sector + 2) % 6);
   }
 }
-const project = create("Samples");
-assert.equal(project.faces.length, 6);
-for (const face of project.faces) {
+for (const n of [3, 4, 6]) {
+  const blank = create("Blank", n);
+  assert.equal(blank.faces.length, n);
+  assert.equal(blank.n, n);
+  assert.deepEqual(blank.library, []);
+  assert(blank.faces.every((f) => f.tiles.every((t) => t.empty)));
+}
+const project = example();
+assert.equal(project.n, 3);
+assert.equal(project.faces.length, 4);
+assert.equal(new Set(project.faces[1].tiles.map((t) => t.name)).size, 6);
+assert.deepEqual(
+  project.faces.map((f) => allTiles.map((i) => members(f, i).length)),
+  [
+    [6, 6, 6, 6, 6, 6],
+    [1, 1, 1, 1, 1, 1],
+    [3, 3, 3, 2, 2, 1],
+    [2, 2, 2, 2, 2, 2],
+  ],
+);
+{
+  const face = project.faces[0];
   assert.deepEqual(Object.keys(face).sort(), ["selected", "tiles"]);
   assert.deepEqual(members(face, 0), allTiles);
   face.tiles.forEach((t, i) => {
     const c = centerOf(i);
     assert.equal(wedgeAt(c), i);
     assert.equal(t.zoom, 200);
-    assert.equal(t.x, -c.x);
-    assert.equal(t.y, -c.y);
+    assert(Math.abs(t.x + c.x) < 1e-10);
+    assert(Math.abs(t.y + c.y) < 1e-10);
   });
 }
 const face = project.faces[0];
@@ -176,7 +195,7 @@ assert.deepEqual(members(moved[0], 0), [0, 2, 3, 5]);
 assert.deepEqual(exchange(moved, b, a)[0].tiles, second.tiles);
 
 // The browser serializes local framing and group membership, never decoded images.
-const storage = new Map([["foldlet.projects", '[{"name":"old"}]']]);
+const storage = new Map([["fotoflex.projects", '[{"name":"old"}]']]);
 Object.defineProperty(globalThis, "localStorage", {
   configurable: true,
   value: {
@@ -184,7 +203,7 @@ Object.defineProperty(globalThis, "localStorage", {
     getItem: (key) => storage.get(key) ?? null,
   },
 });
-assert.equal(initial()[0].faces.length, 6);
+assert.deepEqual(initial(), []);
 await save([
   {
     ...project,
@@ -192,8 +211,8 @@ await save([
   },
 ]);
 assert.deepEqual(initial(), JSON.parse(JSON.stringify([project])));
-assert(storage.has("foldlet.workspace"));
-assert.equal(storage.get("foldlet.projects"), '[{"name":"old"}]');
+assert(storage.has("fotoflex.workspace"));
+assert.equal(storage.get("fotoflex.projects"), '[{"name":"old"}]');
 delete globalThis.localStorage;
 
 // A six-triangle group uses the same framing as any smaller selection.

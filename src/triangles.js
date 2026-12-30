@@ -10,14 +10,22 @@ export function fillFaces(faces, n) {
   return [...faces, ...Array.from({ length: n - faces.length }, blankFace)];
 }
 
-// Each sample starts as a single six-triangle group, centered at 100%.
-// The local tile frame is half the width of the full group.
-export function sampleFace(sample) {
-  const group = crypto.randomUUID();
-  const tiles = allTiles.map((i) => {
-    const center = centerOf(i);
-    return { ...sample, group, zoom: 200, x: -center.x, y: -center.y };
-  });
+// Consecutive runs share a centered crop in face coordinates.
+export function sampleFace(...runs) {
+  const tiles = [];
+  for (const [sample, count] of runs) {
+    if (count === 1) {
+      tiles.push({ ...sample });
+      continue;
+    }
+    const group = crypto.randomUUID();
+    const indices = allTiles.slice(tiles.length, tiles.length + count);
+    const mid = centerOf(indices);
+    for (const i of indices) {
+      const c = centerOf(i);
+      tiles.push({ ...sample, group, zoom: 200, x: mid.x - c.x, y: mid.y - c.y });
+    }
+  }
   return { selected: 0, tiles };
 }
 

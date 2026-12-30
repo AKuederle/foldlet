@@ -13,6 +13,7 @@ try {
     const errors = [];
     p.on("pageerror", (e) => errors.push(e));
     await p.goto(url);
+    await p.getByRole("button", { name: "Open example" }).click();
     await p.waitForSelector("#hex");
     const layout = () =>
       p.evaluate(() =>
@@ -60,7 +61,7 @@ try {
       await p.waitForSelector("#hex");
       assert.equal(
         await p.evaluate(
-          () => JSON.parse(localStorage["foldlet.workspace"])[0].faces[0].tiles[0].name,
+          () => JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].tiles[0].name,
         ),
         "Forest.jpg",
       );
@@ -87,7 +88,7 @@ try {
       await p.evaluate(() => window.finishDecode());
       await p.waitForFunction(
         () =>
-          JSON.parse(localStorage["foldlet.workspace"])[0].faces[0].tiles[0].name === "async.jpg",
+          JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].tiles[0].name === "async.jpg",
       );
       assert(await p.locator("#layout canvas").isVisible());
       const tab = await p.context().newPage();
@@ -95,12 +96,12 @@ try {
       await tab.waitForSelector("#layout canvas");
       await p.locator("#layout-diameter").fill("42");
       await p.waitForFunction(
-        () => JSON.parse(localStorage["foldlet.workspace"])[0].diameter === 42,
+        () => JSON.parse(localStorage["fotoflex.workspace"])[0].diameter === 42,
       );
       await tab.locator("#layout-diameter").fill("45");
       await tab.getByText(/Another tab changed/).waitFor({ timeout: 4000 });
       assert.equal(
-        await tab.evaluate(() => JSON.parse(localStorage["foldlet.workspace"])[0].diameter),
+        await tab.evaluate(() => JSON.parse(localStorage["fotoflex.workspace"])[0].diameter),
         42,
       );
       await tab.locator("#layout-diameter").fill("42");
@@ -109,15 +110,15 @@ try {
       await tab.waitForSelector("#hex");
       await p.locator("#layout-diameter").fill("41");
       await p.waitForFunction(
-        () => JSON.parse(localStorage["foldlet.workspace"])[0].diameter === 41,
+        () => JSON.parse(localStorage["fotoflex.workspace"])[0].diameter === 41,
       );
       const storedFiles = () =>
         tab.evaluate(() =>
           navigator.locks.request(
-            "foldlet.workspace",
+            "fotoflex.workspace",
             () =>
               new Promise((resolve) => {
-                const req = indexedDB.open("foldlet");
+                const req = indexedDB.open("fotoflex");
                 req.onsuccess = () => {
                   const keys = req.result.transaction("photos").objectStore("photos").getAllKeys();
                   keys.onsuccess = () => {
