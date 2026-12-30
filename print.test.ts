@@ -11,6 +11,10 @@ try {
     const proto = CanvasRenderingContext2D.prototype,
       draw = proto.fillText;
     proto.fillText = function (text, x, y, ...rest) {
+      if (/^\d+′?$/.test(text)) {
+        const { e, f } = this.getTransform();
+        this.canvas.dataset.centers = (this.canvas.dataset.centers ?? "") + e + "," + f + " ";
+      }
       this.canvas.dataset.codes = (this.canvas.dataset.codes ?? "") + text + " ";
       if (this.canvas.width === 1600 && this.canvas.height === 780) {
         const { x: u, y: v } = this.getTransform().transformPoint({ x, y });
@@ -35,6 +39,21 @@ try {
       items.map((item) => item.getAttribute("data-codes")!.trim().split(" ")),
     );
     assert.equal(codes.length, 2);
+    const [front, back] = await canvases.evaluateAll((items) =>
+      items.map((item) => ({
+        height: (item as HTMLCanvasElement).height,
+        points: item
+          .getAttribute("data-centers")!
+          .trim()
+          .split(" ")
+          .map((p) => p.split(",").map(Number)),
+      })),
+    );
+    assert.equal(front.points.length, 3 * n + Number(tape));
+    for (const [i, [x, y]] of front.points.entries()) {
+      const [u, v] = back.points[i];
+      assert(Math.abs(x - u) < 1 && Math.abs(y + v - front.height) < 1);
+    }
     for (const [side, labels] of codes.entries()) {
       assert.equal(labels.length, 2 * (3 * n + Number(tape)));
       for (let i = 0; i < 3 * n; i++)
