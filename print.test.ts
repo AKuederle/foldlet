@@ -16,25 +16,12 @@ try {
         this.canvas.dataset.centers = (this.canvas.dataset.centers ?? "") + e + "," + f + " ";
       }
       this.canvas.dataset.codes = (this.canvas.dataset.codes ?? "") + text + " ";
-      if (this.canvas.width === 1600 && this.canvas.height === 780) {
-        const { x: u, y: v } = this.getTransform().transformPoint({ x, y });
-        const data = this.canvas.dataset;
-        data.labels = (data.labels ?? "") + text + " ";
-        const color = (x: number, y: number) =>
-          Array.from(this.getImageData(x, y, 1, 1).data)
-            .slice(0, 3)
-            .join(",");
-        if (u < 800) {
-          if (color(u, v) === "255,229,207") data.backs = (data.backs ?? "") + text + " ";
-          if (color(u, v) === "179,53,18") data.pinch = (data.pinch ?? "") + text + " ";
-        }
-      }
       draw.call(this, text, x, y, ...rest);
     };
   });
   async function checkSides(n: number, tape: boolean) {
     const legend = page.locator(".assemblyLegend");
-    assert.equal(await legend.locator("canvas").count(), tape ? 8 : 10);
+    assert.equal(await legend.locator("canvas").count(), tape ? 6 : 8);
     assert((await legend.innerText()).includes("centre of the face"));
     const canvases = page.locator(".chainSides canvas");
     await canvases.first().waitFor();
@@ -78,39 +65,24 @@ try {
       }
     }
   }
-  async function checkDiagram(n: number) {
+  async function checkDiagram() {
     const canvas = page.locator(".joinDiagram canvas");
-    await canvas.waitFor();
-    const ids = ["A3", "A4", "A5", "A6", "A1", "A2"];
-    const data = await canvas.evaluate((canvas) => {
-      const c = (canvas as HTMLCanvasElement).getContext("2d")!;
-      const joins = Array.from({ length: 6 }, (_, i) => {
-        const angle = (i * Math.PI) / 3;
-        return (
-          Array.from(
-            c.getImageData(400 + 145 * Math.cos(angle), 390 + 145 * Math.sin(angle), 1, 1).data,
-          ).join(",") === "0,103,153,255"
-        );
-      });
-      const { labels, backs, pinch } = (canvas as HTMLCanvasElement).dataset;
-      return { labels, backs, pinch, joins };
-    });
-    assert.deepEqual(
-      data.labels
-        ?.trim()
-        .split(" ")
-        .filter((t) => /^A/.test(t)),
-      ids,
-    );
-    assert.deepEqual(
-      data.backs
-        ?.trim()
-        .split(" ")
-        .filter((t) => t.startsWith("A")) ?? [],
-      n === 3 ? ["A3", "A4", "A1", "A2"] : n === 4 ? ["A3", "A5", "A1"] : [],
-    );
-    assert.equal(data.pinch?.trim(), "2 4 6");
-    assert.deepEqual(data.joins, [true, false, true, false, true, false]);
+    const codes = (await canvas.getAttribute("data-codes"))!.trim().split(" ");
+    assert.deepEqual(codes.filter((code) => /^[AB]\d$/.test(code)).sort(), [
+      "A1",
+      "A2",
+      "A3",
+      "A4",
+      "A5",
+      "A6",
+      "B1",
+      "B2",
+      "B3",
+      "B4",
+      "B5",
+      "B6",
+    ]);
+    assert(!(await page.locator(".guideSteps").allInnerTexts()).join(" ").includes("Open Face C"));
   }
   await page.goto(process.argv[2] ?? "http://localhost:4173/");
   await page.getByRole("button", { name: "Open example" }).click();
@@ -141,8 +113,8 @@ try {
             ? 3
             : i === 0
               ? name === "Taping"
-                ? 10
-                : 12
+                ? 8
+                : 10
               : 1
           : Math.min(6, prints - index + 1);
       assert.equal(images.keys().length, count);
@@ -177,7 +149,7 @@ try {
               ? name === "Taping"
                 ? "Cut the triangles"
                 : "Cut around the outside"
-              : "Open Face C",
+              : "Close the loop",
           ),
         );
         assert(
@@ -216,7 +188,7 @@ try {
         "https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf",
       ],
     );
-    await checkDiagram(3);
+    await checkDiagram();
     await checkSides(3, name === "Taping");
     assert.equal(await page.locator(".faceKey").count(), 0);
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
@@ -237,7 +209,7 @@ try {
     }, n);
     await page.reload();
     await page.click("#help");
-    await checkDiagram(n);
+    await checkDiagram();
 
     await page.keyboard.press("Escape");
     for (const name of ["Taping", "Folding"]) {

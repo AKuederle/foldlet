@@ -1,6 +1,6 @@
 import { horizontal, stripStages, tapeChain } from "./strip";
 import type { Variant, Project } from "./domain";
-import { type Model, point } from "./model";
+import { type Model } from "./model";
 import {
   alignmentDot,
   faceArc,
@@ -12,7 +12,7 @@ import {
   sideBadge,
   runCount,
 } from "./print";
-import { path, projectPanels, triangle } from "./render";
+import { path, triangle } from "./render";
 
 export function guideLegend(style: Project["printStyle"]) {
   const tape = style === "taping";
@@ -32,8 +32,6 @@ export function guideLegend(style: Project["printStyle"]) {
           ["flap", "Keep the glue flap attached"],
           ["cut", "Cut around the outside of each piece"],
         ]),
-    ["ridge", "Pinch up towards corners 1, 3 and 5"],
-    ["valley", "Bring corners 2, 4 and 6 together underneath"],
   ] as const;
 }
 
@@ -87,20 +85,12 @@ export function legendIcon(mark: string) {
     c.fillStyle = "#666";
     c.fill();
   } else {
-    const corner = mark === "valley" || mark === "ridge";
-    if (corner) {
-      if (mark === "ridge") line(-0.95, 0, 0, 0, "#006799", 0.12);
-      c.fillStyle = mark === "ridge" ? "#454545" : "#b33512";
-      c.beginPath();
-      c.arc(0, 0, 0.43, 0, Math.PI * 2);
-      c.fill();
-    }
     c.scale(0.01, 0.01);
-    c.fillStyle = corner ? "white" : "#222";
+    c.fillStyle = "#222";
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.font = "bold 60px sans-serif";
-    c.fillText(corner ? (mark === "ridge" ? "1" : "2") : mark, 0, 0, 192);
+    c.fillText(mark, 0, 0, 192);
   }
   return canvas;
 }
@@ -118,7 +108,7 @@ export function instructions(project: Project, model: Model) {
   const pocket = flapId?.startsWith("C") ? "1" : last;
   const pairCaption = tape
     ? "Overlap the two single sheets, 1 and 1′. Check both faces before you glue."
-    : "Close the blue seam at corner 1. Bring the red corners together as shown on the right.";
+    : "Match both sides before gluing the flap. The blue line shows the final seam.";
   const prep: Step[] = [
     [
       "What you’ll need",
@@ -215,7 +205,7 @@ export function instructions(project: Project, model: Model) {
     : [
         [
           "Find the last two edges",
-          `Turn the hexagon so the gap points right, towards corner 1. At the bottom right, ${n === 6 ? "lift the top two layers together" : "lift 2′"} to uncover 1. Bring ${last} to 1 so their tips meet at the centre.`,
+          `Turn the hexagon so the gap points right, along the blue line. At the bottom right, ${n === 6 ? "lift the top two layers together" : "lift 2′"} to uncover 1. Bring ${last} to 1 so their tips meet at the centre.`,
         ],
         [
           "Try the flap without glue",
@@ -226,16 +216,6 @@ export function instructions(project: Project, model: Model) {
           "Compare the top with Face A and the underside with Face B. If a picture is out of place, check the folds. When both sides match, pull the flap out, glue both sides of it and slip it back in. Let it dry flat and peel off the visible labels.",
         ],
       ];
-  folds.push(
-    [
-      "Open Face C",
-      "With Face A up, pinch the blue folds at corners 1, 3 and 5 into ridges. Let the red corners (2, 4 and 6) meet underneath. Pull the three folds apart gently at the centre. Flatten to see Face C. Remove any remaining labels as you flex.",
-    ],
-    [
-      "If the centre won’t open",
-      "Lay the hexagon flat again. Check that no tape or glue is holding two layers together where they should separate. Bend any stiff folds back and forth, then try again.",
-    ],
-  );
   const orientation =
     tape && n === 3
       ? "Both 1 and 1′ start photo side up. Folding brings their blank backs together."
@@ -243,7 +223,7 @@ export function instructions(project: Project, model: Model) {
   return { prep, chain, folds, pairCaption, orientation };
 }
 
-// The same initial state and corner numbering drive the interactive preview.
+// Compare both visible faces before sealing the loop.
 export function joinDiagram(project: Project, model: Model) {
   const canvas = document.createElement("canvas");
   canvas.width = 1600;
@@ -251,52 +231,38 @@ export function joinDiagram(project: Project, model: Model) {
   const c = canvas.getContext("2d")!;
   c.fillStyle = "white";
   c.fillRect(0, 0, canvas.width, canvas.height);
-  const pieces = geometry(model, project.n).flat();
   const numbers = pieceNumbers(model, project.n);
-  for (const folded of [false, true]) {
+  for (const face of [0, 1]) {
     c.save();
-    c.translate(folded ? 1200 : 400, 390);
-    c.scale(314, 314);
-    const { panels, spokes } = projectPanels(model, model.initial, [0, 0], {
-      amount: folded ? 0.62 : 0,
-      k: 0,
-    });
-    for (const { pts, pic } of panels) {
-      triangle(c, pts, pic, project.faces, 314);
-      if (!folded) cornerMarks(c, pts, pic, false);
+    c.translate(400 + 800 * face, 365);
+    c.scale(350, 350);
+    for (const pic of Object.values(model.pictures)) {
+      if (pic.face !== face) continue;
+      const pts = pic.uv;
+      triangle(c, pts, pic, project.faces, 350);
       path(c, pts);
       c.strokeStyle = "white";
       c.lineWidth = 0.012;
       c.stroke();
+      cornerMarks(c, pts, pic, false);
+      const [o, a, b] = pts;
+      sideBadge(c, (o[0] + a[0] + b[0]) / 3, (o[1] + a[1] + b[1]) / 3, numbers.get(pic)!, pic);
     }
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    for (let i = 0; i < 6; i++) {
-      const [x, y] = spokes[i];
-      if (!folded && i % 2 === 0) {
-        c.beginPath();
-        c.moveTo(0, 0);
-        c.lineTo(x, y);
-        c.strokeStyle = "#006799";
-        c.lineWidth = 0.032;
-        c.stroke();
-      }
-      if (!folded) {
-        const [a, b] = point(i + 0.5);
-        const panel = pieces.find(({ pic }) => pic.face === 0 && pic.sector === i)!;
-        sideBadge(c, a * 0.57, b * 0.57, numbers.get(panel.pic)!, panel.pic);
-      }
-      if (folded && i % 2 === 0) continue;
+    if (!face && project.printStyle === "folding") {
       c.beginPath();
-      c.arc(x * 1.1, y * 1.1, 0.105, 0, 2 * Math.PI);
-      c.fillStyle = i % 2 ? "#b33512" : "#454545";
-      c.fill();
-      c.fillStyle = "white";
-      c.font = "bold .135px sans-serif";
-      c.fillText(String(i + 1), x * 1.1, y * 1.1);
+      c.moveTo(0, 0);
+      c.lineTo(1, 0);
+      c.strokeStyle = "#006799";
+      c.lineWidth = 0.032;
+      c.stroke();
     }
     c.restore();
+    c.font = "bold 44px sans-serif";
+    c.fillStyle = "#262626";
+    c.textAlign = "center";
+    c.fillText(face === 0 ? "Face A" : "Face B", 400 + 800 * face, 740);
   }
+  canvas.setAttribute("aria-label", "Check Face A on top and Face B underneath before gluing");
   return canvas;
 }
 
@@ -305,7 +271,7 @@ export function references(n: Variant) {
   return [
     ["Robin Moseley · " + n + "-face template", "https://flexagon.net/flexagons/" + name + ".pdf"],
     [
-      "Think Maths · Strip folding and pinch flex",
+      "Think Maths · Folding the chain",
       "https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf",
     ],
   ];
@@ -352,12 +318,7 @@ export function chainDiagrams(project: Project, model: Model) {
       c.stroke();
       const x = t.pts.reduce((a, p) => a + p[0] / 3, 0),
         y = t.pts.reduce((a, p) => a + p[1] / 3, 0);
-      cornerMarks(
-        c,
-        t.pts,
-        blank ? null : pic,
-        index <= 1 && (tape || t === items[0] || t === items.at(-1)),
-      );
+      cornerMarks(c, t.pts, blank ? null : pic, index <= 1 && tape);
       sideBadge(c, x, y, numbers.get(pic)!, pic, blank);
     }
     for (const [i, t] of items.entries()) {
@@ -370,6 +331,7 @@ export function chainDiagrams(project: Project, model: Model) {
       c.strokeStyle = "#006799";
       c.lineWidth = 0.04;
       c.stroke();
+      cornerMarks(c, t.pts, null, true);
     }
     canvas.setAttribute("aria-label", chainCaptions[index]);
     return canvas;

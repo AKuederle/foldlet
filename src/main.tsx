@@ -1611,7 +1611,7 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
       <h3>Fold the chain</h3>
       {diagrams(false)}
       {steps(chain)}
-      <h3>Close the loop and flex</h3>
+      <h3>Close the loop</h3>
       <div ref={diagram} className="joinDiagram" />
       <p>{pairCaption}</p>
       {steps(folds)}

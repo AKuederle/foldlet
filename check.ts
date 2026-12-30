@@ -489,10 +489,12 @@ const strokes: Point[][] = [];
 let path: Point[] = [];
 
 const draws: { source: { width: number }; bounds: number[] }[] = [];
-const centreArcs: Point[] = [];
+const centreArcs: Point[] = [],
+  dots: Point[] = [];
 const ctx = new Proxy(
   {
-    arc(x: number, y: number, _radius: number, start: number, end: number) {
+    arc(x: number, y: number, radius: number, start: number, end: number) {
+      if (radius < 1 && end - start === 2 * Math.PI) dots.push([x, y]);
       if (Math.abs(end - start - Math.PI / 3) < 1e-8) centreArcs.push([x, y]);
     },
     beginPath() {
@@ -533,6 +535,7 @@ for (const n of [3, 4, 6] as const) {
       sheet(settings, model, 300, false, i);
       assert.deepEqual(labels, []);
       assert.deepEqual(centreArcs, []);
+      assert.deepEqual(dots, []);
       assert.equal(strokes.length, "flap" in page && page.flap ? 2 : 1);
       const points = strokes[0];
       if ("cuts" in page) {
@@ -573,6 +576,14 @@ for (const n of [3, 4, 6] as const) {
           .flat()
           .map(({ pic, pts }) => pts[pic.uv.findIndex(([u, v]) => u === 0 && v === 0)]),
       );
+      const marked = geometry(model, n, page).flatMap((strip) =>
+        strip.filter((_, k) => printStyle === "taping" || k === 0 || k === strip.length - 1),
+      );
+      assert.equal(dots.length, marked.length);
+      for (const [j, [x, y]] of dots.splice(0).entries()) {
+        const [u, v] = marked[j].pts[0];
+        assert(Math.hypot(x - u, y - v) < 0.2);
+      }
       mappedPieces.push(...labels.filter((_, idx) => idx % 2 === 1));
       assert.deepEqual(
         labels.splice(0),

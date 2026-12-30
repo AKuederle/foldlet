@@ -97,7 +97,7 @@ export async function assemblyPdf(project: Project, model: Model) {
       "chain",
       chain,
     ],
-    ["Close the loop and flex", pairCaption, "join", folds],
+    ["Close the loop", pairCaption, "join", folds],
   ] as const) {
     const { text, map, page } = addPage(heading);
     const legend = diagram === "pairs" ? guideLegend(printStyle) : [];
@@ -124,8 +124,8 @@ export async function assemblyPdf(project: Project, model: Model) {
         text(chainCaptions[i], x, top, 11, bold);
         await map(views[i], x, top + 7, i ? inner / 2 - 8 : inner, 148);
       }
-    } else await map(diagram, margin, 116, inner, 180);
-    let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 337 + shift;
+    } else await map(diagram, margin, 116, inner, 248);
+    let y = diagram === "join" ? 393 : diagram === "chain" ? 510 : 337 + shift;
     const size = 10.5;
     for (const [i, [step, copy]] of steps.entries()) {
       text(String(i + 1).padStart(2, "0"), margin, y, 12, bold, accent);
