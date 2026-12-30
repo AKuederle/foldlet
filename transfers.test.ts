@@ -58,12 +58,15 @@ try {
     assert.equal(url.pathname, "/drive/v3/files/backup");
     return route.fulfill({ headers, body: drive, contentType: "application/zip" });
   });
-  await page.route("https://nc.example/**", (route) => {
+  await page.route("https://nc.example/**", async (route) => {
     const req = route.request();
     if (req.method() === "PUT") {
       assert.equal(req.headers()["if-none-match"], "*");
       assert.equal(req.headers()["x-requested-with"], "XMLHttpRequest");
-      if (req.url().includes("readonly")) return route.fulfill({ headers, status: 403 });
+      if (req.url().includes("readonly")) {
+        assert(await link.isDisabled());
+        return route.fulfill({ headers, status: 403 });
+      }
       nextcloud = req.postDataBuffer()!;
       return route.fulfill({ headers, status: 201 });
     }
@@ -84,6 +87,7 @@ try {
   await link.fill("https://nc.example/s/readonly");
   await click("Save to Nextcloud");
   await page.getByText(/403/).waitFor();
+  assert(await link.isEditable());
   await link.fill("https://nc.example/s/writable");
   await click("Save to Nextcloud");
   await page.getByText(/Saved to Nextcloud/).waitFor();

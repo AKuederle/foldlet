@@ -1,12 +1,22 @@
-import type { Face, Point, Variant } from "./domain.ts";
+import type { Face, Point, Variant, PrintStyle } from "./domain.ts";
+import { tapeLimit, tapePages, type TapePage } from "./taping.ts";
 import type { Model } from "./model.ts";
 type Format = [label: string, width: number, height: number, group: string, note?: string];
-type Size = { n: Variant; format: number; diameter?: number | null };
+type Size = { n: Variant; format: number; diameter?: number | null; printStyle: PrintStyle };
 type Slot = [strip: number, back: boolean, turns: number, x: number, y: number];
-type Board = { width: number; height: number; rotate?: boolean; items: Slot[] };
+type Flap = { pts: Point[]; name: string };
+type StripBoard = { flap?: Flap; width: number; height: number; rotate?: boolean; items: Slot[] };
 type Template = [number, number, [number, number, number, number][]];
-type Piece = ReturnType<typeof geometry>[number][number];
-import { section } from "./model.ts";
+type ChainBoard = {
+  flap?: Flap;
+  width: number;
+  height: number;
+  runs: { shape: ReturnType<typeof horizontal>; offset: number; reverse: boolean; y: number }[];
+};
+type Board = StripBoard | ChainBoard | TapePage;
+type Piece = ReturnType<typeof stripGeometry>[number][number];
+import { flatStrip, horizontal } from "./strip.ts";
+import { design, start, section } from "./model.ts";
 import { triangle, H } from "./render.ts";
 const din = "DIN paper",
   us = "North American paper",
@@ -87,40 +97,6 @@ export const formatGroups = [dm, metric, inch, din, us].map((label) => ({
     .flatMap((f, i) => (f[3] === label ? [i] : []))
     .sort((a, b) => formats[a][2] - formats[b][2] || formats[a][1] - formats[b][1]),
 }));
-export function instructions(n: Variant) {
-  return [
-    [
-      "Separate the six pieces",
-      "Match the small IDs beside the triangles to the map before trimming them off. Cut along the white gaps, keeping each group of " +
-        n +
-        " triangles connected.",
-    ],
-    [
-      "Make three strips",
-      "Pair each letter with its primed back (A with A′, B with B′, C with C′). Match the numbered triangles and center dots on the map. Glue the blank sides together, then crease every dashed line both ways.",
-    ],
-    [
-      "Orient each strip",
-      "Use the unprimed fronts shown above. Start at triangle 1 and count along the strip. Each fold moves the entire remaining tail.",
-    ],
-    [
-      "Fold each section",
-      n === 6
-        ? "Fold 2 behind 1, then 4 over 3. Fold the 3–4 pair over 1–2. Fold 6 over 5."
-        : n === 4
-          ? "Fold 2 over 1 toward you. Then fold 4 over 3 toward you. Leave the two stacks side by side."
-          : "Fold 2 over 1 toward you. Leave triangle 3 beside them. Each section now fills a third of a hexagon.",
-    ],
-    [
-      "Tape the hinges",
-      "Arrange A, B, C clockwise with the indicated corners at the center and photo 1 up. Tape the end edge of each strip to the start of the next, including C to A. Join only the end leaves.",
-    ],
-    [
-      "Pinch and open",
-      "Pinch alternate corners together, then ease the center open. If it resists, try the other corners. Use the 3D view to check the available folds.",
-    ],
-  ];
-}
 function label(
   c: CanvasRenderingContext2D,
   s: string,
@@ -142,7 +118,7 @@ function label(
 // Each entry places one connected strip on the triangular lattice.
 // Columns are half edges and rows are triangle heights. Reflect the backs
 // before rotating. The same placements drive the on-screen assembly map.
-export function packing(n: Variant): Board {
+export function packing(n: Variant): StripBoard {
   if (n === 3)
     return {
       width: 3.5,
@@ -394,7 +370,7 @@ const boards: Record<Variant, Template[]> = {
     ],
   ],
 };
-function repeatBoard([cols, rows, slots]: Template): Board[] {
+function repeatBoard([cols, rows, slots]: Template): StripBoard[] {
   const a = cols / 2,
     b = rows * H,
     rotate = a < b;
@@ -413,21 +389,113 @@ function repeatBoard([cols, rows, slots]: Template): Board[] {
   });
 }
 // Spread strip centers into part of the outer margin, preserving the
-// usable diameter and page count while making room for the printed IDs.
+// usable diameter and leaving white gutters for cutting out whole strips.
 const stripScale = 0.95;
 const usableFraction = 0.95 * 0.975;
-const plans = new Map<string, { pages: Board[]; max: number }[]>();
+// Keep original hinges whenever that costs no additional photo prints.
+// Same-length mirrored runs have identical cuts on both sides.
+function connectedPlans(n: Variant) {
+  const flat = flatStrip(n, start(n));
+  return [3 * n, 2 * n].flatMap((split) => {
+    const runs = [0, split]
+      .filter((offset) => offset < flat.length)
+      .map((offset) => ({ offset, shape: horizontal(flat.slice(offset, offset + split)) }));
+    function board(sides: boolean[]): ChainBoard {
+      let height = 0;
+      const rows = sides.flatMap((reverse) =>
+        runs.map((run) => {
+          const y = height;
+          height += run.shape.height;
+          return { ...run, y, reverse };
+        }),
+      );
+      return { width: Math.max(...runs.map((r) => r.shape.width)), height, runs: rows };
+    }
+    return [[board([false, true])], [board([false]), board([true])]];
+  });
+}
+export function runCount(pages: Board[]) {
+  return (
+    pages.reduce(
+      (count, page) =>
+        count +
+        ("runs" in page
+          ? page.runs.length
+          : "items" in page
+            ? page.items.length
+            : page.triangles.length),
+      0,
+    ) / 2
+  );
+}
+function disjoint(a: Point[], b: Point[]) {
+  return [a, b].some((poly) =>
+    poly.some(([x, y], i) => {
+      const [u, v] = poly[(i + 1) % poly.length];
+      const project = ([p, q]: Point) => (p - x) * (v - y) - (q - y) * (u - x);
+      const s = a.map(project),
+        t = b.map(project);
+      return Math.max(...s) < Math.min(...t) - 0.005 || Math.max(...t) < Math.min(...s) - 0.005;
+    }),
+  );
+}
+export function paperBounds(board: Board, flap = "flap" in board ? board.flap : undefined) {
+  const xs = flap?.pts.map((p) => p[0]) ?? [],
+    ys = flap?.pts.map((p) => p[1]) ?? [];
+  const left = Math.min(0, ...xs),
+    top = Math.min(0, ...ys);
+  return {
+    left,
+    top,
+    width: Math.max(board.width, ...xs) - left,
+    height: Math.max(board.height, ...ys) - top,
+  };
+}
+function addFlap(pages: (StripBoard | ChainBoard)[], n: Variant, w: number, h: number) {
+  let best = 0;
+  let selected: { board: StripBoard | ChainBoard; flap: Flap } | undefined;
+  const model = design(n);
+  for (const board of pages) {
+    const pieces = geometry(model, n, board).flat();
+    for (const t of pieces) {
+      const id = t.name.replace("′", "");
+      if (id !== "A1" && id !== "C" + n) continue;
+      const [a, b, c] = t.pts;
+      const [u, v] = id === "A1" ? [b, c] : [c, b];
+      const at = (d: number, h: number): Point => [
+        a[0] + d * (u[0] - a[0]) + h * ((a[0] + u[0]) / 2 - v[0]),
+        a[1] + d * (u[1] - a[1]) + h * ((a[1] + u[1]) / 2 - v[1]),
+      ];
+      const pts = [at(0.08, 0), at(0.22, 0.16), at(0.78, 0.16), at(0.92, 0)];
+      if (pieces.some((other) => other !== t && !disjoint(pts, other.pts))) continue;
+      const flap = { pts, name: t.name };
+      const { width, height } = paperBounds(board, flap);
+      const fit = Math.min(w / width, h / height);
+      if (fit > best) {
+        best = fit;
+        selected = { board, flap };
+      }
+    }
+  }
+  if (!selected) throw new Error("No free edge for the closure flap");
+  selected.board.flap = selected.flap;
+  return Math.floor(10 * 2 * usableFraction * best) / 10;
+}
+
+const plans = new Map<string, { pages: (StripBoard | ChainBoard)[]; max: number }[]>();
 function layouts(n: Variant, format: number) {
   const key = n + "-" + format;
   if (!plans.has(key)) {
     const [, w, h] = formats[format];
-    const options = [[packing(n)], ...boards[n].map(repeatBoard)]
-      .map((pages) => {
-        const { width, height } = pages[0];
-        const max = Math.floor(10 * 2 * usableFraction * Math.min(w / width, h / height)) / 10;
-        return { pages, max };
-      })
-      .sort((a, b) => a.pages.length - b.pages.length || b.max - a.max);
+    const options = [...connectedPlans(n), [packing(n)], ...boards[n].map(repeatBoard)]
+      .map((pages) => ({ pages, max: addFlap(pages, n, w, h) }))
+      .sort(
+        (a, b) =>
+          a.pages.length - b.pages.length ||
+          runCount(a.pages) - runCount(b.pages) ||
+          a.pages[0].width * a.pages[0].height - b.pages[0].width * b.pages[0].height ||
+          b.max - a.max,
+      );
     plans.set(
       key,
       options.filter((o, i) => options.slice(0, i).every((prev) => prev.max < o.max)),
@@ -439,10 +507,16 @@ export const defaultDiameter = 200;
 export const defaultFormat = formats.findIndex(
   ([, width, height, group]) => group === dm && width === 300 && height === 200,
 );
-export function finishedSize({ n, format, diameter }: Size) {
+export function finishedSize({ n, format, diameter, printStyle }: Size) {
+  const value = diameter ?? defaultDiameter;
+  if (printStyle === "taping") {
+    const [, w, h] = formats[format];
+    const max = tapeLimit(w, h);
+    const pages = value >= 0.1 && value <= max ? tapePages(6 * n, w, h, value / 2) : [];
+    return { max, value, pages, fits: pages.length > 0, scale: value / 2 };
+  }
   const options = layouts(n, format);
   const max = options.at(-1)!.max;
-  const value = diameter ?? defaultDiameter;
   const plan = options.find((o) => value <= o.max);
   return {
     max,
@@ -452,7 +526,7 @@ export function finishedSize({ n, format, diameter }: Size) {
     scale: value / (2 * stripScale),
   };
 }
-export function geometry(model: Model, n: Variant, board = packing(n)) {
+function stripGeometry(model: Model, board: StripBoard) {
   const { width, rotate, items } = board;
   return items.map(([j, back, k, u, v]) => {
     const pieces = section(model.initial, j);
@@ -481,63 +555,47 @@ export function geometry(model: Model, n: Variant, board = packing(n)) {
     }));
   });
 }
-// The edge opposite the apex is always a cut edge. Stagger facing labels
-// along that edge so two adjacent strips can share the same narrow gutter.
-export function printId({ pts, order }: Piece, scale: number, board: Board, w: number, h: number) {
-  const [o, l, r] = order.map((i) => pts[i]);
-  const mx = (l[0] + r[0]) / 2,
-    my = (l[1] + r[1]) / 2;
-  const nx = (mx - o[0]) / (stripScale * H),
-    ny = (my - o[1]) / (stripScale * H);
-  // Reserve the half millimeter clipped by browser print sections and
-  // a little extra for raster rounding, even on very narrow photo stock.
-  const clearance = Math.min(
-    (w / 2 - 0.65) / scale - Math.abs(mx - board.width / 2),
-    (h / 2 - 0.65) / scale - Math.abs(my - board.height / 2),
-  );
-  const height = Math.min(0.025, 1.8 / scale, clearance / 1.18);
-  const width = height * 3.4;
-  const point = (along: number, away: number): Point => [
-    mx + ny * (along + 0.125) + nx * away,
-    my - nx * (along + 0.125) + ny * away,
-  ];
-  const gap = height * 0.18;
-  return {
-    bounds: [
-      point(-width / 2, gap),
-      point(width / 2, gap),
-      point(width / 2, gap + height),
-      point(-width / 2, gap + height),
-    ],
-    width,
-    height,
-    angle: Math.atan2(-nx, ny),
-  };
+function winding([[x, y], [a, b], [u, v]]: Point[]) {
+  return Math.sign((a - x) * (v - y) - (b - y) * (u - x));
 }
-
-function drawId(
-  c: CanvasRenderingContext2D,
-  t: Piece,
-  scale: number,
-  board: Board,
-  w: number,
-  h: number,
-) {
-  const { bounds, width, height, angle } = printId(t, scale, board, w, h);
-  c.save();
-  c.translate(...bounds[0]);
-  c.rotate(angle);
-  c.fillStyle = "#333";
-  c.font = "bold 100px sans-serif";
-  const m = c.measureText(t.name);
-  const ink = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-  const sx = Math.min(width / m.width, height / ink);
-  c.scale(sx, height / ink);
-  c.textAlign = "center";
-  c.fillText(t.name, width / (2 * sx), m.actualBoundingBoxAscent);
-  c.restore();
+export function geometry(model: Model, n: Variant, board: Board = packing(n)): Piece[][] {
+  if ("items" in board) return stripGeometry(model, board);
+  if ("runs" in board)
+    return board.runs.map(({ shape, offset, reverse, y }) =>
+      shape.items.map((t, i) => {
+        const back = t.back !== reverse;
+        const pts = t.pts.map(([u, v]): Point => [
+          board.width / 2 + (u - shape.width / 2) * stripScale,
+          y + shape.height / 2 + (v - shape.height / 2) * (reverse ? -1 : 1) * stripScale,
+        ]);
+        return {
+          pts,
+          order: t.order,
+          back,
+          name: "ABC"[Math.floor((offset + i) / n)] + (back ? "′" : "") + ((i % n) + 1),
+          pic: model.pictures[t.id * t.sign * (reverse ? -1 : 1)],
+        };
+      }),
+    );
+  // Keep the two sides of each physical triangle consecutive through all cuts.
+  const source = stripGeometry(model, packing(n))
+    .flat()
+    .sort(
+      (a, b) =>
+        a.name.replace("′", "").localeCompare(b.name.replace("′", "")) ||
+        Number(a.back) - Number(b.back),
+    );
+  return board.triangles.map((cell, i) => {
+    const t = source[board.offset + i];
+    // Preserve corner 0 and the winding, including the mirrored backs.
+    const [a, b, c] = cell;
+    return [{ ...t, pts: winding(cell) === winding(t.pts) ? cell : [a, c, b] }];
+  });
 }
-function drawKey(c: CanvasRenderingContext2D, strip: Piece[]) {
+export function panelColor(back: boolean) {
+  return back ? "#ffe5cf" : "white";
+}
+function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
   strip.forEach(({ order, pts, name, back }, i) => {
     const [o, l, r] = order.map((v) => pts[v]);
     for (const [a, b, crease] of [
@@ -553,8 +611,12 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[]) {
       c.lineWidth = 0.022;
       c.strokeStyle = "white";
       c.stroke();
+      if (strip.length > 1 && a === o && !crease) {
+        c.lineWidth = 0.035;
+        c.strokeStyle = "#006799";
+        c.stroke();
+      }
       if (crease) {
-        c.setLineDash([0.055, 0.035]);
         c.lineWidth = 0.012;
         c.strokeStyle = "#191919";
         c.stroke();
@@ -563,7 +625,7 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[]) {
     c.setLineDash([]);
     const x = (o[0] + l[0] + r[0]) / 3,
       y = (o[1] + l[1] + r[1]) / 3;
-    if (i === 0 || i === strip.length - 1) {
+    if (loose || i === 0 || i === strip.length - 1) {
       c.beginPath();
       c.arc(pts[0][0] * 0.85 + x * 0.15, pts[0][1] * 0.85 + y * 0.15, 0.038, 0, Math.PI * 2);
       c.fillStyle = "#ff5429";
@@ -574,16 +636,44 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[]) {
     }
     c.beginPath();
     c.arc(x, y, 0.182, 0, 2 * Math.PI);
-    c.fillStyle = back ? "#ffe5cf" : "white";
+    c.fillStyle = panelColor(back);
     c.fill();
     label(c, name, x, y + 0.05, 0.145, true, true);
   });
+}
+function drawFinish(c: CanvasRenderingContext2D, board: Board, strips: Piece[][], scale: number) {
+  c.strokeStyle = "#333";
+  c.beginPath();
+  if ("cuts" in board) {
+    c.lineWidth = 0.25 / scale;
+    for (const [[x, y], [u, v]] of board.cuts) {
+      const length = Math.hypot(u - x, v - y) * scale;
+      const dx = (u - x) / length,
+        dy = (v - y) / length;
+      for (const [a, b, s] of [
+        [x, y, -1],
+        [u, v, 1],
+      ]) {
+        c.moveTo(a + s * dx * 0.8, b + s * dy * 0.8);
+        c.lineTo(a + s * dx * 4, b + s * dy * 4);
+      }
+    }
+  } else {
+    c.lineWidth = 0.13 / scale;
+    for (const strip of strips) {
+      for (const { pts, order } of strip.slice(1)) {
+        c.moveTo(...pts[order[0]]);
+        c.lineTo(...pts[order[1]]);
+      }
+    }
+  }
+  c.stroke();
 }
 export function sheet(
   project: Size & { faces: Face[] },
   model: Model,
   dpi = 300,
-  guide = false,
+  guide: boolean | "strips" = false,
   page = 0,
 ) {
   const { faces, n, format } = project,
@@ -595,19 +685,34 @@ export function sheet(
   c.fillStyle = "white";
   c.fillRect(0, 0, canvas.width, canvas.height);
   const size = finishedSize(project);
-  const board = size.pages[page] ?? packing(n);
-  const { width, height } = board;
+  const board = guide === "strips" ? packing(n) : (size.pages[page] ?? packing(n));
+  const { width, height, left, top } = paperBounds(board);
   if (!guide && !size.fits) throw new RangeError("Diameter does not fit the selected paper");
   const scale = guide
     ? 0.95 * Math.min(canvas.width / width, canvas.height / height)
     : (size.scale * dpi) / 25.4;
   c.translate((canvas.width - width * scale) / 2, (canvas.height - height * scale) / 2);
   c.scale(scale, scale);
+  c.translate(-left, -top);
   const strips = geometry(model, n, board);
   const previewScale = dpi < 200 ? scale : 0;
   for (const strip of strips)
-    for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale);
-  if (guide) for (const strip of strips) drawKey(c, strip);
-  else for (const strip of strips) for (const t of strip) drawId(c, t, size.scale, board, w, h);
+    for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale, 0.7 / scale);
+  if (guide) for (const strip of strips) drawKey(c, strip, project.printStyle === "taping");
+  else drawFinish(c, board, strips, size.scale);
+  if ("flap" in board && board.flap) {
+    const [a, ...rest] = board.flap.pts;
+    c.beginPath();
+    c.moveTo(...a);
+    for (const pt of rest) c.lineTo(...pt);
+    c.lineTo(...a);
+    if (guide) {
+      c.fillStyle = "#ffe5cf";
+      c.fill();
+    }
+    c.lineWidth = guide ? 0.014 : 0.13 / size.scale;
+    c.strokeStyle = guide ? "#b33512" : "#555";
+    c.stroke();
+  }
   return canvas;
 }

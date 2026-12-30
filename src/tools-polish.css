@@ -201,11 +201,11 @@
 }
 
 /* A map and its key need to fit without horizontal panning. */
-dialog:has(#diagram) {
+dialog:has(#stripMap) {
   width: min(640px, 95vw);
   max-height: 92dvh;
 }
-dialog:has(#diagram) > .between {
+dialog:has(#stripMap) > .between {
   position: sticky;
   z-index: 1;
   top: -25px;
@@ -218,7 +218,7 @@ dialog:has(#diagram) > .between {
   max-height: 44dvh;
   object-fit: contain;
 }
-#body:has(#diagram) > p {
+#body:has(#stripMap) > p {
   margin: 0 0 14px;
   color: #585851;
 }
@@ -248,10 +248,51 @@ dialog:has(#diagram) > .between {
   margin-bottom: 0;
 }
 @media (max-width: 680px) {
-  dialog:has(#diagram) > .between {
+  dialog:has(#stripMap) > .between {
     top: -18px;
   }
   .guideSteps li {
     padding-left: 22px;
   }
+}
+.joinDiagram canvas,
+#stripMap canvas {
+  display: block;
+  width: 100%;
+  max-height: 44dvh;
+  object-fit: contain;
+}
+#footer .assemblyDownload,
+#body .assemblyDownload {
+  width: 100%;
+  font-size: 13px;
+  min-height: 40px;
+  background: #f4f3ef;
+}
+#footer .assemblyDownload:hover,
+#body .assemblyDownload:hover {
+  background: #eae9e5;
+}
+.chainDiagram figure {
+  margin: 16px 0;
+}
+.chainDiagram figcaption {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.chainDiagram figure div {
+  overflow-x: auto;
+}
+.chainDiagram canvas {
+  display: block;
+  width: 100%;
+  min-width: 420px;
+  max-height: 34dvh;
+  object-fit: contain;
+}
+.guideSource {
+  display: block;
+  text-decoration: underline;
+  color: #006799;
+  padding: 8px 0;
 }

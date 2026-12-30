@@ -47,6 +47,8 @@ export function six<T>(items: T[]): Six<T> {
   return items;
 }
 export type Face<T = Tile> = { selected: number; tiles: Six<T> };
+export const printStyle = z.enum(["taping", "folding"]).default("taping");
+export type PrintStyle = z.infer<typeof printStyle>;
 export const printDiameter = z.number().min(0).max(1e7).nullable();
 const savedTile = z.union([z.object({ empty: z.literal(true) }), placement]);
 const storedProject = z
@@ -57,6 +59,7 @@ const storedProject = z
     index: z.int().nonnegative(),
     format: z.int().nonnegative(),
     diameter: z.number().nullable(),
+    printStyle,
     library: z.array(reference),
     faces: z.array(
       z.object({

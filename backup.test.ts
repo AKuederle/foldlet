@@ -51,6 +51,7 @@ try {
     const [project] = JSON.parse(localStorage["fotoflex.workspace"]);
     project.index = 1;
     project.diameter = 81.5;
+    project.printStyle = "folding";
     project.format = 3;
     Object.assign(project.faces[1].tiles[1], { x: 4.5, y: -3, r: 0.25, flip: -1, zoom: 133 });
     localStorage["fotoflex.workspace"] = JSON.stringify([project]);
@@ -72,19 +73,36 @@ try {
   const files = unzipSync(bytes);
   assert.equal(Object.keys(files).filter((name) => name.startsWith("photos/")).length, 8);
   assert(files["preview.png"].length > 100);
-  const fresh = await browser.newPage({ viewport: { width: 320, height: 640 } });
+  const freshContext = await browser.newContext({ viewport: { width: 320, height: 640 } });
+  const fresh = await freshContext.newPage();
   fresh.setDefaultTimeout(6000);
   await fresh.goto(url);
   await button(fresh, "Open project").click();
   await open(fresh, Buffer.from("not a zip"));
   await fresh.getByRole("alert").waitFor();
   assert.deepEqual(await projects(fresh), []);
+  const blocker = await fresh.context().newPage();
+  await blocker.goto(url);
+  await blocker.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open("fotoflex", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("photos");
+        req.onsuccess = () => {
+          window.hold = req.result;
+          resolve();
+        };
+        req.onerror = () => reject(req.error);
+      }),
+  );
   await open(fresh, bytes);
+  await fresh.getByText(/Close other fotoflex tabs/).waitFor();
+  await blocker.close();
   await fresh.waitForSelector("#hex");
   await fresh.waitForFunction(() => !!localStorage["fotoflex.workspace"]);
   const [after] = await projects(fresh);
   assert.notEqual(after.id, before.id);
-  for (const key of ["name", "n", "format", "diameter", "index"] as const)
+  for (const key of ["name", "n", "format", "diameter", "printStyle", "index"] as const)
     assert.equal(after[key], before[key]);
   assert.equal(after.library.length, 8);
   assert(after.library.every((t) => t.id && !before.library.some((old) => old.id === t.id)));

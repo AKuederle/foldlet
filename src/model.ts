@@ -99,9 +99,10 @@ export function unroll(
 }
 const H = Math.sqrt(3) / 2;
 export function section(s: State, j: number) {
-  const items = s
-    .slice(j * 2, j * 2 + 2)
-    .flatMap((t, i) => unroll(t).map((l) => ({ ...l, refs: [0, i + 1, i + 2] })));
+  return unfold(s.slice(j * 2, j * 2 + 2));
+}
+export function unfold(s: State) {
+  const items = s.flatMap((t, i) => unroll(t).map((l) => ({ ...l, refs: [0, i + 1, i + 2] })));
   let prev: { id: number; sign: number; pts: Point[]; refs: number[]; order: Order } | undefined;
   return items.map(({ id, order, refs }) => {
     const pts: Point[] = [];

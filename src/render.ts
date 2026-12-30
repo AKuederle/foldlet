@@ -143,15 +143,31 @@ function mapping(pts: Point[], uv: Point[]): [number, number, number, number, nu
   return [xx, yx, xy, yy, A[0] - xx * a[0] - xy * a[1], A[1] - yx * a[0] - yy * a[1]];
 }
 
-function clipTriangle(c: Ctx, pts: Point[], uv: Point[]) {
+function clipTriangle(c: Ctx, pts: Point[], uv: Point[], bleed = 0) {
   c.save();
-  path(c, pts);
+  // Expand only the clip to cover subpixel seams between printed photos.
+  const [a, b, d] = pts;
+  const cx = (a[0] + b[0] + d[0]) / 3,
+    cy = (a[1] + b[1] + d[1]) / 3;
+  path(
+    c,
+    bleed
+      ? pts.map(([x, y]) => [x + ((x - cx) * bleed * 3) / H, y + ((y - cy) * bleed * 3) / H])
+      : pts,
+  );
   c.clip();
   c.transform(...mapping(pts, uv));
 }
 
-export function triangle(c: Ctx, pts: Point[], pic: Picture, faces: Face[], previewScale = 0) {
-  clipTriangle(c, pts, pic.uv);
+export function triangle(
+  c: Ctx,
+  pts: Point[],
+  pic: Picture,
+  faces: Face[],
+  previewScale = 0,
+  bleed = 0,
+) {
+  clipTriangle(c, pts, pic.uv, bleed);
   paint(c, faces[pic.face], pic.sector, previewScale > 0 ? thumbSource : null, previewScale);
   c.restore();
 }

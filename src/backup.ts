@@ -6,6 +6,7 @@ import {
   variant,
   wedge,
   printDiameter,
+  printStyle,
   type Project,
   type Placement,
   type Tile,
@@ -48,6 +49,7 @@ const archiveSchema = z.object({
   index: z.int().nonnegative(),
   format: z.int().nonnegative().lt(formats.length),
   diameter: printDiameter,
+  printStyle,
   preview: z.string(),
   library: limited(
     z.object({ name: z.string().min(1).max(1024), type: mime, hash: z.string() }),
@@ -70,7 +72,7 @@ async function original(item: PhotoRef) {
 }
 
 export async function makeBackup(project: Project, signal: AbortSignal) {
-  const { name, n, index, format, diameter, faces } = project;
+  const { name, n, index, format, diameter, printStyle, faces } = project;
   if (!printDiameter.safeParse(diameter).success)
     throw Error("Set a valid print diameter before saving.");
   if (faces.some((face) => face.tiles.some((t) => t.unavailable)))
@@ -115,6 +117,7 @@ export async function makeBackup(project: Project, signal: AbortSignal) {
     index,
     format,
     diameter,
+    printStyle,
     library,
     preview: await checksum(files["preview.png"]),
     faces: faces.map(({ selected, tiles }) => ({
@@ -162,9 +165,8 @@ async function readArchive(blob: Blob) {
   const files = unpack(new Uint8Array(await blob.arrayBuffer()));
   check(files["project.json"] && files["preview.png"] && files["project.sha256"]);
   check((await checksum(files["project.json"])) === strFromU8(files["project.sha256"]));
-  const { name, n, index, format, diameter, library, faces, preview } = archiveSchema.parse(
-    JSON.parse(strFromU8(files["project.json"])),
-  );
+  const { name, n, index, format, diameter, printStyle, library, faces, preview } =
+    archiveSchema.parse(JSON.parse(strFromU8(files["project.json"])));
   check(name.trim() && faces.length >= n && index < faces.length);
   check(library.length + 3 === Object.keys(files).length);
   check(preview === (await checksum(files["preview.png"])));
@@ -203,6 +205,7 @@ async function readArchive(blob: Blob) {
       index,
       format,
       diameter,
+      printStyle,
       library: photos,
       faces: restored,
     },

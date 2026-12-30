@@ -1,3 +1,4 @@
+import { downloadFile } from "./download";
 import { six } from "./domain";
 import type {
   WorkspaceProject,
@@ -75,6 +76,7 @@ import {
   decode,
   discardImports,
   initial,
+  blockedMessage,
   storageBlocked,
   WorkspaceConflict,
   reset,
@@ -95,7 +97,15 @@ import {
 import { useHistory } from "./useHistory";
 import { draw, wedgeAt } from "./render";
 import { PrintSize } from "./PrintSize";
-import { formats, sheet, instructions, finishedSize } from "./print";
+import {
+  instructions,
+  joinDiagram,
+  chainDiagrams,
+  chainCaptions,
+  references,
+  adaptation,
+} from "./guide";
+import { formats, sheet, finishedSize } from "./print";
 import { design } from "./model";
 import { FaceOrder } from "./FaceOrder";
 import { arrayMove } from "@dnd-kit/sortable";
@@ -140,8 +150,6 @@ function editable(project: WorkspaceProject): project is Project {
   return project.faces.every((face) => face.tiles.every((t) => t.empty || "img" in t));
 }
 
-const blockedMessage =
-  "Close other fotoflex tabs on this device to finish opening your photos. This tab will continue automatically.";
 function Opening() {
   const [blocked] = useAtom(storageBlocked);
   return (
@@ -228,18 +236,26 @@ const Photo = React.memo(function Photo({
   }, [face, thumb, wedge, highlightKey, selecting, canvasWidth, canvasHeight]);
   return <canvas ref={ref} width={canvasWidth} height={canvasHeight} {...props} />;
 });
-function Page({ p, model, guide = false }: { p: Project; model: Model; guide?: boolean }) {
-  const count = finishedSize(p).pages.length;
+function Page({
+  p,
+  model,
+  guide = false,
+}: {
+  p: Project;
+  model: Model;
+  guide?: boolean | "strips";
+}) {
+  const count = guide === "strips" ? 1 : finishedSize(p).pages.length;
   const [selected, select] = useState(0);
   const page = Math.max(0, Math.min(selected, count - 1));
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const canvas = sheet(p, model, 140, guide, page);
     ref.current!.replaceChildren(canvas);
-  }, [p.faces, p.n, p.format, p.diameter, model, guide, page]);
+  }, [p.faces, p.n, p.format, p.diameter, p.printStyle, model, guide, page]);
   return (
     <>
-      <div ref={ref} id={guide ? "diagram" : "layout"} />
+      <div ref={ref} id={guide === "strips" ? "stripMap" : guide ? "diagram" : "layout"} />
       {count > 1 && (
         <div className="pagePicker">
           <button aria-label="Previous print" disabled={!page} onClick={() => select(page - 1)}>
@@ -887,7 +903,7 @@ function Editor({
     );
   }
   async function download() {
-    const name = p.name + "-" + formats[format][0] + "-" + size.value + "mm";
+    const name = p.name + "-" + p.printStyle + "-" + formats[format][0] + "-" + size.value + "mm";
     const jpeg = (page: number) =>
       new Promise<Blob>((resolve, reject) =>
         sheet(p, model, 300, false, page).toBlob(
@@ -908,11 +924,7 @@ function Editor({
         }
         file = new Blob([zipSync(files, { level: 0 })], { type: "application/zip" });
       } else file = await jpeg(0);
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(file);
-      a.download = name + (multi ? ".zip" : ".jpg");
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      downloadFile(file, name + (multi ? ".zip" : ".jpg"));
     } catch {
       toast.error("Could not export photos. Try saving as PDF.");
     }
@@ -1345,22 +1357,7 @@ function Editor({
               )}
             </ProjectPhotos>
           )}
-          {modal === "Assembly guide" && (
-            <>
-              <p>
-                Match each map to its print. Orange dots mark the corners that meet at the center.
-              </p>
-              <Page p={p} model={model} guide />
-              <ol className="guideSteps">
-                {instructions(n).map(([title, text]) => (
-                  <li key={title}>
-                    <strong>{title}</strong>
-                    <p>{text}</p>
-                  </li>
-                ))}
-              </ol>
-            </>
-          )}
+          {modal === "Assembly guide" && <AssemblyGuide p={p} model={model} fits={size.fits} />}
         </div>
       </dialog>
       <div ref={paper} id="paper" />
@@ -1549,6 +1546,88 @@ function PreviewView() {
     />
   );
 }
+function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boolean }) {
+  const { prep, chain, folds } = instructions(p);
+  const diagram = useRef<HTMLDivElement>(null);
+  const band = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    diagram.current!.replaceChildren(joinDiagram(p, model));
+    chainDiagrams(p, model).forEach((canvas, i) =>
+      band.current!.children[i].lastElementChild!.replaceChildren(canvas),
+    );
+  }, [p, model]);
+  const steps = (items: typeof prep) => (
+    <ol className="guideSteps">
+      {items.map(([title, text]) => (
+        <li key={title}>
+          <strong>{title}</strong>
+          <p>{text}</p>
+        </li>
+      ))}
+    </ol>
+  );
+  return (
+    <>
+      {fits ? (
+        <>
+          <AssemblyDownload p={p} model={model} />
+          <h3>Photo print maps</h3>
+          <Page p={p} model={model} guide />
+        </>
+      ) : (
+        <p>
+          Strip map only. Select a compatible diameter and paper size in Print to see the individual
+          print maps.
+        </p>
+      )}
+      <h3>Prepare the strips</h3>
+      <Page p={p} model={model} guide="strips" />
+      {steps(prep)}
+      <h3>Fold the continuous strip</h3>
+      <div className="chainDiagram" ref={band}>
+        {chainCaptions.map((label) => (
+          <figure key={label}>
+            <figcaption>{label}</figcaption>
+            <div />
+          </figure>
+        ))}
+      </div>
+      {steps(chain)}
+      <h3>Close the loop and flex</h3>
+      <div ref={diagram} className="joinDiagram" />
+      <p>Close the blue seam at corner 1. Bring the red corners together as shown on the right.</p>
+      {steps(folds)}
+      <h3>Folding references</h3>
+      <p>{adaptation.join(" ")}</p>
+      {references(p.n).map(([label, url]) => (
+        <a className="guideSource" key={url} href={url} target="_blank" rel="noreferrer">
+          {label}
+        </a>
+      ))}
+    </>
+  );
+}
+
+function AssemblyDownload({ p, model }: { p: Project; model: Model }) {
+  const [busy, setBusy] = useState(false);
+  async function download() {
+    setBusy(true);
+    try {
+      const { assemblyPdf } = await import("./assembly");
+      downloadFile(await assemblyPdf(p, model), p.name + "-" + p.printStyle + "-assembly.pdf");
+    } catch {
+      toast.error("Could not create the assembly guide.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button className="assemblyDownload" disabled={busy} onClick={download}>
+      <Download />
+      {busy ? "Preparing guide…" : "Assembly guide (A4 PDF)"}
+    </button>
+  );
+}
 function PrintView() {
   const { p, model, size, change, download } = useWorkspace();
   const { format } = p;
@@ -1556,11 +1635,13 @@ function PrintView() {
     <>
       <div className="space">
         {size.fits ? (
-          <Page p={p} model={model} />
+          <Page key={p.printStyle} p={p} model={model} />
         ) : (
           <div className="invalidSize">
             {size.value > size.max
-              ? "This paper is too small for a full strip."
+              ? p.printStyle === "taping"
+                ? "This paper is too small for a triangle and its ruler marks."
+                : "This paper is too small for a full strip."
               : "Enter a positive diameter."}
           </div>
         )}
@@ -1576,6 +1657,7 @@ function PrintView() {
             {size.pages.length > 1 ? "JPEGs (ZIP)" : "JPEG"}
           </button>
         </div>
+        {size.fits && <AssemblyDownload p={p} model={model} />}
         <small>
           {formats[format][4]
             ? "At dm, order the matching JPEG size without cropping."
