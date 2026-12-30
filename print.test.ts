@@ -1,12 +1,12 @@
 import { design } from "./src/model.ts";
 import { flatStrip } from "./src/strip.ts";
-function expectedTiles(n: 3 | 4 | 6, tape: boolean) {
+function expectedTiles(n: 3 | 4 | 6) {
   const model = design(n);
   return flatStrip(n, model.initial).flatMap(({ id, sign }, i) =>
     [sign, -sign].map((side, j) => {
       const pic = model.pictures[id * side];
       return {
-        number: tape && i === 0 && j === 1 ? String(3 * n + 1) : String(i + 1) + (j ? "′" : ""),
+        number: i === 0 && j === 1 ? String(3 * n + 1) : String(i + 1) + (j ? "′" : ""),
         face: "ABCDEF"[pic.face] + (((pic.sector + 2) % 6) + 1),
         top: pic.uv[0],
       };
@@ -48,7 +48,7 @@ try {
   async function checkSides(n: 3 | 4 | 6, tape: boolean) {
     const list = page.locator(".assemblyTiles");
     assert.equal(await list.locator("canvas[data-dot][data-arc]").count(), 6 * n);
-    const tiles = expectedTiles(n, tape);
+    const tiles = expectedTiles(n);
     assert.deepEqual(
       await list.locator("strong").allTextContents(),
       tiles.map((t) => t.number),
@@ -72,7 +72,7 @@ try {
     }
     assert.equal(await list.locator("canvas[data-codes]").count(), 0);
     assert(await list.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    if (tape) {
+    {
       const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
       assert(guide.includes(`1 and ${3 * n + 1} have no matching backs`));
       assert(guide.includes(`Glue 1 to ${3 * n + 1}`));
@@ -85,7 +85,7 @@ try {
     await canvases.first().waitFor();
     assert.equal(
       await page.locator(".chainSides").evaluate((el) => el.previousElementSibling?.textContent),
-      n === 3 && tape
+      n === 3
         ? "Both 1 and 10 start photo side up. Folding brings their blank backs together."
         : "Flip the chain top to bottom to check the other side.",
     );
@@ -107,23 +107,23 @@ try {
           .map((p) => p.split(",").map(Number)),
       })),
     );
-    assert.equal(front.points.length, 3 * n + Number(tape));
+    assert.equal(front.points.length, 3 * n + 1);
     for (const [i, [x, y]] of front.points.entries()) {
       const [u, v] = back.points[i];
       assert(Math.abs(x - u) < 1 && Math.abs(y + v - front.height) < 1);
     }
     for (const [side, labels] of codes.entries()) {
-      assert.equal(labels.length, 2 * (3 * n + Number(tape)));
+      assert.equal(labels.length, 2 * (3 * n + 1));
       for (let i = 0; i < 3 * n; i++)
-        assert.equal(labels[2 * i], String(i + 1) + (side && (!tape || i !== 0) ? "′" : ""));
-      if (tape) {
+        assert.equal(labels[2 * i], String(i + 1) + (side && i !== 0 ? "′" : ""));
+      {
         assert.equal(labels.at(-2), String(3 * n + 1));
         assert.equal(labels[1] === "blank", side === 1);
         assert.equal(labels.at(-1) === "blank", n === 3 ? side === 1 : side === 0);
       }
     }
   }
-  async function checkDiagram(tape: boolean) {
+  async function checkDiagram() {
     const canvas = page.locator(".joinDiagram canvas");
     const codes = (await canvas.getAttribute("data-codes"))!.trim().split(" ");
     const positions = (await canvas.getAttribute("data-centers"))!.trim().split(" ");
@@ -142,7 +142,7 @@ try {
         (cx) => Array.from(c.getImageData(cx + 160, 365, 1, 1).data).join(",") === "0,103,153,255",
       );
     });
-    assert.deepEqual(seams, [!tape, false]);
+    assert.deepEqual(seams, [false, false]);
     assert(!(await page.locator(".guideSteps").allInnerTexts()).join(" ").includes("Open Face C"));
   }
   await page.goto(process.argv[2] ?? "http://localhost:4173/");
@@ -191,10 +191,7 @@ try {
       if (i === pdf.getPageCount() - 1) {
         assert.deepEqual(
           text.slice(-36),
-          expectedTiles(3, name === "Taping").flatMap(({ number, face }) => [
-            number.replace("′", "'"),
-            face,
-          ]),
+          expectedTiles(3).flatMap(({ number, face }) => [number.replace("′", "'"), face]),
         );
         continue;
       }
@@ -213,9 +210,9 @@ try {
           assert(copy.includes("Match ringed dots"));
           assert(copy.includes("The arc marks"));
           assert(copy.includes("Before folding Flip over"));
-          assert.equal(copy.includes("Both 1 and 10 start photo side up"), name === "Taping");
+          assert(copy.includes("Both 1 and 10 start photo side up"));
         }
-        if (i === 0 && name === "Taping") assert(copy.includes("Keep 1 and 10 separate"));
+        if (i === 0) assert(copy.includes("Keep 1 and 10 separate"));
         assert(
           copy.includes(
             i === 0
@@ -225,17 +222,7 @@ try {
               : "Close the loop",
           ),
         );
-        assert(
-          copy.includes(
-            i === 0
-              ? prints === 9
-                ? "7.5 cm"
-                : "10 cm"
-              : name === "Taping"
-                ? "Glue 1 to 10"
-                : "9' to 1",
-          ),
-        );
+        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "Glue 1 to 10"));
         continue;
       }
       const labels = text.filter((t) => t.startsWith("Print "));
@@ -261,16 +248,13 @@ try {
         "https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf",
       ],
     );
-    await checkDiagram(name === "Taping");
+    await checkDiagram();
     await checkSides(3, name === "Taping");
     assert.equal(await page.locator(".faceKey").count(), 0);
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
     assert(guide.includes("Fold 2 onto 1"));
-    if (name === "Folding") {
-      assert(guide.includes("flap attached to 1"));
-      assert(guide.includes("flap between the two photos at 9′"));
-      assert(guide.includes("Check both sides before gluing"));
-    } else assert(guide.includes("Glue 1 to 10"));
+    assert(guide.includes("Glue 1 to 10"));
+    if (name === "Folding") assert(guide.includes("9 to 10"));
     await page.keyboard.press("Escape");
   }
   for (const n of [4, 6] as const) {
@@ -287,7 +271,7 @@ try {
     for (const name of ["Taping", "Folding"]) {
       await page.getByRole("radio", { name }).click();
       await page.click("#help");
-      await checkDiagram(name === "Taping");
+      await checkDiagram();
       await checkSides(n, name === "Taping");
       await page.keyboard.press("Escape");
       const event = page.waitForEvent("download");
