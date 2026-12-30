@@ -31,7 +31,7 @@ export function instructions(project: Project, model: Model) {
   const prep: Step[] = [
     [
       "What you’ll need",
-      `Thin paper, scissors, a ruler, a pencil and a glue stick${count > 1 ? " plus narrow, flexible tape" : ""}. Thick photo paper can be hard to fold.`,
+      `Thin paper, scissors, a ruler, removable paper labels and a glue stick${count > 1 ? " plus narrow, flexible tape" : ""}. Thick photo paper can be hard to fold.`,
     ],
     [
       "Print the photos at actual size",
@@ -41,7 +41,7 @@ export function instructions(project: Project, model: Model) {
     ],
     [
       "Find your first print on the maps",
-      "Turn each print to match its map. A3 means triangle 3 on Face A in the editor. Pencil the labels and orange dots on the blank backs as you cut. The dots mark matching corners.",
+      "Turn each print to match its map. A3 means triangle 3 on Face A in the editor. Put a removable label on each photo, clear of the folds. Copy its code and mark the corner nearest the orange dot.",
     ],
   ];
   if (tape)
@@ -118,14 +118,14 @@ export function instructions(project: Project, model: Model) {
         ],
     [
       tape ? "Check both sides" : "Check both sides before gluing",
-      "Compare the top with Face A in the app. Turn it over and compare with Face B. If a picture is out of place, open the join and check the folds." +
+      "Peel off the labels as you check each face. Compare the top with Face A in the app. Turn it over and compare with Face B. If a picture is out of place, open the join and check the folds." +
         (tape
           ? ""
           : " When both sides match, pull the flap out, glue both sides of it and slip it back in. Let it dry flat."),
     ],
     [
       "Open Face C",
-      "With Face A up, pinch the blue folds at 1, 3 and 5 into ridges. Let the red corners (2, 4 and 6) meet underneath. Pull the three folds apart gently at the centre. Flatten the hexagon to see Face C.",
+      "With Face A up, pinch the blue folds at 1, 3 and 5 into ridges. Let the red corners (2, 4 and 6) meet underneath. Pull the three folds apart gently at the centre. Flatten to see Face C. Remove any remaining labels as you flex.",
     ],
     [
       "If the centre won’t open",

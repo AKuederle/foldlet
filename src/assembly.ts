@@ -1,4 +1,12 @@
-import { PDFName, PDFString, PDFDocument, PageSizes, StandardFonts, rgb } from "pdf-lib";
+import {
+  type PDFImage,
+  PDFName,
+  PDFString,
+  PDFDocument,
+  PageSizes,
+  StandardFonts,
+  rgb,
+} from "pdf-lib";
 import type { Project } from "./domain";
 import type { Model } from "./model";
 import {
@@ -33,6 +41,11 @@ export async function assemblyPdf(project: Project, model: Model) {
   const ink = rgb(0.13, 0.13, 0.12),
     muted = rgb(0.35, 0.35, 0.33),
     accent = rgb(0.69, 0.2, 0.04);
+  async function embed(canvas: HTMLCanvasElement) {
+    const image = await pdf.embedJpg(canvas.toDataURL("image/jpeg", 0.92));
+    canvas.width = 0;
+    return image;
+  }
   function addPage(heading: string) {
     const page = pdf.addPage(PageSizes.A4);
     function text(s: string, x: number, top: number, size: number, font = body, color = ink) {
@@ -51,20 +64,18 @@ export async function assemblyPdf(project: Project, model: Model) {
     );
     text(String(pdf.getPageCount()), width - margin - 10, height - 34, 10, bold);
     async function map(
-      index: number | "join" | HTMLCanvasElement,
+      index: number | "join" | PDFImage,
       x: number,
       top: number,
       w: number,
       h: number,
     ) {
-      const canvas =
-        index instanceof HTMLCanvasElement
-          ? index
+      const image =
+        typeof index === "number"
+          ? await embed(sheet(project, model, 120, true, index))
           : index === "join"
-            ? joinDiagram(project, model)
-            : sheet(project, model, 120, true, index);
-      const image = await pdf.embedJpg(canvas.toDataURL("image/jpeg", 0.92));
-      if (canvas !== views[0]) canvas.width = 0;
+            ? await embed(joinDiagram(project, model))
+            : index;
       const fit = image.scaleToFit(w, h);
       page.drawImage(image, {
         ...fit,
@@ -75,7 +86,7 @@ export async function assemblyPdf(project: Project, model: Model) {
     return { text, map, page };
   }
   const { prep, chain, folds, rows } = instructions(project, model);
-  const views = chainDiagrams(project, model);
+  const views = await Promise.all(chainDiagrams(project, model).map(embed));
   for (const [heading, caption, diagram, steps] of [
     [
       "Match the photos",

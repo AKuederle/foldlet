@@ -1,3 +1,4 @@
+import { faceLetter } from "./domain";
 import type { PhotoRef, Photo, Tile, Project, WorkspaceProject, Store } from "./domain";
 import type { Source, Connect, Listed } from "./sources";
 import type { PreviewRef } from "./thumbnails";
@@ -260,7 +261,7 @@ export function ProjectPhotos({
       </>
     );
   const used = project.faces.flatMap((f, i) =>
-    f.tiles.some((t) => usesPhoto(t, item)) ? [i + 1] : [],
+    f.tiles.some((t) => usesPhoto(t, item)) ? [faceLetter(i)] : [],
   );
   return (
     <div className="photoView">

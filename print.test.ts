@@ -1,3 +1,5 @@
+import { design } from "./src/model.ts";
+import { geometry, triangleName } from "./src/print.ts";
 import { chromium } from "playwright";
 import { PDFDocument, PageSizes, PDFArray, PDFRawStream, PDFName, PDFDict } from "pdf-lib";
 import { inflateSync } from "node:zlib";
@@ -27,6 +29,33 @@ try {
       draw.call(this, text, x, y, ...rest);
     };
   });
+  async function checkPairs(n: 3 | 4 | 6) {
+    const map = geometry(design(n), n).flat();
+    const pairs = map
+      .filter((t) => !t.back)
+      .map((t) =>
+        [
+          triangleName(t.pic),
+          triangleName(map.find((b) => b.name === t.name[0] + "′" + t.name[1])!.pic),
+        ]
+          .sort()
+          .join("/"),
+      )
+      .sort();
+    const rows = await page
+      .locator(".faceKey tbody tr")
+      .evaluateAll((rs) =>
+        rs.map((r) => Array.from(r.querySelectorAll("td"), (cell) => cell.textContent)),
+      );
+    assert.deepEqual(
+      rows
+        .flatMap((row, i) =>
+          i % 2 ? [] : row.map((id, j) => [id, rows[i + 1][j]].sort().join("/")),
+        )
+        .sort(),
+      pairs,
+    );
+  }
   async function checkDiagram(n: number) {
     const canvas = page.locator(".joinDiagram canvas");
     await canvas.waitFor();
@@ -145,6 +174,7 @@ try {
       "A6",
     ]);
     await checkDiagram(3);
+    await checkPairs(3);
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
     assert(guide.includes("Fold C3 onto C2"));
     if (name === "Folding") {
@@ -154,7 +184,7 @@ try {
     } else assert(guide.includes("Tape only A2 and C2"));
     await page.keyboard.press("Escape");
   }
-  for (const n of [4, 6]) {
+  for (const n of [4, 6] as const) {
     await page.evaluate((n) => {
       const key = "fotoflex.workspace";
       const [project] = JSON.parse(localStorage[key]);
@@ -164,6 +194,7 @@ try {
     await page.reload();
     await page.click("#help");
     await checkDiagram(n);
+    await checkPairs(n);
     await page.keyboard.press("Escape");
     for (const name of ["Taping", "Folding"]) {
       await page.getByRole("radio", { name }).click();
