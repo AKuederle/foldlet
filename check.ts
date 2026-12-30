@@ -1,0 +1,521 @@
+import { six } from "./src/domain.ts";
+import type { State } from "./src/model.ts";
+import type { Tile, Point } from "./src/domain.ts";
+import { reset } from "./src/projects.ts";
+function stub(key: keyof typeof globalThis, value: unknown) {
+  Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+}
+stub("Image", class {});
+function image(width: number, height: number) {
+  return Object.assign(new Image(), { width, height });
+}
+function placed(tile: Tile) {
+  assert(!tile.empty);
+  return tile;
+}
+import { unroll, pinch, choices, flip, design, signature } from "./src/model.ts";
+import assert from "node:assert/strict";
+function edges(s: State) {
+  const seq = s.flatMap((x, i) =>
+    unroll(x).map(({ id, order, v }) => ({
+      id,
+      vs: order.map((j) => v[j]),
+      pts: order.map((j) => [0, i + 1, ((i + 1) % 6) + 1][j]),
+    })),
+  );
+  return seq
+    .flatMap(({ id, vs, pts }, i) => {
+      const b = seq[(i + 1) % seq.length];
+      return [0, 2].map((j) =>
+        [id * 10 + vs[j], b.id * 10 + b.vs[b.pts.indexOf(pts[j])]].sort().join("-"),
+      );
+    })
+    .sort();
+}
+for (let n of [3, 4, 6] as const) {
+  let { ids, pictures, initial } = design(n);
+  assert.equal(Object.keys(pictures).length, 6 * n);
+  let q = [initial],
+    vis = new Set();
+  while (q.length) {
+    let s = q.shift()!,
+      id = JSON.stringify(s);
+    if (vis.has(id)) continue;
+    vis.add(id);
+    assert.deepEqual(edges(s), edges(initial));
+    assert(ids.has(signature(s)) && ids.has(signature(flip(s))));
+    for (let k of choices(s)) {
+      let x = pinch(s, k);
+      assert.deepEqual(pinch(x, 1 - k, true), s);
+      q.push(x, pinch(s, k, true));
+    }
+  }
+  console.log(n, vis.size);
+}
+
+import {
+  sheet,
+  printId,
+  geometry,
+  packing,
+  finishedSize,
+  formats,
+  formatGroups,
+} from "./src/print.ts";
+import { create, example, initial, save, decode, restoreFaces } from "./src/projects.ts";
+import { centerOf, wedgeAt, crop, outline } from "./src/render.ts";
+import {
+  blankFace,
+  allTiles,
+  exchange,
+  assign,
+  members,
+  reframe,
+  regroup,
+} from "./src/triangles.ts";
+
+function separate(a: Point[], b: Point[]) {
+  return [a, b].some((points) =>
+    points.some(([x, y], i) => {
+      const [u, v] = points[(i + 1) % points.length];
+      const projection = ([px, py]: Point) => (u - x) * py - (v - y) * px;
+      const l = a.map(projection),
+        r = b.map(projection);
+      return Math.max(...l) <= Math.min(...r) + 1e-8 || Math.max(...r) <= Math.min(...l) + 1e-8;
+    }),
+  );
+}
+for (const n of [3, 4, 6] as const) {
+  const m = design(n);
+  const pieces = geometry(m, n).flat();
+  const { width, height } = packing(n);
+  for (const format of formats.keys()) {
+    const { max, single, value } = finishedSize({ n, format });
+    const [, w, h] = formats[format];
+    assert.equal(value, single);
+    let previous = 0;
+    for (let i = 1; i <= Math.round(max * 10); i++) {
+      const diameter = i / 10;
+      const { pages, scale } = finishedSize({ n, format, diameter });
+      assert(pages.length >= previous);
+      for (const page of pages)
+        assert(page.width * scale <= w * 0.975 + 1e-8 && page.height * scale <= h * 0.975 + 1e-8);
+      if (
+        previous === pages.length &&
+        finishedSize({ n, format, diameter: (i + 1) / 10 }).pages.length === pages.length
+      )
+        continue;
+      previous = pages.length;
+      const printed = new Set();
+      for (const page of pages) {
+        const triangles = geometry(m, n, page).flat();
+        const boxes = triangles.map((t) => printId(t, scale, page, w, h).bounds);
+        for (const [i, box] of boxes.entries()) {
+          for (const other of [...boxes.slice(0, i), ...triangles.map((t) => t.pts)])
+            assert(
+              separate(box, other),
+              JSON.stringify({ n, format, triangle: triangles[i].name, box, other }),
+            );
+          assert(
+            box.every(
+              ([x, y]) =>
+                Math.abs(x - page.width / 2) * scale <= w / 2 - 0.6 &&
+                Math.abs(y - page.height / 2) * scale <= h / 2 - 0.6,
+            ),
+            JSON.stringify({ n, format, diameter, box, w, h, page, scale }),
+          );
+        }
+        for (const [index, { pts, pic }] of triangles.entries()) {
+          printed.add(pic);
+          assert(
+            pts.every(
+              ([x, y]) =>
+                x >= -1e-8 && x <= page.width + 1e-8 && y >= -1e-8 && y <= page.height + 1e-8,
+            ),
+          );
+          for (const other of triangles.slice(0, index))
+            assert(separate(pts, other.pts), JSON.stringify({ n, format, diameter, page }));
+        }
+      }
+      assert.equal(printed.size, 6 * n);
+    }
+    assert([1, 2, 3, 6].includes(previous));
+    assert.equal(finishedSize({ n, format }).pages.length, 1);
+    assert(!finishedSize({ n, format, diameter: max + 0.1 }).fits);
+    assert(!finishedSize({ n, format, diameter: 0 }).fits);
+    for (const diameter of [max, 35.5]) {
+      const size = finishedSize({ n, format, diameter });
+      assert(size.fits);
+      for (const {
+        pts: [[x, y], [a, b]],
+      } of pieces) {
+        assert(Math.abs(2 * Math.hypot(x - a, y - b) * size.scale - diameter) < 1e-8);
+      }
+    }
+  }
+  assert.equal(new Set(pieces.map((p) => p.pic)).size, n * 6);
+  for (let i = 0; i < pieces.length; i++) {
+    const { pts, pic } = pieces[i];
+    assert(pts.every(([x, y]) => x >= 0 && x <= width && y >= 0 && y <= height));
+    for (let j = 0; j < i; j++)
+      assert(separate(pts, pieces[j].pts), "overlap " + n + " " + i + " " + j);
+    const center = pic.uv.reduce(([x, y], [a, b]) => [x + a / 3, y + b / 3], [0, 0]);
+    assert.equal(wedgeAt({ x: center[0], y: center[1] }), (pic.sector + 2) % 6);
+  }
+}
+for (const n of [3, 4, 6] as const) {
+  const blank = create("Blank", n);
+  assert.equal(blank.faces.length, n);
+  assert.equal(blank.n, n);
+  assert.deepEqual(blank.library, []);
+  assert(blank.faces.every((f) => f.tiles.every((t) => t.empty)));
+}
+const project = example();
+assert.equal(project.n, 3);
+assert.equal(project.faces.length, 4);
+assert.equal(new Set(project.faces[1].tiles.map((t) => t.name)).size, 6);
+assert.deepEqual(
+  project.faces.map((f) => allTiles.map((i) => members(f, i).length)),
+  [
+    [6, 6, 6, 6, 6, 6],
+    [1, 1, 1, 1, 1, 1],
+    [3, 3, 3, 2, 2, 1],
+    [2, 2, 2, 2, 2, 2],
+  ],
+);
+{
+  const face = project.faces[0];
+  assert.deepEqual(Object.keys(face).sort(), ["selected", "tiles"]);
+  assert.deepEqual(members(face, 0), allTiles);
+  face.tiles.forEach((t, i) => {
+    const c = centerOf(i);
+    assert.equal(wedgeAt(c), i);
+    assert.equal(t.zoom, 200);
+    assert(Math.abs(t.x + c.x) < 1e-10);
+    assert(Math.abs(t.y + c.y) < 1e-10);
+  });
+}
+const face = {
+  ...project.faces[0],
+  tiles: six(project.faces[0].tiles.map((tile) => ({ ...tile, img: image(100, 100) }))),
+};
+const original = {
+  name: "Peak.jpg",
+  img: image(800, 1350),
+  x: 0.24,
+  y: -0.39,
+  zoom: 261,
+  r: 1,
+  flip: -1,
+} as const;
+const empty = assign(face, allTiles, { empty: true });
+assert(empty.tiles.every((t) => t.empty));
+assert.deepEqual(members(empty, 2), [2]);
+const first = assign(face, [1], { ...original, id: "a", name: "A.jpg" });
+const second = assign(first, [4], { ...original, id: "b", name: "B.jpg" });
+const a = { index: 0, tile: 1 },
+  b = { index: 0, tile: 4 };
+const moved = exchange([second], a, b);
+assert.equal(placed(moved[0].tiles[4]).x, -original.x);
+assert.deepEqual(members(moved[0], 0), [0, 2, 3, 5]);
+assert.deepEqual(exchange(moved, b, a)[0].tiles, second.tiles);
+
+// The browser serializes local framing and group membership, never decoded images.
+const storage = new Map([["fotoflex.projects", '[{"name":"old"}]']]);
+Object.defineProperty(globalThis, "localStorage", {
+  configurable: true,
+  value: {
+    setItem: (key: string, value: string) => storage.set(key, value),
+    getItem: (key: string) => storage.get(key) ?? null,
+  },
+});
+assert.deepEqual(initial(), []);
+await save([
+  {
+    ...project,
+    faces: project.faces.map((f) => ({
+      ...f,
+      tiles: six(f.tiles.map((t) => ({ ...t, img: image(1, 1) }))),
+    })),
+  },
+]);
+assert.deepEqual(initial(), JSON.parse(JSON.stringify([project])));
+assert(storage.has("fotoflex.workspace"));
+assert.equal(storage.get("fotoflex.projects"), '[{"name":"old"}]');
+Reflect.deleteProperty(globalThis, "localStorage");
+
+// A six-triangle group uses the same framing as any smaller selection.
+for (const flip of [-1, 1] as const)
+  for (const r of [-2, 0, 0.13, 0.5, 1.75, 3.8]) {
+    const photo = {
+      name: "Peak.jpg" as const,
+      img: image(1600, 940),
+      flip,
+      r,
+      x: 3,
+      y: -2,
+      zoom: 132,
+    };
+    const whole = crop(photo, allTiles);
+    const tiles = assign(face, allTiles, photo).tiles;
+    for (const tile of [allTiles, ...allTiles]) {
+      const bounds = crop(photo, tile);
+      for (const [x, y] of outline(tile)) {
+        const dx = flip * (x - bounds.x),
+          dy = y - bounds.y,
+          angle = (r * Math.PI) / 2;
+        assert(Math.abs(dx * Math.cos(angle) + dy * Math.sin(angle)) <= bounds.w / 2 + 1e-8);
+        assert(Math.abs(dy * Math.cos(angle) - dx * Math.sin(angle)) <= bounds.h / 2 + 1e-8);
+      }
+      if (Array.isArray(tile)) continue;
+      const piece = crop(placed(tiles[tile]), tile),
+        c = centerOf(tile);
+      assert(Math.abs(piece.w - whole.w) < 1e-8);
+      assert(Math.hypot(piece.x + c.x - whole.x, piece.y + c.y - whole.y) < 1e-8);
+    }
+  }
+
+// Any subset of wedges can share a crop, including disconnected selections.
+for (let mask = 1; mask < 64; mask++) {
+  const ids = allTiles.filter((i) => mask & (1 << i));
+  if (ids.length === 1) continue;
+  const photo = { ...original, r: 0.43 };
+  const grouped = assign(face, ids, photo);
+  const restoredGroup = regroup(grouped, ids).face;
+  assert(restoredGroup);
+  assert.deepEqual(
+    restoredGroup.tiles.map(({ group, ...t }) => t),
+    grouped.tiles.map(({ group, ...t }) => t),
+  );
+  const changed = structuredClone(grouped);
+  placed(changed.tiles[ids[0]]).r += 4;
+  assert(regroup(changed, ids).face);
+  placed(changed.tiles[ids[0]]).zoom += 20;
+  const { preview } = regroup(changed, ids);
+  assert(preview);
+  const clamped = crop(preview, ids);
+  assert(Math.hypot(preview.x - clamped.x, preview.y - clamped.y) < 1e-8);
+  const frame = crop(photo, ids);
+  for (const i of ids) {
+    assert.deepEqual(members(grouped, i), ids);
+    const restored = crop(reframe(placed(grouped.tiles[i]), i, ids), ids);
+    assert(Math.hypot(restored.x - frame.x, restored.y - frame.y, restored.w - frame.w) < 1e-8);
+  }
+}
+const ids = formatGroups.flatMap((g) => g.ids);
+assert.deepEqual(
+  ids.sort((a, b) => a - b),
+  Array.from(formats.keys()),
+);
+assert.deepEqual(
+  formatGroups[0].ids.map((i) => formats[i].slice(1, 3)),
+  [
+    [150, 50],
+    [130, 90],
+    [100, 100],
+    [150, 100],
+    [170, 110],
+    [180, 130],
+    [150, 150],
+    [200, 150],
+    [200, 200],
+    [300, 200],
+  ],
+);
+
+assert.equal(finishedSize({ n: 6, format: 2, diameter: 53.7 }).pages.length, 1);
+assert.equal(finishedSize({ n: 6, format: 2, diameter: 53.8 }).pages.length, 2);
+
+// Record actual canvas text for every front and back across all sheets.
+const labels: string[] = [];
+const draws: { source: { width: number }; bounds: number[] }[] = [];
+const ctx = new Proxy(
+  {
+    drawImage(source: { width: number }, ...bounds: number[]) {
+      draws.push({ source, bounds });
+    },
+    fillText(text: string) {
+      labels.push(text);
+    },
+    measureText() {
+      return { width: 160, actualBoundingBoxAscent: 75, actualBoundingBoxDescent: 1 };
+    },
+  },
+  { get: (target, key) => Reflect.get(target, key) ?? (() => {}) },
+);
+stub("document", { createElement: () => ({ getContext: () => ctx }) });
+for (const n of [3, 4, 6] as const) {
+  const model = design(n);
+  const project = {
+    n,
+    faces: Array.from({ length: n }, blankFace),
+    format: 4,
+    diameter: finishedSize({ n, format: 4 }).max,
+  };
+  const expected = ["A", "B", "C"]
+    .flatMap((letter) =>
+      [letter, letter + "′"].flatMap((prefix) =>
+        Array.from({ length: n }, (_, i) => prefix + (i + 1)),
+      ),
+    )
+    .sort();
+  for (const guide of [false, true]) {
+    for (const page of finishedSize(project).pages.keys()) sheet(project, model, 300, guide, page);
+    assert.deepEqual(labels.splice(0).sort(), expected);
+  }
+}
+{
+  const original = image(4000, 3000);
+  const printProject = create("Print source", 3);
+  printProject.diameter = 50;
+  printProject.faces[0].tiles[0] = { ...example().faces[1].tiles[0], img: original, zoom: 120 };
+
+  sheet(printProject, design(3), 140, false);
+  const preview = draws.at(-1)!;
+  assert.equal(preview.source.width, 768);
+  sheet(printProject, design(3), 300, false);
+  assert.equal(draws.at(-1)!.source, original);
+  assert.deepEqual(draws.at(-1)!.bounds, preview.bounds);
+}
+Reflect.deleteProperty(globalThis, "document");
+
+// Local files with identical metadata still need independent previews.
+import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
+{
+  const a = new File(["a"], "same.jpg"),
+    b = new File(["b"], "same.jpg");
+  const original = globalThis.createImageBitmap;
+  const revoked: string[] = [];
+  const revoke = URL.revokeObjectURL;
+  let loads = 0;
+  stub("createImageBitmap", async () => {
+    loads++;
+    return { width: 12, height: 10, close() {} };
+  });
+  URL.revokeObjectURL = (url) => {
+    revoked.push(url);
+    revoke(url);
+  };
+  try {
+    const load = (file: File) => photoQueries.fetchQuery(previewOptions({ file }));
+    const [first, second] = await Promise.all([load(a), load(a)]);
+    assert.equal(first, second);
+    assert.equal(await load(a), first);
+    assert.equal(loads, 1);
+    const other = await load(b);
+    assert.notEqual(first, other);
+    evictFiles(new Set([a]));
+    assert.deepEqual(revoked, [first]);
+    assert.equal(await load(b), other);
+    assert.equal(loads, 2);
+    photoQueries.clear();
+    assert.deepEqual(revoked, [first, other]);
+    const expired = await photoQueries.fetchQuery({ ...previewOptions({ file: a }), gcTime: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(revoked, [first, other, expired]);
+    const pending = load(b);
+    evictFiles([b]);
+    await assert.rejects(pending, /CancelledError/);
+    assert.equal(photoQueries.getQueryCache().getAll().length, 0);
+  } finally {
+    globalThis.createImageBitmap = original;
+    URL.revokeObjectURL = revoke;
+  }
+}
+
+// Hold browser image loads open to check batch boundaries and failure isolation.
+{
+  const started: DeferredImage[] = [];
+  const failures: string[] = [];
+  class DeferredImage {
+    onload?: () => void;
+    onerror?: () => void;
+    async decode() {}
+    set src(_url: string) {
+      if (this.onload) started.push(this);
+    }
+  }
+  stub("Image", DeferredImage);
+  try {
+    const tiles = Array.from({ length: 6 }, (_, i) => ({
+      ...reset,
+      id: crypto.randomUUID(),
+      name: `photo-${i}`,
+    }));
+    for (const tile of tiles) await decode(tile, new Blob(["test"]));
+    const restored = restoreFaces([{ selected: 0, tiles: six(tiles) }], ({ name }) =>
+      failures.push(name),
+    );
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    await flush();
+    assert.equal(started.length, 3);
+    started[0].onload!();
+    started[1].onerror!();
+    await flush();
+    assert.equal(started.length, 3);
+    started[2].onload!();
+    await flush();
+    assert.equal(started.length, 6);
+    for (const image of started.slice(3)) image.onload!();
+    const [face] = await restored;
+    assert.deepEqual(failures, ["photo-1"]);
+    assert.equal(face.tiles[1].unavailable, tiles[1]);
+    for (const i of [0, 2, 3, 4, 5]) assert.equal(face.tiles[i].img, started[i]);
+  } finally {
+    Reflect.deleteProperty(globalThis, "Image");
+  }
+}
+
+// A failed IndexedDB request must leave successful reads in the same batch intact.
+{
+  const tx = {
+    oncomplete() {},
+    onabort() {},
+    objectStore: () => ({
+      transaction: tx,
+      get(id: string) {
+        const req = { result: new Blob([id]), onsuccess() {}, onerror(_event: Event) {} };
+        queueMicrotask(() => {
+          if (id === "good") req.onsuccess();
+          else {
+            const error = new Event("error", { cancelable: true });
+            req.onerror?.(error);
+            if (error.defaultPrevented) tx.oncomplete();
+            else tx.onabort();
+          }
+        });
+        return req;
+      },
+    }),
+  };
+  stub("indexedDB", {
+    open() {
+      const req = { result: { transaction: () => tx }, onsuccess() {} };
+      queueMicrotask(() => req.onsuccess());
+      return req;
+    },
+  });
+  stub(
+    "Image",
+    class {
+      onload!: () => void;
+      set src(_value: string) {
+        queueMicrotask(this.onload);
+      }
+    },
+  );
+  const failures: string[] = [];
+  const tiles = ["good", "bad", "good", "bad", "good", "bad"].map((id) => ({
+    ...reset,
+    id,
+    name: id,
+  }));
+  const [face] = await restoreFaces([{ selected: 0, tiles: six(tiles) }], ({ name }) =>
+    failures.push(name),
+  );
+  assert.deepEqual(failures, ["bad"]);
+  assert.ok(face.tiles[0].img);
+  assert.equal(face.tiles[1].unavailable, tiles[1]);
+  Reflect.deleteProperty(globalThis, "Image");
+  Reflect.deleteProperty(globalThis, "indexedDB");
+}

@@ -11,19 +11,23 @@ npm ci
 npm run dev
 ```
 
-- `npm test` runs the model and layout checks.
+- `npm test` runs strict TypeScript checks, then the model, layout and storage tests. Use `npm run typecheck` to check the application, service worker, tests, benchmark and Vite+ config separately from the runtime tests.
 - `npm run build` builds the static site in `dist/` with Vite+. TanStack Router uses hash history for static hosting.
 - [GitHub Actions](.github/workflows/pages.yml) tests and deploys `main` to GitHub Pages.
 
-For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node editor.test.mjs`, `node faces.test.mjs`, `node preview.test.mjs`, `node setup.test.mjs`, `node startup.test.mjs`, `node routing.test.mjs`, and `node thumbnails.test.mjs`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
+For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, and `node thumbnails.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
 
-Run `node perf.bench.mjs` against the same preview to measure desktop and CPU-throttled mobile interactions with twelve generated 12 MP photos. It accepts the same URL argument.
+Run `node perf.bench.ts` against the same preview to measure desktop and CPU-throttled mobile interactions with twelve generated 12 MP photos. It accepts the same URL argument.
 
 ## Code map
 
-- [model.js](src/model.js) defines the flexagon variants and fold operations. [render.js](src/render.js) draws the faces and 3D preview.
-- [print.js](src/print.js) handles print sizes, sheet layouts, and assembly maps.
-- [projects.js](src/projects.js) stores project state in localStorage (`fotoflex.workspace`) and photos in IndexedDB (database `fotoflex`, stores `photos` and `thumbnails`).
+[domain.ts](src/domain.ts) defines the Zod schemas for stored projects, photo references and crops. A face has six tiles. A placed photo refers to a bundled sample or a local ID. The editor adds decoded images in memory. If restoration fails, the unavailable tile keeps its original placement for autosave.
+
+[sources.ts](src/sources.ts) separates folder navigation, photo downloads and project transfers. Provider credentials stay in the session. [backup.ts](src/backup.ts) validates the versioned JSON manifest and ZIP entries before opening a local copy.
+
+- [model.ts](src/model.ts) defines the flexagon variants and fold operations. [render.ts](src/render.ts) draws the faces and 3D preview.
+- [print.ts](src/print.ts) handles print sizes, sheet layouts, and assembly maps.
+- [projects.ts](src/projects.ts) stores project state in localStorage (`fotoflex.workspace`) and photos in IndexedDB (database `fotoflex`, stores `photos` and `thumbnails`).
 
 ## References
 
@@ -52,7 +56,7 @@ Paste an HTTPS public folder share without a password, e.g. `https://cloud.examp
 
 Authenticated accounts are a separate integration. [Login Flow v2](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/LoginFlow/index.html) issues an app password and requires polling. It would need explicit server trust, CORS on login and authenticated DAV endpoints, credential revocation and a consent UI for broader account access. Do not paste account credentials into share links.
 
-Run `node cloud.test.mjs` against the preview for mocked Nextcloud. To include mocked Picker and Drive, build with all three Google variables set to dummy values and run with `REQUIRE_DRIVE=1`.
+Run `node cloud.test.ts` against the preview for mocked Nextcloud. To include mocked Picker and Drive, build with all three Google variables set to dummy values and run with `REQUIRE_DRIVE=1`.
 
 ## Portable projects
 
@@ -64,4 +68,4 @@ Load the production site online once to install its offline app shell. Restored 
 
 - Drive uses the same Google configuration as photo browsing. Pick a file to open it. Saving creates a new file via [resumable upload](https://developers.google.com/workspace/drive/api/guides/manage-uploads) and can recover an interrupted chunk during the current transfer. The browser must be able to read Location and Range response headers. If a transfer fails, check Drive before retrying.
 - For Nextcloud, additionally allow PUT and the If-None-Match header on public DAV routes for uploads. A read-only folder can open copies. An upload-only file drop can receive copies without listing them if the server allows conditional PUT. The client generates a unique filename and sends `If-None-Match: *` to prevent replacement. If the deployment blocks direct access, transfer the file through Device and the provider's own UI.
-- Run `node backup.test.mjs` and `node transfers.test.mjs` against the production preview. The latter uses the same mock setup as `cloud.test.mjs`. Before rollout test consent, Picker, actual resumable response headers, share permissions and CORS on live providers. Test downloads and reopening on target mobile browsers.
+- Run `node backup.test.ts` and `node transfers.test.ts` against the production preview. The latter uses the same mock setup as `cloud.test.ts`. Before rollout test consent, Picker, actual resumable response headers, share permissions and CORS on live providers. Test downloads and reopening on target mobile browsers.
