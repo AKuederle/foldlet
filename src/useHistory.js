@@ -1,9 +1,10 @@
+import { fillFaces } from "./triangles";
 import { clearPhoto } from "./projects";
 import { useEffect, useRef } from "react";
 
 // Keep full-resolution images by reference only, in memory for this session.
 // Each committed edit is one undo step.
-export function useHistory(project, change, enabled) {
+export function useHistory(project, change, enabled, onMove) {
   const history = useRef();
   if (history.current?.id !== project.id)
     history.current = { id: project.id, past: [], future: [] };
@@ -19,7 +20,9 @@ export function useHistory(project, change, enabled) {
 
     to.push({ faces: project.faces, index: project.index });
     const previous = from.pop();
-    change({ faces: previous.faces, index: previous.index });
+    const faces = fillFaces(previous.faces, project.n);
+    onMove(faces);
+    change({ faces, index: previous.index });
   }
   const undo = () => move(h.past, h.future),
     redo = () => move(h.future, h.past);

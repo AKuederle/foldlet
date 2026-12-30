@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
   DndContext,
   closestCenter,
@@ -14,11 +14,11 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus, Check, Eraser, MousePointer2 } from "lucide-react";
+import { GripVertical, Plus, Check, Eraser, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { members } from "./triangles";
 
-function SortableFace({ id, face, i, current, edit, thumbnail, saved }) {
+function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved }) {
   const {
     attributes,
     listeners,
@@ -28,6 +28,7 @@ function SortableFace({ id, face, i, current, edit, thumbnail, saved }) {
     transition,
     isDragging,
   } = useSortable({ id });
+  const [confirm, ask] = useState(false);
   const count = face.tiles.filter((t) => !t.empty).length;
   const title =
     members(face, 0).length === 6
@@ -42,28 +43,47 @@ function SortableFace({ id, face, i, current, edit, thumbnail, saved }) {
       style={{ transform: CSS.Translate.toString(transform), transition }}
       data-current={current}
     >
-      <button
-        ref={setActivatorNodeRef}
-        {...attributes}
-        {...listeners}
-        aria-label={"Reorder face " + (i + 1)}
-        className="grip"
-      >
-        <GripVertical />
-      </button>
-      <button onClick={edit} className="faceEdit" aria-label={"Edit face " + (i + 1)}>
-        {thumbnail}
-        <span>
-          Face {i + 1}
-          <small>{title}</small>
-        </span>
-        {current && <Check />}
-      </button>
+      {confirm ? (
+        <div className="confirmFace">
+          <span>Delete face {i + 1}?</span>
+          <button onClick={() => ask(false)}>Cancel</button>
+          <button className="danger" onClick={remove}>
+            Delete
+          </button>
+        </div>
+      ) : (
+        <>
+          <button
+            ref={setActivatorNodeRef}
+            {...attributes}
+            {...listeners}
+            aria-label={"Reorder face " + (i + 1)}
+            className="grip"
+          >
+            <GripVertical />
+          </button>
+          <button onClick={edit} className="faceEdit" aria-label={"Edit face " + (i + 1)}>
+            {thumbnail}
+            <span>
+              Face {i + 1}
+              <small>{title}</small>
+            </span>
+            {current && <Check />}
+          </button>
+          <button
+            className="removeFace"
+            aria-label={"Delete face " + (i + 1)}
+            onClick={() => ask(true)}
+          >
+            <Trash2 />
+          </button>
+        </>
+      )}
     </div>
   );
 }
 
-export function FaceOrder({ faces, n, index, move, add, edit, select, clear, thumbnail }) {
+export function FaceOrder({ faces, n, index, move, add, edit, remove, clear, thumbnail }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -106,6 +126,7 @@ export function FaceOrder({ faces, n, index, move, add, edit, select, clear, thu
                   saved={i >= n}
                   current={index === i}
                   edit={() => edit(i)}
+                  remove={() => remove(i)}
                   thumbnail={thumbnail(face)}
                 />
               </div>
@@ -118,12 +139,9 @@ export function FaceOrder({ faces, n, index, move, add, edit, select, clear, thu
           <Plus />
           Add face
         </Button>
-        <button onClick={select}>
-          <MousePointer2 />
-          Select triangles
-        </button>
         <button onClick={clear} title={"Clear face " + (index + 1)} aria-label="Clear face">
           <Eraser />
+          Clear face {index + 1}
         </button>
       </div>
     </div>

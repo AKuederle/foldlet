@@ -14,6 +14,26 @@ try {
   const state = () => p.evaluate(() => JSON.parse(localStorage["foldlet.workspace"])[0]);
   const open = () => p.click('[aria-label="Face options"]');
   await open();
+  assert.equal(await p.getByText("Select triangles", { exact: true }).count(), 0);
+  const original = await state();
+  const remove = async (i) => {
+    await p.click('[aria-label="Delete face ' + i + '"]');
+    await p.locator(".faceSheet").getByText("Delete", { exact: true }).click();
+  };
+  await remove(1);
+  assert.deepEqual((await state()).faces, original.faces.slice(1));
+  await remove(5);
+  await remove(4);
+  await remove(2);
+  const minimum = await state();
+  assert.equal(minimum.faces.length, 3);
+  assert(minimum.faces[2].tiles.every((t) => t.empty));
+  await p.click('[title="Close"]');
+  await p.selectOption('[aria-label="Flexagon variant"]', "6");
+  for (let i = 0; i < 4; i++) await p.click('[aria-label="Undo"]');
+  assert.deepEqual((await state()).faces, original.faces);
+  await p.selectOption('[aria-label="Flexagon variant"]', "3");
+  await open();
   await p.getByText("Add face", { exact: true }).click();
   const added = await state();
   assert.equal(added.faces.length, 7);

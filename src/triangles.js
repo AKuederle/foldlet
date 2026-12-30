@@ -2,6 +2,14 @@ import { centerOf, crop } from "./render.js";
 
 export const allTiles = [0, 1, 2, 3, 4, 5];
 
+export function blankFace() {
+  return { selected: 0, tiles: allTiles.map(() => ({ empty: true })) };
+}
+export function fillFaces(faces, n) {
+  if (faces.length >= n) return faces;
+  return [...faces, ...Array.from({ length: n - faces.length }, blankFace)];
+}
+
 // Each sample starts as a single six-triangle group, centered at 100%.
 // The local tile frame is half the width of the full group.
 export function sampleFace(sample) {

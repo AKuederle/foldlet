@@ -47,7 +47,17 @@ import {
   save,
   restoreFaces,
 } from "./projects";
-import { allTiles, exchange, members, reframe, regroup, assign, transfer } from "./triangles";
+import {
+  blankFace,
+  fillFaces,
+  allTiles,
+  exchange,
+  members,
+  reframe,
+  regroup,
+  assign,
+  transfer,
+} from "./triangles";
 import { useHistory } from "./useHistory";
 import { draw, wedgeAt } from "./render";
 import { PrintSize } from "./PrintSize";
@@ -151,6 +161,14 @@ function App() {
     p,
     change,
     mode === 0 && !modal,
+    (restored) => {
+      setSelection(null);
+      const row = document.activeElement?.closest("#rows .row");
+      if (!row) return;
+      const list = row.parentElement;
+      const next = restored.indexOf(faces[Array.from(list.children).indexOf(row)]);
+      if (next >= 0) list.children[next]?.querySelector("button")?.focus();
+    },
   );
   const actions = { ...usePhotoUpload(p, store), manage: () => show("Project photos") };
   function removePhoto(item) {
@@ -558,8 +576,15 @@ function App() {
   function addFace() {
     setSelection(null);
     setPending(null);
-    const blank = { selected: 0, tiles: allTiles.map(() => ({ empty: true })) };
-    record({ faces: faces.toSpliced(n, 0, blank), index: n });
+    record({ faces: faces.toSpliced(n, 0, blankFace()), index: n });
+  }
+  function deleteFace(i) {
+    const remaining = fillFaces(faces.toSpliced(i, 1), n);
+    setSelection(null);
+    record({
+      faces: remaining,
+      index: i === index ? Math.min(i, remaining.length - 1) : remaining.indexOf(face),
+    });
   }
   async function download() {
     const name = p.name + "-" + formats[format][0] + "-" + size.value + "mm";
@@ -646,6 +671,7 @@ function App() {
               const value = +e.target.value;
               change({
                 n: value,
+                faces: fillFaces(faces, value),
               });
             }}
           >
@@ -1121,10 +1147,7 @@ function App() {
                 show("");
                 go(0);
               }}
-              select={() => {
-                show("");
-                setSelection([tile]);
-              }}
+              remove={deleteFace}
               clear={() => {
                 updateFace(assign(face, allTiles, { empty: true }));
                 show("");
