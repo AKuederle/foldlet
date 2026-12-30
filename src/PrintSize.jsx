@@ -2,10 +2,10 @@ import { formats, formatGroups, finishedSize } from "./print";
 import { H } from "./render";
 import { Maximize } from "lucide-react";
 
-export function PrintSize({ project, change, dialog = false }) {
+export function PrintSize({ project, change }) {
   const { format, diameter, n } = project;
   const { max, value, fits, pages, single } = finishedSize(project);
-  const id = dialog ? "diameter" : "layout-diameter";
+  const id = "layout-diameter";
   const larger =
     !fits &&
     formats
@@ -17,7 +17,7 @@ export function PrintSize({ project, change, dialog = false }) {
       <label className="stock">
         Paper size
         <select
-          id={dialog ? "format" : "layout-format"}
+          id="layout-format"
           value={format}
           onChange={(e) => change({ format: +e.target.value })}
         >

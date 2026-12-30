@@ -18,53 +18,32 @@ function transform(face, from, to, requested, max) {
     scale = zoom / face.zoom;
   return { zoom, x: to.x + (face.x - from.x) * scale, y: to.y + (face.y - from.y) * scale };
 }
-function position(e) {
-  const rect = e.currentTarget.getBoundingClientRect();
-  return {
-    x: (2 * (e.clientX - rect.x) - rect.width) / rect.width,
-    y: (2 * (e.clientY - rect.y) - rect.height) / rect.width,
-  };
-}
-export function useCrop(face, edit, enabled, centerPoint, select, max, detail) {
-  const locate = detail?.position ?? position;
-  const id = detail ? "detailPhoto" : "hex";
+export function useCrop(canvasRef, face, edit, max, detail) {
+  const locate = detail.position;
   const points = useRef(new Map()),
-    origin = useRef(null),
-    group = useRef(null),
-    wheel = useRef({});
+    origin = useRef(null);
   useEffect(() => {
-    const pointers = points.current;
-    pointers.clear();
-    if (!enabled) return;
-    const canvas = document.getElementById(id);
+    const canvas = canvasRef.current;
     function zoom(e) {
       if (e.ctrlKey || e.metaKey) return;
       e.preventDefault();
       const pos = current.current.locate(e);
-      const { face, edit, centerPoint } = current.current;
-      pos.x -= centerPoint.x;
-      pos.y -= centerPoint.y;
-      if (!wheel.current.time || e.timeStamp - wheel.current.time > 350) wheel.current = {};
-      wheel.current.time = e.timeStamp;
+      const { face, edit } = current.current;
       const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
-      edit(transform(face, pos, pos, face.zoom * Math.exp(-delta * 0.002), max), wheel.current);
+      edit(transform(face, pos, pos, face.zoom * Math.exp(-delta * 0.002), max));
     }
     canvas.addEventListener("wheel", zoom, { passive: false });
     return () => canvas.removeEventListener("wheel", zoom);
-  }, [enabled, max, id]);
+  }, [canvasRef, max]);
   // Wheel events use the latest crop without resetting a live pointer gesture.
   const current = useRef();
-  current.current = { face, edit, centerPoint, locate };
+  current.current = { face, edit, locate };
   function release(e) {
     if (points.current.delete(e.pointerId)) origin.current = null;
   }
   return {
     onPointerDown(e) {
       if (e.button !== 0 || points.current.size >= 2) return;
-      if (!points.current.size) {
-        group.current = {};
-        select(locate(e));
-      }
       e.currentTarget.setPointerCapture(e.pointerId);
       points.current.set(e.pointerId, locate(e));
       origin.current = null;
@@ -82,11 +61,7 @@ export function useCrop(face, edit, enabled, centerPoint, select, max, detail) {
         before = { ...origin.current.center };
       map.set(e.pointerId, locate(e));
       const after = center(map);
-      for (const p of [before, after]) {
-        p.x -= centerPoint.x;
-        p.y -= centerPoint.y;
-      }
-      if (detail && before.span) {
+      if (before.span) {
         const delta = after.angle - before.angle;
         const zoom = limit((base.zoom * after.span) / before.span, max);
         const r = base.r + (base.flip * delta * 2) / Math.PI;
@@ -101,16 +76,7 @@ export function useCrop(face, edit, enabled, centerPoint, select, max, detail) {
         });
         return;
       }
-      edit(
-        transform(
-          base,
-          before,
-          after,
-          before.span ? (base.zoom * after.span) / before.span : base.zoom,
-          max,
-        ),
-        group.current,
-      );
+      edit(transform(base, before, after, base.zoom, max));
     },
     onKeyDown(e) {
       if (!e.key.startsWith("Arrow")) return;

@@ -1,24 +1,21 @@
 import { useEffect, useRef } from "react";
 
 // Keep full-resolution images by reference only, in memory for this session.
-// A pointer gesture or slider drag is one undo step.
+// Each committed edit is one undo step.
 export function useHistory(project, change, enabled) {
   const history = useRef();
   if (history.current?.id !== project.id)
     history.current = { id: project.id, past: [], future: [] };
   const h = history.current;
-  function record(patch, group) {
-    if (!group || h.group !== group) {
-      h.past.push({ faces: project.faces, index: project.index });
-      if (h.past.length > 25) h.past.shift();
-      h.future = [];
-    }
-    h.group = group;
+  function record(patch) {
+    h.past.push({ faces: project.faces, index: project.index });
+    if (h.past.length > 25) h.past.shift();
+    h.future = [];
     change(patch);
   }
   function move(from, to) {
     if (!from.length) return;
-    h.group = null;
+
     to.push({ faces: project.faces, index: project.index });
     const previous = from.pop();
     change({ faces: previous.faces, index: Math.min(project.n - 1, previous.index) });

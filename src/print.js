@@ -1,7 +1,5 @@
 import { section } from "./model.js";
 import { triangle, H } from "./render.js";
-// Projects store numeric format IDs. Append new formats and order them in
-// formatGroups so the original A4, Letter, 4×6 and 5×7 IDs remain stable.
 const din = "DIN paper",
   us = "North American paper",
   inch = "Photo prints · inches",

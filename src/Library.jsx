@@ -38,16 +38,12 @@ export function Library({ project, store, folder, browse, clear, drag, apply, ac
   const [over, setOver] = useState(false);
   const used = project.faces
     .slice(0, project.n)
-    .flatMap((f) => (f.split ? f.tiles : [f]))
+    .flatMap((f) => f.tiles)
     .filter((t) => !t.empty);
   const key = (t) => t.id ?? t.name;
   const items = [
     ...new Map(
-      [
-        ...(project.library ?? []),
-        ...samples,
-        ...project.faces.flatMap((f) => [f, ...(f.tiles ?? [])]),
-      ]
+      [...project.library, ...samples, ...project.faces.flatMap((f) => f.tiles)]
         .filter((t) => !t.empty)
         .map((t) => [key(t), t]),
     ).values(),
@@ -68,9 +64,7 @@ export function Library({ project, store, folder, browse, clear, drag, apply, ac
     } finally {
       if (added.length)
         store((all) =>
-          all.map((p) =>
-            p.id === project.id ? { ...p, library: [...added, ...(p.library ?? [])] } : p,
-          ),
+          all.map((p) => (p.id === project.id ? { ...p, library: [...added, ...p.library] } : p)),
         );
       setBusy(false);
     }

@@ -2,19 +2,19 @@
 
 [Open Foldlet](https://akuederle.github.io/foldlet/)
 
-Create 3-, 4- and 6-face photo hexaflexagons. Select photos, arrange them by dragging the rows or using Alt + arrow keys, and adjust crops. Select the project name to create or rename a project. Switching to fewer faces preserves inactive slots.
+Create 3-, 4- and 6-face photo hexaflexagons. Select the project name to create or rename a project. Switching to fewer faces preserves inactive faces. Reorder faces from their **…** menus or with Alt + arrow keys.
 
-On desktop, add files to the photo library or open a folder, then drag a photo onto the canvas or click to fill the selection. Shift-click triangles to group them and double-click to edit. Imported photos stay in the project. Open folders are temporary until you place an image.
+Each face has six triangles. Hold a triangle or Shift-click it, then choose additional triangles or **Select all**. Choose **Select photo** to crop one image across the selection. Grouped thumbnails share a border. **Ungroup** preserves each crop. To exchange individual triangles, choose **Swap** and tap the destination, including on another face.
 
-Hold a whole-face photo or select the crop icon to edit. The bright cutout shows the printed area. Drag to pan, pinch to zoom and twist to rotate, or use the sliders. Done saves the edit as one undo step.
+On mobile, tap an empty triangle to choose a device photo, reuse a project photo, or copy a triangle from another face. On desktop, add files to the photo library or open a folder, then drag a new photo onto the canvas or click a library photo to fill the selection. Folder photos are temporary until placed.
 
-Open the … menu for a face to choose Whole face or Triangles. An untouched sample starts with empty triangles. Splitting a custom photo preserves its crop. Tap an empty triangle to select a device photo, reuse a project photo, or copy a triangle from another face. Hold a triangle and tap others on the same face, then choose **Select photo** to crop one image across them. Grouped thumbnails share a border. **Ungroup** preserves each individual crop. Tap any wedge to edit it or load up to six photos clockwise from the top. Drag a thumbnail onto another thumbnail or wedge to swap them. Alternatively, select Swap and choose a destination, including on another triangle face. A half turn keeps the exact cutout when swapping up- and down-pointing wedges. Undo and redo apply to the current editing session.
+Choose **Edit** to adjust the photo inside the bright cutout. Drag to pan, pinch to zoom and twist to rotate, or use the sliders. **Done** saves the edit as one undo step. Undo and redo apply to the current session.
 
 The preview supports the standard pinch flex and its inverse from either available set of alternating corners. Drag to tilt and flip to inspect the underside. Different paths can reveal the same wedges in a different arrangement. The preview represents ideal paper hinges and does not model thickness or collision.
 
 Foldlet selects the fewest image-only sheets from the available layouts that keep all six strips intact. Browse the corresponding maps in the assembly guide. Multi-sheet exports use a single PDF or a ZIP of numbered JPEGs. The default photo size is 4×6 inches. The size menu groups metric and inch photo prints, DIN and North American paper, and the fixed image sizes listed for [dm Germany instant prints](https://foto.dm.de/im-dm-markt/sofortfotos.html) and [lab prints](https://foto.dm.de/fotos/fotoabzuege.html). The dm presets use nominal image areas. The kiosk adds a white border to 10×10 and 13×18 cm prints. Set the finished diameter in millimeters from corner to opposite corner, or use **Fit** for the largest size that fits the sheet. Each project remembers this choice. Print uncropped at actual size (100%) on thin, flexible paper. Keep the online Assembly guide open to match each front to its back, crease and tape the sections.
 
-Projects and settings use localStorage. Imported images are copied into IndexedDB. No images are uploaded. Projects belong to this browser and origin. Clearing site data removes them.
+Projects and settings use the `foldlet.workspace` key in localStorage. Imported images are copied into the `photos` store of the `foldlet` IndexedDB database. No images are uploaded. Projects belong to this browser and origin. Clearing site data removes them.
 
 ## Development
 

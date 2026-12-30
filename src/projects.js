@@ -1,10 +1,14 @@
-const db = new Promise((resolve, reject) => {
-  const req = indexedDB.open("foldlet", 1);
-  req.onupgradeneeded = () => req.result.createObjectStore("photos");
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
-});
+import { sampleFace } from "./triangles.js";
+
+const projectKey = "foldlet.workspace";
+let db;
 export async function photo(id, file) {
+  db ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open("foldlet", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("photos");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
   const store = (await db)
     .transaction("photos", file ? "readwrite" : "readonly")
     .objectStore("photos");
@@ -25,11 +29,15 @@ export function create(name) {
     n: 3,
     index: 0,
     format: 2,
-    faces: samples.map((t) => ({ ...reset, ...t })),
+    max: 3,
+    diameter: null,
+    library: [],
+    faces: samples.map((sample) => sampleFace({ ...reset, ...sample })),
   };
 }
 export async function decode(data, file) {
   const local = file || (data.id && (await photo(data.id)));
+  if (data.id && !local) throw new Error("Missing photo: " + data.name);
   const img = new Image();
   img.src = local ? URL.createObjectURL(local) : import.meta.env.BASE_URL + data.name;
   try {
@@ -41,34 +49,36 @@ export async function decode(data, file) {
   return { ...data, img };
 }
 export const initial = () =>
-  JSON.parse(localStorage.getItem("foldlet.projects") || "null") || [create("My flexagon")];
+  JSON.parse(localStorage.getItem(projectKey) || "null") || [create("My flexagon")];
 export const save = (projects) =>
   localStorage.setItem(
-    "foldlet.projects",
+    projectKey,
     JSON.stringify(projects, (k, v) => (k === "img" ? undefined : v)),
   );
 
-// A photo can appear in both layouts and multiple triangles. Decode it once.
+// A single project can use the same photo across many groups.
 export async function restoreFaces(faces, onError) {
   const images = new Map();
-  async function restore(data) {
-    const key = data.id || data.name;
+  async function restore(tile) {
+    if (tile.empty) return tile;
+    const key = tile.id ?? tile.name;
     if (!images.has(key))
       images.set(
         key,
-        decode(data)
-          .then((r) => r.img)
-          .catch(async () => {
-            onError(data.name);
-            return (await decode(create("").faces[0])).img;
+        decode(tile)
+          .then(({ img }) => img)
+          .catch(() => {
+            onError(tile.name);
+            return null;
           }),
       );
-    return { ...data, img: await images.get(key) };
+    const img = await images.get(key);
+    return img ? { ...tile, img } : { empty: true };
   }
   return Promise.all(
-    faces.map(async (face) => ({
-      ...(await restore(face)),
-      tiles: face.tiles && (await Promise.all(face.tiles.map(restore))),
+    faces.map(async ({ selected, tiles }) => ({
+      selected,
+      tiles: await Promise.all(tiles.map(restore)),
     })),
   );
 }

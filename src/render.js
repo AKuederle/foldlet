@@ -20,14 +20,12 @@ export function centerOf(tile) {
     };
     return { x: mid(0), y: mid(1) };
   }
-  if (tile == null) return { x: 0, y: 0 };
   const s = sectorFor(tile),
     a = point(s),
     b = point(s + 1);
   return { x: Math.round((a[0] + b[0]) / 1.5) / 2, y: (Math.sign(a[1] + b[1]) * H) / 2 };
 }
 export function outline(tile) {
-  if (tile == null) return Array.from({ length: 6 }, (_, i) => point(i));
   const c = centerOf(tile);
   return (Array.isArray(tile) ? tile.flatMap(vertices) : vertices(tile)).map(([x, y]) => [
     x - c.x,
@@ -71,8 +69,8 @@ export function drawPhoto(c, f, tile) {
   c.restore();
 }
 function paint(c, face, sector) {
-  const tile = face.split ? tileFor(sector) : null;
-  const f = tile == null ? face : face.tiles[tile];
+  const tile = tileFor(sector);
+  const f = face.tiles[tile];
   if (f.empty) {
     c.fillStyle = "#ecebe7";
     c.fillRect(-2, -2, 4, 4);
@@ -120,15 +118,31 @@ export function draw(canvas, f, thumb = false, wedge) {
     s = canvas.width / (thumb ? 1.66 : 2);
   c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
   c.clearRect(-2, -2, 4, 4);
-  if (!f.split) paint(c, f);
-  else
-    for (let i = 0; i < 6; i++) {
-      c.save();
-      path(c, [[0, 0], point(i), point(i + 1)]);
-      c.clip();
-      paint(c, f, i);
-      c.restore();
-    }
+  if (!f.tiles) {
+    // The photo picker shows uncropped square thumbnails.
+    const { img } = f;
+    const edge = Math.min(img.width, img.height);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(
+      img,
+      (img.width - edge) / 2,
+      (img.height - edge) / 2,
+      edge,
+      edge,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+    return;
+  }
+  for (let i = 0; i < 6; i++) {
+    c.save();
+    path(c, [[0, 0], point(i), point(i + 1)]);
+    c.clip();
+    paint(c, f, i);
+    c.restore();
+  }
   if (thumb) return;
   for (let n = 0; n < 6; n++) {
     c.save();
@@ -145,53 +159,60 @@ export function draw(canvas, f, thumb = false, wedge) {
     c.stroke();
     c.restore();
   }
-  if (f.split)
-    for (let j = 0; j < 6; j++) {
-      const i = sectorFor(j);
-      const selected = f.highlight ?? [f.selected];
-      const active = selected.includes(j);
-      const [x, y] = point(i),
-        [u, v] = point(i + 1);
-      if (f.tiles[j].empty || f.selecting) {
-        c.save();
-        c.translate((x + u) / 3, (y + v) / 3);
-        c.beginPath();
-        c.arc(0, 0, 0.098, 0, Math.PI * 2);
-        c.fillStyle = active && f.selecting ? "#f55328" : "#ffffffeb";
-        c.fill();
-        c.lineWidth = 0.014;
-        c.strokeStyle = active && f.selecting ? "white" : "#595954";
-        c.beginPath();
-        if (f.selecting) {
-          if (active) {
-            c.moveTo(-0.048, 0);
-            c.lineTo(-0.012, 0.036);
-            c.lineTo(0.05, -0.034);
-          } else c.arc(0, 0, 0.065, 0, Math.PI * 2);
-        } else {
-          c.moveTo(-0.045, 0);
-          c.lineTo(0.045, 0);
-          c.moveTo(0, -0.045);
-          c.lineTo(0, 0.045);
-        }
-        c.stroke();
-        c.restore();
-      }
-      if (!active) continue;
-
-      path(c, [[0, 0], point(i), point(i + 1)]);
+  const selected = f.highlight ?? [f.selected];
+  for (let j = 0; j < 6; j++) {
+    const i = sectorFor(j);
+    const active = selected.includes(j);
+    const [x, y] = point(i),
+      [u, v] = point(i + 1);
+    if (f.tiles[j].empty || f.selecting) {
       c.save();
-      c.clip();
-      for (const [color, width] of [
-        ["white", 0.038],
-        ["#f55328", 0.024],
-      ]) {
-        c.strokeStyle = color;
-        c.lineWidth = width;
-        c.stroke();
+      c.translate((x + u) / 3, (y + v) / 3);
+      c.beginPath();
+      c.arc(0, 0, 0.098, 0, Math.PI * 2);
+      c.fillStyle = active && f.selecting ? "#f55328" : "#ffffffeb";
+      c.fill();
+      c.lineWidth = 0.014;
+      c.strokeStyle = active && f.selecting ? "white" : "#595954";
+      c.beginPath();
+      if (f.selecting) {
+        if (active) {
+          c.moveTo(-0.048, 0);
+          c.lineTo(-0.012, 0.036);
+          c.lineTo(0.05, -0.034);
+        } else c.arc(0, 0, 0.065, 0, Math.PI * 2);
+      } else {
+        c.moveTo(-0.045, 0);
+        c.lineTo(0.045, 0);
+        c.moveTo(0, -0.045);
+        c.lineTo(0, 0.045);
       }
+      c.stroke();
       c.restore();
     }
+    if (!active) continue;
+
+    path(c, [[0, 0], point(i), point(i + 1)]);
+    c.save();
+    c.clip();
+    // In the normal view the orange border encloses the group as a unit.
+    if (!f.selecting) {
+      c.beginPath();
+      if (!selected.includes((j + 5) % 6)) c.moveTo(0, 0);
+      c.lineTo(x, y);
+      c.lineTo(u, v);
+      if (!selected.includes((j + 1) % 6)) c.lineTo(0, 0);
+    }
+    for (const [color, width] of [
+      ["white", 0.038],
+      ["#f55328", 0.024],
+    ]) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.stroke();
+    }
+    c.restore();
+  }
 }
 // Orthographic projection. Adjacent unit spokes keep a dot product of 1/2
 // throughout a pinch, so every panel remains an equilateral triangle.

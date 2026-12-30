@@ -16,7 +16,7 @@ function radius(rect, tile) {
       )
     );
   }
-  return Math.min(rect.width, rect.height / H) * 0.38 * (tile == null ? 1 : 2);
+  return Math.min(rect.width, rect.height / H) * 0.76;
 }
 function preview(canvas, f, tile) {
   const rect = canvas.getBoundingClientRect();
@@ -50,7 +50,7 @@ function preview(canvas, f, tile) {
   c.strokeStyle = "white";
   c.stroke();
   c.clip();
-  const half = tile == null || Array.isArray(tile) ? 1 : 0.5;
+  const half = Array.isArray(tile) ? 1 : 0.5;
   c.beginPath();
   for (const t of [-half / 3, half / 3]) {
     c.moveTo(t, -half);
@@ -82,7 +82,7 @@ export function PhotoEditor({ photo, tile, index, save, close, max }) {
     const { x, y } = crop(next, tile);
     set({ ...next, x, y });
   }
-  const handlers = useCrop(f, edit, true, { x: 0, y: 0 }, () => {}, max, {
+  const handlers = useCrop(canvas, f, edit, max, {
     position(e) {
       const r = e.currentTarget.getBoundingClientRect(),
         s = radius(r, tile);
@@ -111,11 +111,7 @@ export function PhotoEditor({ photo, tile, index, save, close, max }) {
         <button onClick={close}>Cancel</button>
         <strong>
           Face {index + 1}
-          {Array.isArray(tile)
-            ? " · " + tile.length + " triangles"
-            : tile != null
-              ? " · Triangle " + (tile + 1)
-              : ""}
+          {Array.isArray(tile) ? " · " + tile.length + " triangles" : " · Triangle " + (tile + 1)}
         </strong>
         <button className="primary" onClick={() => save(f)}>
           <Check />
