@@ -15,8 +15,24 @@ try {
   const open = () => p.click('[aria-label="Face options"]');
   await open();
   assert.equal(await p.getByText("Select triangles", { exact: true }).count(), 0);
+  assert.equal(await p.locator('[aria-label="Clear face"]').count(), 0);
+  const session = await p.context().newCDPSession(p);
+  const row = await p.locator(".faceEdit").first().boundingBox();
+  async function swipe(start, end) {
+    for (let i = 0; i <= 8; i++)
+      await session.send("Input.dispatchTouchEvent", {
+        type: i ? "touchMove" : "touchStart",
+        touchPoints: [{ x: row.x + start + ((end - start) * i) / 8, y: row.y + 20 }],
+      });
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await swipe(150, 45);
+  await p.waitForSelector('[aria-label="Delete face 1"]:enabled');
+  await swipe(35, 130);
+  await p.waitForSelector('[aria-label="Delete face 1"]:disabled');
   const original = await state();
   const remove = async (i) => {
+    await p.click('[aria-label="Actions for face ' + i + '"]');
     await p.click('[aria-label="Delete face ' + i + '"]');
     await p.locator(".faceSheet").getByText("Delete", { exact: true }).click();
   };
@@ -30,7 +46,15 @@ try {
   assert(minimum.faces[2].tiles.every((t) => t.empty));
   await p.click('[title="Close"]');
   await p.selectOption('[aria-label="Flexagon variant"]', "6");
-  for (let i = 0; i < 4; i++) await p.click('[aria-label="Undo"]');
+  assert.equal((await state()).faces.length, 6);
+  assert((await state()).faces.slice(3).every((f) => f.tiles.every((t) => t.empty)));
+  for (let i = 0; i < 4; i++) {
+    await p.click('[aria-label="Undo"]');
+    assert.equal((await state()).faces.length, 6);
+  }
+  await p.click('[aria-label="Redo"]');
+  assert((await state()).faces[5].tiles.every((t) => t.empty));
+  await p.click('[aria-label="Undo"]');
   assert.deepEqual((await state()).faces, original.faces);
   await p.selectOption('[aria-label="Flexagon variant"]', "3");
   await open();
@@ -49,7 +73,7 @@ try {
   const bounds = (i) => p.locator('[aria-label="Reorder face ' + i + '"]').boundingBox();
   const from = await bounds(4),
     to = await bounds(2);
-  const session = await p.context().newCDPSession(p);
+
   const touch = (type, y) =>
     session.send("Input.dispatchTouchEvent", {
       type,
@@ -141,6 +165,14 @@ try {
         };
       }),
   );
+  await open();
+  await remove(4);
+  await p.reload();
+  await p.waitForSelector("#hex");
+  await p.click(".quickAdd");
+  await p.click('[data-tile="0"]');
+  await p.click('[aria-label="Use test.jpg"]');
+  await p.waitForSelector("#detailPhoto");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

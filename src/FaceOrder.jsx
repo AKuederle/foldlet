@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useLayoutEffect } from "react";
 import {
   DndContext,
   closestCenter,
@@ -14,11 +14,11 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus, Check, Eraser, Trash2 } from "lucide-react";
+import { GripVertical, Plus, Check, Ellipsis, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { members } from "./triangles";
 
-function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved }) {
+function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved, open, reveal }) {
   const {
     attributes,
     listeners,
@@ -28,7 +28,37 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved }) 
     transition,
     isDragging,
   } = useSortable({ id });
-  const [confirm, ask] = useState(false);
+  const drag = useRef(),
+    suppress = useRef(false),
+    trash = useRef();
+  const [offset, setOffset] = useState(null);
+  const expanded = open === "actions";
+  function swipeStart(e) {
+    if (!e.isPrimary || e.button !== 0) return;
+    suppress.current = false;
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function swipeMove(e) {
+    const start = drag.current;
+    if (start?.id !== e.pointerId) return;
+    const dx = e.clientX - start.x,
+      dy = e.clientY - start.y;
+    if (!suppress.current && (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy))) return;
+    suppress.current = true;
+    setOffset(Math.max(-68, Math.min(0, (expanded ? -68 : 0) + dx)));
+  }
+  function swipeEnd(e) {
+    const start = drag.current;
+    if (start?.id !== e.pointerId) return;
+    if (suppress.current)
+      reveal((expanded ? -68 : 0) + e.clientX - start.x < -34 ? "actions" : null);
+    cancelSwipe();
+  }
+  function cancelSwipe() {
+    drag.current = null;
+    setOffset(null);
+  }
   const count = face.tiles.filter((t) => !t.empty).length;
   const title =
     members(face, 0).length === 6
@@ -43,37 +73,75 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved }) 
       style={{ transform: CSS.Translate.toString(transform), transition }}
       data-current={current}
     >
-      {confirm ? (
-        <div className="confirmFace">
+      {open === "confirm" ? (
+        <div className="confirmFace" role="group" aria-label={"Delete face " + (i + 1) + "?"}>
           <span>Delete face {i + 1}?</span>
-          <button onClick={() => ask(false)}>Cancel</button>
+          <button
+            autoFocus
+            onClick={() => {
+              reveal("actions");
+              requestAnimationFrame(() => trash.current?.focus());
+            }}
+          >
+            Cancel
+          </button>
           <button className="danger" onClick={remove}>
             Delete
           </button>
         </div>
       ) : (
         <>
-          <button
-            ref={setActivatorNodeRef}
-            {...attributes}
-            {...listeners}
-            aria-label={"Reorder face " + (i + 1)}
-            className="grip"
+          <div
+            className="swipeFront"
+            style={{
+              transform: "translateX(" + (offset ?? (expanded ? -68 : 0)) + "px)",
+              transition: offset == null ? undefined : "none",
+            }}
           >
-            <GripVertical />
-          </button>
-          <button onClick={edit} className="faceEdit" aria-label={"Edit face " + (i + 1)}>
-            {thumbnail}
-            <span>
-              Face {i + 1}
-              <small>{title}</small>
-            </span>
-            {current && <Check />}
-          </button>
+            <button
+              ref={setActivatorNodeRef}
+              {...attributes}
+              {...listeners}
+              aria-label={"Reorder face " + (i + 1)}
+              className="grip"
+            >
+              <GripVertical />
+            </button>
+            <button
+              className="faceEdit"
+              aria-label={"Edit face " + (i + 1)}
+              onPointerDown={swipeStart}
+              onPointerMove={swipeMove}
+              onPointerUp={swipeEnd}
+              onPointerCancel={cancelSwipe}
+              onClick={(e) => {
+                if (e.detail && suppress.current) return;
+                if (expanded) reveal(null);
+                else edit();
+              }}
+            >
+              {thumbnail}
+              <span>
+                Face {i + 1}
+                <small>{title}</small>
+              </span>
+              {current && <Check />}
+            </button>
+            <button
+              className="faceMore"
+              aria-label={"Actions for face " + (i + 1)}
+              aria-expanded={expanded}
+              onClick={() => reveal(expanded ? null : "actions")}
+            >
+              <Ellipsis />
+            </button>
+          </div>
           <button
+            ref={trash}
             className="removeFace"
             aria-label={"Delete face " + (i + 1)}
-            onClick={() => ask(true)}
+            disabled={!expanded}
+            onClick={() => reveal("confirm")}
           >
             <Trash2 />
           </button>
@@ -83,7 +151,15 @@ function SortableFace({ id, face, i, current, edit, remove, thumbnail, saved }) 
   );
 }
 
-export function FaceOrder({ faces, n, index, move, add, edit, remove, clear, thumbnail }) {
+export function FaceOrder({ faces, n, index, move, add, edit, remove, thumbnail }) {
+  const [action, setAction] = useState(null);
+  const list = useRef(),
+    focus = useRef();
+  useLayoutEffect(() => {
+    if (focus.current == null) return;
+    list.current.querySelectorAll(".faceEdit")[Math.min(focus.current, faces.length - 1)]?.focus();
+    focus.current = null;
+  }, [faces]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -105,12 +181,13 @@ export function FaceOrder({ faces, n, index, move, add, edit, remove, clear, thu
   };
   return (
     <div className="faceOrder">
-      <p>Drag to reorder. Only the first {n} faces appear in preview and print.</p>
-      <div className="faceScroll">
+      <p>Drag to reorder. Swipe left to delete. The first {n} faces appear in preview and print.</p>
+      <div className="faceScroll" ref={list}>
         <DndContext
           accessibility={{ announcements }}
           sensors={sensors}
           collisionDetection={closestCenter}
+          onDragStart={() => setAction(null)}
           onDragEnd={({ active, over }) => {
             if (over && active.id !== over.id) move(ids.indexOf(active.id), ids.indexOf(over.id));
           }}
@@ -126,7 +203,13 @@ export function FaceOrder({ faces, n, index, move, add, edit, remove, clear, thu
                   saved={i >= n}
                   current={index === i}
                   edit={() => edit(i)}
-                  remove={() => remove(i)}
+                  open={action?.id === ids[i] ? action.kind : null}
+                  reveal={(kind) => setAction(kind ? { id: ids[i], kind } : null)}
+                  remove={() => {
+                    focus.current = i;
+                    setAction(null);
+                    remove(i);
+                  }}
                   thumbnail={thumbnail(face)}
                 />
               </div>
@@ -135,14 +218,16 @@ export function FaceOrder({ faces, n, index, move, add, edit, remove, clear, thu
         </DndContext>
       </div>
       <div className="faceTools">
-        <Button onClick={add} className="primary">
+        <Button
+          onClick={() => {
+            setAction(null);
+            add();
+          }}
+          className="primary"
+        >
           <Plus />
           Add face
         </Button>
-        <button onClick={clear} title={"Clear face " + (index + 1)} aria-label="Clear face">
-          <Eraser />
-          Clear face {index + 1}
-        </button>
       </div>
     </div>
   );

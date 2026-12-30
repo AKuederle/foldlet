@@ -157,6 +157,15 @@ function App() {
     size = finishedSize(p),
     ready = faces.every((a) => a.tiles.every((t) => t.empty || t.img));
   const change = (patch) => store((all) => [{ ...all[0], ...patch }, ...all.slice(1)]);
+  const restoredFocus = useRef();
+  useLayoutEffect(() => {
+    if (restoredFocus.current == null) return;
+    document
+      .querySelectorAll("#rows .row")
+      [restoredFocus.current]?.querySelector("button")
+      ?.focus();
+    restoredFocus.current = null;
+  }, [faces]);
   const { forget, record, undo, redo, canUndo, canRedo } = useHistory(
     p,
     change,
@@ -166,8 +175,9 @@ function App() {
       const row = document.activeElement?.closest("#rows .row");
       if (!row) return;
       const list = row.parentElement;
-      const next = restored.indexOf(faces[Array.from(list.children).indexOf(row)]);
-      if (next >= 0) list.children[next]?.querySelector("button")?.focus();
+      const pos = Array.from(list.children).indexOf(row);
+      const next = restored.findIndex((f) => f.tiles === faces[pos].tiles);
+      restoredFocus.current = next >= 0 ? next : Math.min(pos, restored.length - 1);
     },
   );
   const actions = { ...usePhotoUpload(p, store), manage: () => show("Project photos") };
@@ -1148,11 +1158,6 @@ function App() {
                 go(0);
               }}
               remove={deleteFace}
-              clear={() => {
-                updateFace(assign(face, allTiles, { empty: true }));
-                show("");
-                go(0);
-              }}
             />
           )}
           {modal === "Projects" && (

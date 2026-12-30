@@ -1867,8 +1867,8 @@ dialog {
   gap: 5px;
   padding: 0 10px;
 }
-#body .faceTools button:last-child {
-  color: var(--gray);
+#body .faceTools button {
+  width: 100%;
 }
 .faceTools .primary {
   border-radius: 12px;
@@ -1957,17 +1957,51 @@ dialog {
     padding: 0;
   }
 }
-.removeFace {
+
+.sortFace {
+  padding: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+.swipeFront {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  background: inherit;
+  padding: 3px 4px 3px 0;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .swipeFront {
+    transition: transform 0.16s ease-out;
+  }
+}
+.faceEdit {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.faceMore {
   width: 44px;
   flex-shrink: 0;
   color: #84817e;
 }
-.removeFace:hover {
-  color: #c1402b;
-  background: #fff2eb;
+#body .removeFace {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 68px;
+  background: #d83c26;
+  color: white;
+  border-radius: 0;
+  opacity: 1;
 }
-.removeFace svg {
-  width: 17px;
+.removeFace:focus-visible {
+  outline: 2px solid #222;
+  outline-offset: -4px;
+}
+.confirmFace {
+  padding-block: 3px;
+  padding-right: 6px;
 }
 .confirmFace {
   display: flex;
