@@ -105,7 +105,7 @@ export function instructions(n: Variant, style: PrintStyle) {
       : [
           [
             "Separate the six pieces",
-            "Match the small IDs beside the triangles to the map before trimming them off. Cut along the white gaps, keeping each group of " +
+            "Use the print maps to identify the six strips. Cut around each strip, keeping all " +
               n +
               " triangles connected.",
           ],
@@ -430,7 +430,7 @@ function repeatBoard([cols, rows, slots]: Template): StripBoard[] {
   });
 }
 // Spread strip centers into part of the outer margin, preserving the
-// usable diameter and page count while making room for the printed IDs.
+// usable diameter and leaving white gutters for cutting out whole strips.
 const stripScale = 0.95;
 const usableFraction = 0.95 * 0.975;
 const plans = new Map<string, { pages: StripBoard[]; max: number }[]>();
@@ -522,62 +522,6 @@ export function geometry(model: Model, n: Variant, board: Board = packing(n)): P
     return [{ ...t, pts: winding(cell) === winding(t.pts) ? cell : [a, c, b] }];
   });
 }
-// The edge opposite the apex is always a cut edge. Stagger facing labels
-// along that edge so two adjacent strips can share the same narrow gutter.
-export function printId({ pts, order }: Piece, scale: number, board: Board, w: number, h: number) {
-  const [o, l, r] = order.map((i) => pts[i]);
-  const mx = (l[0] + r[0]) / 2,
-    my = (l[1] + r[1]) / 2;
-  const nx = (mx - o[0]) / (stripScale * H),
-    ny = (my - o[1]) / (stripScale * H);
-  // Reserve the half millimeter clipped by browser print sections and
-  // a little extra for raster rounding, even on very narrow photo stock.
-  const clearance = Math.min(
-    (w / 2 - 0.65) / scale - Math.abs(mx - board.width / 2),
-    (h / 2 - 0.65) / scale - Math.abs(my - board.height / 2),
-  );
-  const height = Math.min(0.025, 1.8 / scale, clearance / 1.18);
-  const width = height * 3.4;
-  const point = (along: number, away: number): Point => [
-    mx + ny * (along + 0.125) + nx * away,
-    my - nx * (along + 0.125) + ny * away,
-  ];
-  const gap = height * 0.18;
-  return {
-    bounds: [
-      point(-width / 2, gap),
-      point(width / 2, gap),
-      point(width / 2, gap + height),
-      point(-width / 2, gap + height),
-    ],
-    width,
-    height,
-    angle: Math.atan2(-nx, ny),
-  };
-}
-
-function drawId(
-  c: CanvasRenderingContext2D,
-  t: Piece,
-  scale: number,
-  board: Board,
-  w: number,
-  h: number,
-) {
-  const { bounds, width, height, angle } = printId(t, scale, board, w, h);
-  c.save();
-  c.translate(...bounds[0]);
-  c.rotate(angle);
-  c.fillStyle = "#333";
-  c.font = "bold 100px sans-serif";
-  const m = c.measureText(t.name);
-  const ink = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-  const sx = Math.min(width / m.width, height / ink);
-  c.scale(sx, height / ink);
-  c.textAlign = "center";
-  c.fillText(t.name, width / (2 * sx), m.actualBoundingBoxAscent);
-  c.restore();
-}
 function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
   strip.forEach(({ order, pts, name, back }, i) => {
     const [o, l, r] = order.map((v) => pts[v]);
@@ -619,14 +563,7 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
     label(c, name, x, y + 0.05, 0.145, true, true);
   });
 }
-function drawFinish(
-  c: CanvasRenderingContext2D,
-  board: Board,
-  strips: Piece[][],
-  scale: number,
-  w: number,
-  h: number,
-) {
+function drawFinish(c: CanvasRenderingContext2D, board: Board, strips: Piece[][], scale: number) {
   c.strokeStyle = "#333";
   c.beginPath();
   if ("cuts" in board) {
@@ -650,7 +587,6 @@ function drawFinish(
         c.moveTo(...pts[order[0]]);
         c.lineTo(...pts[order[1]]);
       }
-      for (const t of strip) drawId(c, t, scale, board, w, h);
     }
   }
   c.stroke();
@@ -684,6 +620,6 @@ export function sheet(
   for (const strip of strips)
     for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale, 0.7 / scale);
   if (guide) for (const strip of strips) drawKey(c, strip, project.printStyle === "taping");
-  else drawFinish(c, board, strips, size.scale, w, h);
+  else drawFinish(c, board, strips, size.scale);
   return canvas;
 }

@@ -53,15 +53,7 @@ for (let n of [3, 4, 6] as const) {
   console.log(n, vis.size);
 }
 
-import {
-  sheet,
-  printId,
-  geometry,
-  packing,
-  finishedSize,
-  formats,
-  formatGroups,
-} from "./src/print.ts";
+import { sheet, geometry, packing, finishedSize, formats, formatGroups } from "./src/print.ts";
 import { create, example, initial, save, decode, restoreFaces } from "./src/projects.ts";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.ts";
 import {
@@ -110,22 +102,6 @@ for (const n of [3, 4, 6] as const) {
       const printed = new Set();
       for (const page of pages) {
         const triangles = geometry(m, n, page).flat();
-        const boxes = triangles.map((t) => printId(t, scale, page, w, h).bounds);
-        for (const [i, box] of boxes.entries()) {
-          for (const other of [...boxes.slice(0, i), ...triangles.map((t) => t.pts)])
-            assert(
-              separate(box, other),
-              JSON.stringify({ n, format, triangle: triangles[i].name, box, other }),
-            );
-          assert(
-            box.every(
-              ([x, y]) =>
-                Math.abs(x - page.width / 2) * scale <= w / 2 - 0.6 &&
-                Math.abs(y - page.height / 2) * scale <= h / 2 - 0.6,
-            ),
-            JSON.stringify({ n, format, diameter, box, w, h, page, scale }),
-          );
-        }
         for (const [index, { pts, pic }] of triangles.entries()) {
           printed.add(pic);
           assert(
@@ -337,7 +313,6 @@ assert.equal(
   2,
 );
 
-// Record actual canvas text for every front and back across all sheets.
 for (const [n, diameter, count] of [
   [4, 200, 3],
   [6, 200, 5],
@@ -381,17 +356,29 @@ for (const [n, diameter, count] of [
   assert.equal(seen.size, n * 6);
 }
 const labels: string[] = [];
+const strokes: Point[][] = [];
+let path: Point[] = [];
+
 const draws: { source: { width: number }; bounds: number[] }[] = [];
 const ctx = new Proxy(
   {
+    beginPath() {
+      path = [];
+    },
+    moveTo(x: number, y: number) {
+      path.push([x, y]);
+    },
+    lineTo(x: number, y: number) {
+      path.push([x, y]);
+    },
+    stroke() {
+      strokes.push(path);
+    },
     drawImage(source: { width: number }, ...bounds: number[]) {
       draws.push({ source, bounds });
     },
     fillText(text: string) {
       labels.push(text);
-    },
-    measureText() {
-      return { width: 160, actualBoundingBoxAscent: 75, actualBoundingBoxDescent: 1 };
     },
   },
   { get: (target, key) => Reflect.get(target, key) ?? (() => {}) },
@@ -399,13 +386,7 @@ const ctx = new Proxy(
 stub("document", { createElement: () => ({ getContext: () => ctx }) });
 for (const n of [3, 4, 6] as const) {
   const model = design(n);
-  const project = {
-    n,
-    faces: Array.from({ length: n }, blankFace),
-    format: 4,
-    printStyle: "folding" as const,
-    diameter: finishedSize({ printStyle: "folding", n, format: 4 }).max,
-  };
+  const project = create("Marks", n);
   const expected = ["A", "B", "C"]
     .flatMap((letter) =>
       [letter, letter + "′"].flatMap((prefix) =>
@@ -413,8 +394,37 @@ for (const n of [3, 4, 6] as const) {
       ),
     )
     .sort();
-  for (const guide of [false, true]) {
-    for (const page of finishedSize(project).pages.keys()) sheet(project, model, 300, guide, page);
+  for (const printStyle of ["folding", "taping"] as const) {
+    const settings = { ...project, printStyle, diameter: 150 };
+    const plan = finishedSize(settings);
+    for (const [i, page] of plan.pages.entries()) {
+      strokes.length = 0;
+      sheet(settings, model, 300, false, i);
+      assert.deepEqual(labels, []);
+      assert.equal(strokes.length, 1);
+      const points = strokes[0];
+      if ("cuts" in page) {
+        assert.equal(points.length, page.cuts.length * 4);
+        for (const [k, [[x, y], [u, v]]] of page.cuts.entries()) {
+          const dx = u - x,
+            dy = v - y,
+            len = Math.hypot(dx, dy);
+          const ends = points.slice(k * 4, k * 4 + 4);
+          for (const [j, [a, b]] of ends.entries()) {
+            assert(Math.abs((a - x) * dy - (b - y) * dx) < 1e-8);
+            const along = ((a - x) * dx + (b - y) * dy) / len;
+            assert(j < 2 ? along < 0 : along > len);
+            assert(
+              Math.abs(a - page.width / 2) * plan.scale < 150 &&
+                Math.abs(b - page.height / 2) * plan.scale < 100,
+            );
+          }
+        }
+      } else assert.equal(points.length, 2 * (n - 1) * page.items.length);
+    }
+    for (const page of plan.pages.keys()) sheet(settings, model, 140, true, page);
+    assert.deepEqual(labels.splice(0).sort(), expected);
+    sheet(settings, model, 140, "strips");
     assert.deepEqual(labels.splice(0).sort(), expected);
   }
 }
