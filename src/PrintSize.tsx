@@ -15,8 +15,8 @@ export function PrintSize({
   const { format, diameter, n } = project;
   const { max, value, fits, pages } = finishedSize(project);
   const cm = Math.round(value * 10) / 100;
-  const [editing, setEditing] = useState(false);
-  const custom = editing || !presets.includes(value);
+  const [draft, setDraft] = useState<string | null>(null);
+  const custom = draft !== null || !presets.includes(value);
   const larger =
     value > max &&
     formats
@@ -35,7 +35,7 @@ export function PrintSize({
               name="diameter"
               checked={mm === null ? custom : !custom && value === mm}
               onChange={() => {
-                setEditing(mm === null);
+                setDraft(mm === null ? String(cm) : null);
                 if (mm !== null) change({ diameter: mm });
               }}
             />
@@ -54,10 +54,14 @@ export function PrintSize({
             aria-label="Custom diameter in centimeters"
             aria-invalid={value < 0.1}
             aria-describedby="size-details"
-            autoFocus={editing}
-            value={cm || ""}
+            autoFocus={draft !== null}
+            value={draft ?? String(cm)}
             onFocus={(e) => e.target.select()}
-            onChange={(e) => change({ diameter: Math.round(+e.target.value * 100) / 10 })}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              change({ diameter: Math.round(+e.target.value * 100) / 10 });
+            }}
+            onBlur={() => setDraft(String(cm))}
           />
           cm
         </label>

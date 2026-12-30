@@ -80,6 +80,13 @@ try {
     await p.reload();
     await p.waitForSelector("#layout-diameter");
     assert.equal(await p.locator("#layout-diameter").inputValue(), "11.67");
+    const input = p.locator("#layout-diameter");
+    for (const value of ["15.5", "0.01"]) {
+      await input.selectText();
+      await input.pressSequentially(value);
+      assert.equal(await input.inputValue(), value);
+      assert(await diameter("Custom").isChecked());
+    }
     await diameter("8 cm").click();
     await p.goBack();
     await p.waitForSelector(".preview canvas");
@@ -181,6 +188,18 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   }
+  const six = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  await six.goto(url);
+  await six.getByRole("button", { name: "Start blank" }).click();
+  await six.getByText("Hexa-hexaflexagon", { exact: true }).click();
+  await six.getByRole("button", { name: "Continue" }).click();
+  await six.getByRole("button", { name: "Create project" }).click();
+  await six.getByRole("link", { name: "Print", exact: true }).click();
+  assert(await six.locator("#go").isDisabled());
+  await six.locator(".sizeWarning button").click();
+  await six.waitForSelector("#layout canvas");
+  assert(await six.getByRole("radio", { name: "20 cm" }).isChecked());
+  assert(await six.locator("#go").isEnabled());
 } finally {
   await browser.close();
 }
