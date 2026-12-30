@@ -1199,20 +1199,16 @@ function Editor({ projects, store, folder, setFolder, uploads, start, restore })
                 <FolderBrowser key={folder.id} folder={folder} connect={setFolder}>
                   {(items) => (
                     <>
-                      <p>Choose a photo to save to this project.</p>
+                      <p role="status">
+                        {actions.busy ? "Adding photo…" : "Choose a photo to save to this project."}
+                      </p>
                       <div className="gallery">
                         {items.map((item) => (
                           <button
                             key={item.key}
                             aria-label={"Import " + item.name}
-                            onClick={async () => {
-                              try {
-                                const file = await original(item, folder.signal);
-                                if (!folder.signal.aborted) actions.upload([file]);
-                              } catch (e) {
-                                if (!folder.signal.aborted) toast.error(e.message);
-                              }
-                            }}
+                            disabled={actions.busy}
+                            onClick={() => actions.importPhoto(item)}
                           >
                             <Thumbnail item={item} />
                           </button>

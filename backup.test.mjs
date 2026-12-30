@@ -23,6 +23,27 @@ try {
   await page.waitForFunction(
     () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 7,
   );
+  await page
+    .locator('[data-tile="0"]')
+    .first()
+    .evaluate(async (el) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([await (await fetch("Peak.jpg")).arrayBuffer()], "extensionless"));
+      el.dispatchEvent(
+        new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }),
+      );
+    });
+  await page.waitForFunction(
+    () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 8,
+  );
+  await page.getByRole("link", { name: "Print", exact: true }).click();
+  await page.locator("#layout-diameter").fill("-2");
+  await page.click(".project");
+  await button(page, "Save a copy").click();
+  await button(page, "Device").click();
+  await page.getByText(/valid print diameter/).waitFor();
+  await page.locator('dialog [title="Close"]').click();
+  await page.getByRole("link", { name: "Design", exact: true }).click();
   await page.evaluate(() => {
     const [project] = JSON.parse(localStorage["fotoflex.workspace"]);
     project.index = 1;
@@ -40,7 +61,7 @@ try {
   await button(page, "Device").click();
   const bytes = readFileSync(await (await download).path());
   const files = unzipSync(bytes);
-  assert.equal(Object.keys(files).filter((name) => name.startsWith("photos/")).length, 7);
+  assert.equal(Object.keys(files).filter((name) => name.startsWith("photos/")).length, 8);
   assert(files["preview.png"].length > 100);
   const fresh = await browser.newPage({ viewport: { width: 320, height: 640 } });
   fresh.setDefaultTimeout(6000);
@@ -56,7 +77,7 @@ try {
   assert.notEqual(after.id, before.id);
   for (const key of ["name", "n", "format", "diameter", "index"])
     assert.equal(after[key], before[key]);
-  assert.equal(after.library.length, 7);
+  assert.equal(after.library.length, 8);
   assert(after.library.every((t) => t.id && !before.library.some((old) => old.id === t.id)));
   assert.equal(after.faces.length, 4);
   assert.notEqual(after.faces[0].tiles[0].group, before.faces[0].tiles[0].group);
@@ -73,9 +94,14 @@ try {
   await fresh.reload();
   await fresh.waitForSelector("#hex");
   await button(fresh, "Project photos").click();
-  await fresh.waitForFunction(() => document.querySelectorAll(".projectGrid img").length === 7);
+  await fresh.waitForFunction(() => document.querySelectorAll(".projectGrid img").length === 8);
   await fresh.locator('dialog [title="Close"]').click();
   await fresh.click(".project");
+  await button(fresh, "Save a copy").click();
+  const second = fresh.waitForEvent("download");
+  await button(fresh, "Device").click();
+  const offline = unzipSync(readFileSync(await (await second).path()));
+  for (let i = 0; i < 8; i++) assert.deepEqual(offline["photos/" + i], files["photos/" + i]);
   await button(fresh, "Open project").click();
   const corrupt = { ...files };
   delete corrupt["photos/0"];
@@ -93,6 +119,37 @@ try {
   await open(fresh, Buffer.from(zipSync(tampered, { level: 0 })));
   await fresh.getByRole("alert").waitFor();
   assert.deepEqual(await projects(fresh), [after]);
+  await fresh.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "fotoflex.workspace") {
+        Storage.prototype.setItem = set;
+        throw new DOMException("Full", "QuotaExceededError");
+      }
+      return set.call(this, key, value);
+    };
+  });
+  await open(fresh, bytes);
+  await fresh.getByText(/Check browser storage/).waitFor();
+  assert.deepEqual(await projects(fresh), [after]);
+  const keys = await fresh.evaluate(async () => {
+    const db = await new Promise((resolve) => {
+      const req = indexedDB.open("fotoflex");
+      req.onsuccess = () => resolve(req.result);
+    });
+    const keys = await Promise.all(
+      ["photos", "thumbnails"].map(
+        (name) =>
+          new Promise((resolve) => {
+            const req = db.transaction(name).objectStore(name).getAllKeys();
+            req.onsuccess = () => resolve(req.result);
+          }),
+      ),
+    );
+    db.close();
+    return keys;
+  });
+  for (const store of keys) assert.deepEqual(store, after.library.map((t) => t.id).sort());
   await open(fresh, bytes);
   await fresh.waitForFunction(() => JSON.parse(localStorage["fotoflex.workspace"]).length === 2);
   assert.deepEqual((await projects(fresh))[1], after);

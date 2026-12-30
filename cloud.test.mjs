@@ -93,8 +93,30 @@ try {
   await page.route("**/cancel/Trip/*.jpg", (route) => pending.resolve(route));
   await click("Import Cloud peak.jpg");
   const held = await pending.promise;
+  await page.getByText("Adding photo…").waitFor();
+  await page.locator("dialog [title=Close]").click();
+  await page.click(".project");
+  assert(await page.getByRole("button", { name: "Save a copy" }).isDisabled());
+  await page.locator("dialog [title=Close]").click();
+  await click("Project photos");
   await click("Disconnect folder");
   await held.fulfill(jpeg);
+  await connect("decode");
+  await click("Trip");
+  await page.locator(".folderBrowser img").waitFor();
+  await page.evaluate(() => {
+    const decode = Image.prototype.decode;
+    Image.prototype.decode = async function () {
+      Image.prototype.decode = decode;
+      await new Promise((resolve) => (window.releaseDecode = resolve));
+      await decode.call(this);
+    };
+  });
+  await click("Import Cloud peak.jpg");
+  await page.waitForFunction(() => !!window.releaseDecode);
+  await click("Disconnect folder");
+  await page.evaluate(() => window.releaseDecode());
+  await page.waitForFunction(() => !document.querySelector("#add").disabled);
   await connect("blocked");
   await page.getByText(/allow CORS/).waitFor();
   await click("Disconnect folder");

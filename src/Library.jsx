@@ -1,7 +1,15 @@
+import { original } from "./sources";
 import { ConnectFolder, FolderBrowser } from "./Folder";
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check, Trash2, ArrowLeft } from "lucide-react";
-import { decode, imageFiles, projectPhotos, photoKey as key, usesPhoto } from "./projects";
+import {
+  decode,
+  discardImports,
+  imageFiles,
+  projectPhotos,
+  photoKey as key,
+  usesPhoto,
+} from "./projects";
 import { useQuery } from "@tanstack/react-query";
 import { previewId, previewOptions } from "./thumbnails";
 import { toast } from "sonner";
@@ -105,13 +113,18 @@ function LocalPhotoPreview({ item }) {
 
 export function usePhotoUpload(project, store) {
   const [uploads, setUploads] = useState(0);
-  async function upload(list, target = project) {
-    const images = imageFiles(list);
-    if (!images.length) return toast.error("Choose image files to add.");
+  function upload(list, target = project) {
+    return add(imageFiles(list), target);
+  }
+  async function add(images, target, entry) {
+    const signal = entry?.source.signal;
     setUploads((n) => n + 1);
     const added = [];
     let rejected = 0;
     try {
+      if (entry) images = [await original(entry, signal)];
+      signal?.throwIfAborted();
+      if (!images.length) return toast.error("Choose image files to add.");
       for (const file of images) {
         const item = { id: crypto.randomUUID(), name: file.name };
         try {
@@ -121,7 +134,10 @@ export function usePhotoUpload(project, store) {
           rejected++;
         }
       }
-    } finally {
+      if (signal?.aborted) {
+        await discardImports(added);
+        return;
+      }
       if (rejected && !added.length)
         toast.error(
           "Could not add " +
@@ -145,11 +161,14 @@ export function usePhotoUpload(project, store) {
               : added.length + " photos added to project",
           );
       }
+    } catch (error) {
+      if (!signal?.aborted) toast.error(error.message);
+    } finally {
       setUploads((n) => n - 1);
     }
   }
 
-  return { busy: uploads > 0, upload };
+  return { busy: uploads > 0, upload, importPhoto: (entry) => add([], project, entry) };
 }
 
 export function PhotoActions({ busy, upload, manage, desktop = false }) {

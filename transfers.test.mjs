@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { mockGoogle } from "./google-mock.mjs";
 import { unzipSync } from "fflate";
@@ -14,6 +15,7 @@ try {
   const click = (name) => page.getByRole("button", { name, exact: true }).click();
   let nextcloud,
     drive,
+    chunks = 0,
     probed = false;
   await mockGoogle(page, (route, url) => {
     const req = route.request();
@@ -34,8 +36,23 @@ try {
         probed = true;
         return route.fulfill({ status: 308, headers: { ...headers, Range: "bytes=0-262143" } });
       }
-      assert.match(range, /^bytes 262144-/);
+      const total = Number(range.split("/")[1]);
+      assert.equal(
+        range,
+        "bytes " +
+          drive.length +
+          "-" +
+          (drive.length + req.postDataBuffer().length - 1) +
+          "/" +
+          total,
+      );
+      chunks++;
       drive = Buffer.concat([drive, req.postDataBuffer()]);
+      if (drive.length < total)
+        return route.fulfill({
+          status: 308,
+          headers: { ...headers, Range: "bytes=0-" + (drive.length - 1) },
+        });
       return route.fulfill({ headers, status: 201, json: { id: "backup" } });
     }
     assert.equal(url.pathname, "/drive/v3/files/backup");
@@ -80,6 +97,13 @@ try {
   await click("Browse Nextcloud");
   await click("Trip.fotoflex");
   await page.waitForFunction(() => JSON.parse(localStorage["fotoflex.workspace"]).length === 2);
+  const large = Buffer.concat([readFileSync("public/Peak.jpg"), Buffer.alloc(9 * 1024 * 1024)]);
+  await page
+    .locator("#files")
+    .setInputFiles({ name: "Large.jpg", mimeType: "image/jpeg", buffer: large });
+  await page.waitForFunction(
+    () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 7,
+  );
   await page.click(".project");
   await click("Save a copy");
   await click("Google Drive");
@@ -88,7 +112,8 @@ try {
   } else {
     await click("Continue with Google");
     await page.getByText(/Saved to My Drive/).waitFor();
-    assert(probed);
+    assert(probed && chunks >= 2);
+    assert.deepEqual(Buffer.from(unzipSync(drive)["photos/0"]), large);
     assert(unzipSync(drive)["preview.png"]);
     await click("Open project");
     await click("Google Drive");

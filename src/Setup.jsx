@@ -168,13 +168,16 @@ export function Setup({ brand, cancel, start, restore }) {
               )}
               <div className="setupFolder">
                 {folder ? (
-                  <FolderHeader
-                    folder={folder}
-                    clear={() => {
-                      folder.disconnect();
-                      setFolder(null);
-                    }}
-                  />
+                  <>
+                    <FolderHeader
+                      folder={folder}
+                      clear={() => {
+                        folder.disconnect();
+                        setFolder(null);
+                      }}
+                    />
+                    <strong>{folder.root.name}</strong>
+                  </>
                 ) : (
                   <ConnectFolder connect={setFolder} />
                 )}

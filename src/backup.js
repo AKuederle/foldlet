@@ -18,6 +18,13 @@ async function checksum(bytes) {
   return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function validDiameter(value) {
+  return value === null || (Number.isFinite(value) && value >= 0 && value <= 1e7);
+}
+function photoType(value) {
+  return typeof value === "string" && (value === "" || /^image\/[a-z0-9.+-]+$/i.test(value));
+}
+
 function crop({ zoom, x, y, r, flip }) {
   check([zoom, x, y, r].every((value) => Number.isFinite(value) && Math.abs(value) <= 1e7));
   check(zoom > 0 && (flip === 1 || flip === -1));
@@ -33,6 +40,8 @@ async function original(item) {
 
 export async function makeBackup(project, signal) {
   const { name, n, index, format, diameter, faces } = project;
+  if (!validDiameter(diameter))
+    throw Error("Set a valid print diameter or choose Fit before saving.");
   if (faces.some((face) => face.tiles.some((t) => t.unavailable || (!t.empty && !t.img))))
     throw Error(
       "A placed photo is missing or still loading. Reconnect or replace it before saving.",
@@ -48,12 +57,17 @@ export async function makeBackup(project, signal) {
     const blob = await original(item);
     if (!blob?.size)
       throw Error("Missing original for " + item.name + ". Replace it before saving.");
-    if (item.name.length > 1024 || !/^image\/[a-z0-9.+-]+$/i.test(blob.type))
-      throw Error("Invalid original for " + item.name);
-    sizeCheck((size += blob.size));
+    const type = blob.type.split(";")[0].trim();
+    if (!item.name || item.name.length > 1024) throw Error("Invalid original for " + item.name);
+    size += blob.size;
+    sizeCheck(size);
     const bytes = new Uint8Array(await blob.arrayBuffer());
     files["photos/" + i] = bytes;
-    library.push({ name: item.name, type: blob.type, hash: await checksum(bytes) });
+    library.push({
+      name: item.name,
+      type: photoType(type) ? type : "",
+      hash: await checksum(bytes),
+    });
   }
   const canvas = document.createElement("canvas");
   canvas.width = 320;
@@ -123,13 +137,13 @@ async function readArchive(blob) {
   check(version === 1 && typeof name === "string" && name.trim() && name.length <= 60);
   check([3, 4, 6].includes(n) && Array.isArray(faces) && faces.length >= n && faces.length <= 1000);
   check(indexIn(index, faces.length) && indexIn(format, formats.length));
-  check(diameter === null || (Number.isFinite(diameter) && diameter >= 0 && diameter <= 1e7));
+  check(validDiameter(diameter));
   check(Array.isArray(library) && library.length + 3 === Object.keys(files).length);
   check(preview === (await checksum(files["preview.png"])));
   const originals = [];
   for (const [i, { name, type, hash }] of library.entries()) {
     check(typeof name === "string" && name.length > 0 && name.length <= 1024);
-    check(typeof type === "string" && /^image\/[a-z0-9.+-]+$/i.test(type));
+    check(photoType(type));
     const bytes = files["photos/" + i];
     check(bytes && hash === (await checksum(bytes)));
     originals.push(new File([bytes], name, { type }));
