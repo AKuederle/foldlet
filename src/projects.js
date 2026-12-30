@@ -43,7 +43,7 @@ export function create(name) {
     format: 2,
     max: 3,
     diameter: null,
-    library: [],
+    library: samples,
     faces: samples.map((sample) => sampleFace({ ...reset, ...sample })),
   };
 }

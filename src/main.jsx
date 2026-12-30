@@ -462,7 +462,12 @@ function App() {
       toast.error("Could not save the image. Check the file format and browser storage.");
     }
   }
-  async function browse() {
+  async function browse(e) {
+    const button = e.currentTarget;
+    const valid = () =>
+      button.isConnected &&
+      latest.current.p.id === p.id &&
+      latest.current.modal === "Project photos";
     if (!window.showDirectoryPicker) {
       directory.current.click();
       return;
@@ -473,9 +478,9 @@ function App() {
       for await (const entry of handle.values())
         if (entry.kind === "file" && /\.(jpe?g|png|webp|avif|gif)$/i.test(entry.name))
           items.push(await entry.getFile());
-      openFolder(items);
+      if (valid()) openFolder(items);
     } catch (e) {
-      if (e.name !== "AbortError") directory.current.click();
+      if (valid() && e.name !== "AbortError") directory.current.click();
     }
   }
   function openFolder(items) {
@@ -1144,7 +1149,7 @@ function App() {
             </>
           )}
           {modal === "Project photos" && (
-            <ProjectPhotos project={p} browse={browse} remove={removePhoto} />
+            <ProjectPhotos busy={actions.busy} project={p} browse={browse} remove={removePhoto} />
           )}
           {modal === "Folder photos" && (
             <>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check, X, Trash2, ArrowLeft } from "lucide-react";
-import { photo, projectPhotos, photoKey as key, usesPhoto } from "./projects";
+import { decode, photo, projectPhotos, photoKey as key, usesPhoto } from "./projects";
 import { toast } from "sonner";
 
 export function Thumbnail({ item }) {
@@ -33,21 +33,32 @@ export function Thumbnail({ item }) {
 }
 
 export function usePhotoUpload(project, store) {
-  const [busy, setBusy] = useState(false);
+  const [uploads, setUploads] = useState(0);
   async function upload(list) {
     const images = [...list].filter((f) => f.type.startsWith("image/"));
     if (!images.length) return toast.error("Choose image files to add.");
-    setBusy(true);
+    setUploads((n) => n + 1);
     const added = [];
+    let rejected = 0;
     try {
       for (const file of images) {
-        const id = crypto.randomUUID();
-        await photo(id, file);
-        added.push({ id, name: file.name });
+        const item = { id: crypto.randomUUID(), name: file.name };
+        try {
+          await decode(item, file);
+          added.push(item);
+        } catch {
+          rejected++;
+        }
       }
-    } catch {
-      toast.error("Could not save all photos. Check device storage.");
     } finally {
+      if (rejected)
+        toast.error(
+          "Could not add " +
+            rejected +
+            " of " +
+            images.length +
+            " photos. Check file formats and storage.",
+        );
       if (added.length) {
         store((all) =>
           all.map((p) => (p.id === project.id ? { ...p, library: [...added, ...p.library] } : p)),
@@ -56,11 +67,11 @@ export function usePhotoUpload(project, store) {
           added.length === 1 ? "Photo added to project" : added.length + " photos added to project",
         );
       }
-      setBusy(false);
+      setUploads((n) => n - 1);
     }
   }
 
-  return { busy, upload };
+  return { busy: uploads > 0, upload };
 }
 
 export function PhotoActions({ busy, upload, manage, desktop = false }) {
@@ -95,7 +106,7 @@ export function PhotoActions({ busy, upload, manage, desktop = false }) {
   );
 }
 
-export function ProjectPhotos({ project, browse, remove }) {
+export function ProjectPhotos({ project, browse, remove, busy }) {
   const [selected, select] = useState(null);
   const [confirm, ask] = useState(false);
   const items = projectPhotos(project);
@@ -155,6 +166,7 @@ export function ProjectPhotos({ project, browse, remove }) {
           <button onClick={() => ask(false)}>Cancel</button>
           <button
             className="danger"
+            disabled={busy}
             onClick={() => {
               remove(item);
               select(null);

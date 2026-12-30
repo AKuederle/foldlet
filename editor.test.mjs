@@ -84,7 +84,7 @@ try {
   await click("Add photos");
   await (await chooser).setFiles(["public/Forest.jpg", "public/Alpine.jpg"]);
   await p.waitForFunction(
-    () => JSON.parse(localStorage["foldlet.workspace"])[0].library.length === 2,
+    () => JSON.parse(localStorage["foldlet.workspace"])[0].library.filter((t) => t.id).length === 2,
   );
   assert.deepEqual(await tiles(), original);
   assert.equal(await p.locator(".tiles [aria-pressed=true]").count(), 2);
@@ -157,6 +157,15 @@ try {
   assert(merged.every((t) => t.id === batch[4].id && t.group === merged[0].group));
   await p.click('[aria-label="Undo"]');
   assert.deepEqual(await tiles(), batch);
+  const variant = (n) => p.selectOption('[aria-label="Flexagon variant"]', String(n));
+  await variant(6);
+  await p.locator(".row button:first-of-type").nth(5).click();
+  await click("Replace");
+  await p.click('[aria-label="Use Forest.jpg"]');
+  await click("Done");
+  await p.waitForSelector("#detailPhoto", { state: "detached" });
+  await variant(3);
+  await p.locator(".row button:first-of-type").first().click();
   await p.click('[aria-label="Project photos"]');
   await p.click('[aria-label="Preview Alpine.jpg"]');
   await p.waitForFunction(() => document.querySelector(".photoView img")?.naturalWidth > 0);
@@ -165,13 +174,26 @@ try {
   await click("Delete from project");
   assert.deepEqual(await tiles(), batch);
   await p.click('[aria-label="Preview Forest.jpg"]');
-  await click("Used on face 1");
+  await click("Used on faces 1, 6");
   await click("Delete photo");
   await p.locator(".photoView").getByText("Cancel").click();
   assert.deepEqual(await tiles(), batch);
   await click("Delete photo");
   await click("Delete from project");
   await p.click('[title="Close"]');
+  await variant(6);
+  assert((await workspace()).faces[5].tiles.every((t) => t.empty));
+  const keys = await p.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const db = indexedDB.open("foldlet");
+        db.onsuccess = () => {
+          const req = db.result.transaction("photos").objectStore("photos").getAllKeys();
+          req.onsuccess = () => resolve(req.result);
+        };
+      }),
+  );
+  assert(!keys.includes(imported[0].id) && keys.includes(batch[2].id));
   const deleted = await tiles();
   assert(deleted[0].empty && deleted[1].empty);
   assert.deepEqual(deleted.slice(2), batch.slice(2));
@@ -180,7 +202,9 @@ try {
   await p.reload();
   await p.waitForSelector("#hex");
   assert(
-    (await workspace()).library.every((t) => t.id !== imported[0].id && t.name !== "Alpine.jpg"),
+    (await workspace()).library.every(
+      (t) => t.id !== imported[0].id && !(t.id && t.name === "Alpine.jpg"),
+    ),
   );
   assert((await tiles()).every((t) => t.id !== imported[0].id));
   assert.deepEqual(errors, []);
