@@ -51,8 +51,13 @@ try {
     if (width !== 320) {
       await page
         .locator(".setup input[accept]")
-        .setInputFiles(["public/Peak.jpg", "public/Coast.jpg"]);
+        .setInputFiles(["public/Coast.jpg", "public/Peak.jpg"]);
+      const peak = page.getByRole("button", { name: "Remove Peak.jpg" }).locator("img");
+      await peak.waitFor();
+      const original = await peak.getAttribute("src");
+      assert(original);
       await click("Remove Coast.jpg");
+      assert.equal(await peak.getAttribute("src"), original);
     }
     if (width === 1280) {
       await page.locator(".setup input[webkitdirectory]").setInputFiles(resolve("public"));
@@ -79,6 +84,23 @@ try {
     await page.reload();
     await page.waitForSelector("#hex");
     assert.deepEqual(await projects(), data);
+    if (width === 1280) {
+      assert.equal(await page.getByText("Device folder", { exact: true }).count(), 0);
+      const keys = await page.evaluate(
+        () =>
+          new Promise((resolve, reject) => {
+            const req = indexedDB.open("fotoflex");
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () => {
+              const keys = req.result.transaction("photos").objectStore("photos").getAllKeys();
+              keys.onsuccess = () => resolve(keys.result);
+              keys.onerror = () => reject(keys.error);
+              req.result.close();
+            };
+          }),
+      );
+      assert.deepEqual(keys, [data[0].library[0].id]);
+    }
     await fits();
     assert.deepEqual(errors, []);
     await page.close();

@@ -60,7 +60,7 @@ export function example() {
       sampleFace([photos[0], 6]),
       sampleFace(...photos.map((photo) => [photo, 1])),
       sampleFace([photos[2], 3], [photos[1], 2], [photos[4], 1]),
-      sampleFace([photos[3], 6]),
+      sampleFace([photos[3], 2], [photos[5], 2], [photos[0], 2]),
     ],
   };
 }

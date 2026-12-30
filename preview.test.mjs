@@ -1,3 +1,4 @@
+import { seedSixFaces } from "./test-workspace.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { design, choices, pinch, flip } from "./src/model.js";
@@ -65,8 +66,8 @@ try {
   p.setDefaultTimeout(8000);
   const errors = [];
   p.on("pageerror", (error) => errors.push(error));
+  await seedSixFaces(p);
   await p.goto(url);
-  await p.getByRole("button", { name: "Open example" }).click();
   await p.waitForSelector("#hex");
 
   // Ungroup Face 1 and place a different photo on wedge 0 so both per-wedge and whole-face sprite paths run.

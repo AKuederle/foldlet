@@ -7,10 +7,16 @@ import { Thumbnail } from "./Library";
 function Sample({ open }) {
   const [project] = useState(example);
   const fan = useRef();
+  const ready = useRef();
   useEffect(() => {
     let active = true;
-    restoreFaces(project.faces.slice(0, 3), () => {}).then((faces) => {
-      if (active) faces.forEach((face, i) => draw(fan.current.children[i], face, true));
+    let failed = false;
+    restoreFaces(project.faces, () => {
+      failed = true;
+    }).then((faces) => {
+      if (!active) return;
+      faces.slice(0, 3).forEach((face, i) => draw(fan.current.children[i], face, true));
+      if (!failed) ready.current = { ...project, faces };
     });
     return () => {
       active = false;
@@ -25,7 +31,7 @@ function Sample({ open }) {
       </div>
       <h1>Make a photo flexagon</h1>
       <p>Fold a paper hexagon to reveal hidden pictures. Try it in 3D before you print.</p>
-      <button className="setupPrimary" onClick={() => open(project)}>
+      <button className="setupPrimary" onClick={() => open(ready.current ?? project)}>
         Open example
       </button>
     </>
@@ -51,7 +57,10 @@ export function Setup({ brand, cancel, start }) {
     setError(list.length ? "" : "No images found. Try another selection.");
     if (!list.length) return;
     if (isFolder) setFolder(list);
-    else setFiles((prev) => [...prev, ...list]);
+    else {
+      const additions = list.map((file) => ({ id: crypto.randomUUID(), file }));
+      setFiles((prev) => [...prev, ...additions]);
+    }
   }
   return (
     <div className="setup">
@@ -141,13 +150,13 @@ export function Setup({ brand, cancel, start }) {
               </small>
               {files.length > 0 && (
                 <div className="chosenFiles">
-                  {files.map((file, i) => (
+                  {files.map((item) => (
                     <button
-                      key={i}
-                      aria-label={"Remove " + file.name}
-                      onClick={() => setFiles(files.filter((_, idx) => idx !== i))}
+                      key={item.id}
+                      aria-label={"Remove " + item.file.name}
+                      onClick={() => setFiles(files.filter((entry) => entry !== item))}
                     >
-                      <Thumbnail item={{ file }} />
+                      <Thumbnail item={item} />
                       <X />
                     </button>
                   ))}
@@ -185,7 +194,13 @@ export function Setup({ brand, cancel, start }) {
               {error && <p role="alert">{error}</p>}
               <button
                 className="setupPrimary"
-                onClick={() => start(create(name.trim() || "My flexagon", n), files, folder)}
+                onClick={() =>
+                  start(
+                    create(name.trim() || "My flexagon", n),
+                    files.map((item) => item.file),
+                    folder,
+                  )
+                }
               >
                 <Check />
                 Create project
