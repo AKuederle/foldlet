@@ -22,6 +22,7 @@ function position(e) {
 }
 export function useCrop(face, edit, enabled, centerPoint, select, max) {
   const points = useRef(new Map()),
+    origin = useRef(null),
     group = useRef(null),
     wheel = useRef({});
   useEffect(() => {
@@ -48,7 +49,7 @@ export function useCrop(face, edit, enabled, centerPoint, select, max) {
   const current = useRef();
   current.current = { face, edit, centerPoint };
   function release(e) {
-    points.current.delete(e.pointerId);
+    if (points.current.delete(e.pointerId)) origin.current = null;
   }
   return {
     onPointerDown(e) {
@@ -59,6 +60,7 @@ export function useCrop(face, edit, enabled, centerPoint, select, max) {
       }
       e.currentTarget.setPointerCapture(e.pointerId);
       points.current.set(e.pointerId, position(e));
+      origin.current = null;
     },
     onLostPointerCapture: release,
     onPointerCancel: release,
@@ -66,7 +68,11 @@ export function useCrop(face, edit, enabled, centerPoint, select, max) {
     onPointerMove(e) {
       const map = points.current;
       if (!map.has(e.pointerId)) return;
-      const before = center(map);
+      // Both fingers can report movement before React renders either one.
+      // Measure from a fixed baseline until the pointer count changes.
+      origin.current ??= { face, center: center(map) };
+      const base = origin.current.face,
+        before = { ...origin.current.center };
       map.set(e.pointerId, position(e));
       const after = center(map);
       for (const p of [before, after]) {
@@ -75,10 +81,10 @@ export function useCrop(face, edit, enabled, centerPoint, select, max) {
       }
       edit(
         transform(
-          face,
+          base,
           before,
           after,
-          before.span ? (face.zoom * after.span) / before.span : face.zoom,
+          before.span ? (base.zoom * after.span) / before.span : base.zoom,
           max,
         ),
         group.current,
