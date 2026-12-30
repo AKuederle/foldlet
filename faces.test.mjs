@@ -13,7 +13,35 @@ try {
   await p.goto(process.argv[2] ?? "http://localhost:4173/");
   const state = () => p.evaluate(() => JSON.parse(localStorage["foldlet.workspace"])[0]);
   const open = () => p.click('[aria-label="Face options"]');
+  await p.waitForSelector("#hex");
+  async function checkHexagons(selector) {
+    const bounds = await p.locator(selector).evaluateAll((nodes) =>
+      nodes.map((c) => {
+        const { width: w, height: h } = c;
+        const ctx = c.getContext("2d");
+        const alpha = ctx.getImageData(0, 0, w, h).data;
+        const painted = (x, y) => alpha[4 * (y * w + x) + 3] > 0;
+        const leftEdge = Array.from({ length: h }, (_, y) => painted(0, y)).filter(Boolean).length;
+        return {
+          leftEdge,
+          flatTop: painted(w / 2, Math.round(h * 0.09)),
+          middle: painted(3, h / 2),
+          topClear: !painted(w / 2, 0),
+        };
+      }),
+    );
+    assert(bounds.length >= 6);
+    for (const shape of bounds)
+      assert(
+        shape.leftEdge <= 4 && shape.middle && shape.flatTop && shape.topClear,
+        JSON.stringify(shape),
+      );
+  }
+  await checkHexagons("#rows canvas");
+  const hex = await p.locator("#hex").boundingBox();
+  assert(hex.y + hex.height <= (await p.locator(".floating").boundingBox()).y);
   await open();
+  await checkHexagons(".faceEdit canvas");
   assert.equal(await p.getByText("Select triangles", { exact: true }).count(), 0);
   assert.equal(await p.locator('[aria-label="Clear face"]').count(), 0);
   const session = await p.context().newCDPSession(p);

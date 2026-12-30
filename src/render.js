@@ -116,7 +116,7 @@ export function draw(canvas, f, thumb = false, wedge) {
     return;
   }
   const c = canvas.getContext("2d"),
-    s = canvas.width / (thumb ? 1.66 : 2);
+    s = Math.min(canvas.width / 2, canvas.height / (2 * H));
   c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
   c.clearRect(-2, -2, 4, 4);
   for (let i = 0; i < 6; i++) {

@@ -153,6 +153,7 @@ p {
   color: var(--accent);
 }
 .row canvas {
+  flex-shrink: 0;
   width: 56px;
   height: 56px;
   border-radius: 7px;
@@ -769,8 +770,11 @@ dialog {
   min-height: 0;
   container-type: size;
 }
+.cropArea:has(.floating) {
+  padding-bottom: 54px;
+}
 .cropArea #object {
-  width: min(90cqw, 102cqh, 730px);
+  width: min(90cqw, 110cqh, 730px);
   min-width: 0;
 }
 .glass {
@@ -917,7 +921,7 @@ dialog {
     padding-top: 8px;
   }
   .cropArea #object {
-    width: min(88cqw, 100cqh);
+    width: min(88cqw, 110cqh);
   }
   .floating {
     bottom: 0;
@@ -979,23 +983,18 @@ dialog {
   }
   .row button:first-of-type {
     padding: 0;
+    flex-direction: column;
+    gap: 0;
   }
   .row canvas {
     width: clamp(45px, 13vw, 65px);
     height: clamp(45px, 13vw, 65px);
-    border-radius: 9px;
   }
   .row button > span {
-    position: absolute;
-    bottom: 4px;
-    left: 4px;
-    background: #171815c9;
-    color: white;
     font-size: 11px;
-    width: 19px;
-    line-height: 19px;
+    line-height: 15px;
     text-align: center;
-    border-radius: 50%;
+    font-variant-numeric: tabular-nums;
   }
   .row.inactive button {
     opacity: 0.8;
@@ -1934,7 +1933,9 @@ dialog {
     min-width: 0;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
-    scroll-snap-type: x proximity;
+    --visible-faces: 4;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 3px;
     overflow-y: hidden;
   }
   .faceStrip #rows::-webkit-scrollbar {
@@ -1942,6 +1943,8 @@ dialog {
   }
   .faceStrip .row {
     scroll-snap-align: start;
+    flex: 0 0 calc((100% + 8px) / var(--visible-faces) - 8px);
+    min-width: 0;
   }
   .quickAdd {
     display: flex;
@@ -2018,4 +2021,32 @@ dialog {
 }
 .confirmFace span {
   margin-right: auto;
+}
+
+@media (max-width: 680px) {
+  .faceStrip .row canvas {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
+@media (min-width: 360px) and (max-width: 680px) {
+  .faceStrip #rows {
+    --visible-faces: 5;
+  }
+}
+@media (min-width: 435px) and (max-width: 680px) {
+  .faceStrip #rows {
+    --visible-faces: 6;
+  }
+}
+@media (min-width: 540px) and (max-width: 680px) {
+  .faceStrip #rows {
+    --visible-faces: 7;
+  }
+}
+@media (min-width: 610px) and (max-width: 680px) {
+  .faceStrip #rows {
+    --visible-faces: 8;
+  }
 }

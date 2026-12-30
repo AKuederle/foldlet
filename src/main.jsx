@@ -207,7 +207,8 @@ function App() {
     else change(patch);
   }
   useEffect(() => {
-    const row = document.querySelector(".row.selected");
+    const row =
+      document.activeElement?.closest("#rows .row") ?? document.querySelector(".row.selected");
     if (!row) return;
     const list = row.parentElement;
     const box = row.getBoundingClientRect(),
