@@ -41,7 +41,7 @@ export function instructions(project: Project, model: Model) {
     ],
     [
       "Find your first print on the maps",
-      "Turn each print to match its map. A3 means triangle 3 on Face A in the editor. Put a removable label on each photo, clear of the folds. Copy its code and mark the corner nearest the orange dot.",
+      "Turn each print to match its map. A3 means triangle 3 on Face A in the editor. Put a removable label on each photo, clear of the folds. Copy its code. Where the map shows an orange dot, mark that corner.",
     ],
   ];
   if (tape)
