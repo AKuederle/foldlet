@@ -84,13 +84,13 @@ function reportMissing(name) {
   toast.error("Could not load " + name);
 }
 
+const blockedMessage =
+  "Close other fotoflex tabs on this device to finish opening your photos. This tab will continue automatically.";
 function Opening() {
   const [blocked] = useAtom(storageBlocked);
   return (
     <div className="loading" role="status">
-      {blocked
-        ? "Close other fotoflex tabs on this device to finish opening your photos. This tab will continue automatically."
-        : "Opening fotoflex…"}
+      {blocked ? blockedMessage : "Opening fotoflex…"}
     </div>
   );
 }
@@ -274,6 +274,12 @@ function Editor({ projects, store, folder, setFolder, uploads, start }) {
     size = finishedSize(p),
     ready = faces.every((a) => a.tiles.every((t) => t.empty || t.img));
   const change = (patch) => store((all) => [{ ...all[0], ...patch }, ...all.slice(1)]);
+  const [blocked] = useAtom(storageBlocked);
+  useEffect(() => {
+    if (!ready || !blocked) return;
+    const id = toast.info(blockedMessage, { duration: Infinity });
+    return () => toast.dismiss(id);
+  }, [ready, blocked]);
   const restoredFocus = useRef();
   useLayoutEffect(() => {
     if (restoredFocus.current != null) return;
