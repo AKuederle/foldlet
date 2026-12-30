@@ -1641,3 +1641,25 @@ dialog:has(.options) {
     font-size: 12px;
   }
 }
+.printSize .stock {
+  width: 128px;
+  min-width: 0;
+}
+#body .printSize .stock {
+  width: 138px;
+}
+.dmNote {
+  line-height: 1.35;
+}
+@media (max-width: 680px) {
+  #body .printSize .stock {
+    width: 100%;
+  }
+  #footer .printSize .stock {
+    width: 117px;
+  }
+  #footer .printSize select {
+    font-size: 13px;
+    padding: 5px;
+  }
+}

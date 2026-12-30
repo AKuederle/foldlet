@@ -1,4 +1,4 @@
-import { formats, finishedSize } from "./print";
+import { formats, formatGroups, finishedSize } from "./print";
 import { H } from "./render";
 import { Maximize } from "lucide-react";
 
@@ -6,10 +6,12 @@ export function PrintSize({ project, change, dialog = false }) {
   const { format, diameter, n } = project;
   const { max, value, fits, pages, single } = finishedSize(project);
   const id = dialog ? "diameter" : "layout-diameter";
-  const larger = formats
-    .map(([name], i) => ({ name, i, ...finishedSize({ format: i, n, diameter }) }))
-    .filter((entry) => entry.fits)
-    .sort((a, b) => a.max - b.max)[0];
+  const larger =
+    !fits &&
+    formats
+      .map(([name], i) => ({ name, i, ...finishedSize({ format: i, n, diameter }) }))
+      .filter((entry) => entry.fits)
+      .sort((a, b) => a.max - b.max)[0];
   return (
     <div className="printSize">
       <label className="stock">
@@ -19,10 +21,14 @@ export function PrintSize({ project, change, dialog = false }) {
           value={format}
           onChange={(e) => change({ format: +e.target.value })}
         >
-          {formats.map(([name], i) => (
-            <option key={i} value={i}>
-              {name}
-            </option>
+          {formatGroups.map(({ label, ids }) => (
+            <optgroup key={label} label={label}>
+              {ids.map((i) => (
+                <option key={i} value={i}>
+                  {formats[i][0]}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </label>
@@ -64,6 +70,7 @@ export function PrintSize({ project, change, dialog = false }) {
           style={{ "--fill": Math.min(100, (value / max) * 100) + "%" }}
         />
       </div>
+      {formats[format][4] && <div className="sizeNote dmNote">dm · {formats[format][4]}</div>}
       {fits ? (
         <div className="sizeNote">
           <strong>

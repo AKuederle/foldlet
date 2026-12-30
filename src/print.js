@@ -1,12 +1,80 @@
 import { section } from "./model.js";
 import { triangle, H } from "./render.js";
+// Projects store numeric format IDs. Append new formats and order them in
+// formatGroups so the original A4, Letter, 4×6 and 5×7 IDs remain stable.
+const din = "DIN paper",
+  us = "North American paper",
+  inch = "Photo prints · inches",
+  metric = "Photo prints · cm",
+  dm = "dm Germany · Foto";
+const instant = "Sofortfoto",
+  lab = "Lab print",
+  both = "Sofortfoto or lab print";
 export const formats = [
-  ["A4", 297, 210],
-  ["US Letter", 279.4, 215.9],
-  ["4 × 6 in", 152.4, 101.6],
-  ["5 × 7 in", 177.8, 127],
+  ["A4", 297, 210, din],
+  ["US Letter", 279.4, 215.9, us],
+  ["4 × 6 in", 152.4, 101.6, inch],
+  ["5 × 7 in", 177.8, 127, inch],
+  // Nominal image area in mm. dm adds the outer border at the station.
+  ...[
+    [5, 15, instant],
+    [9, 13, both],
+    [10, 10, "Sofortfoto · white border on 15 × 15 cm paper"],
+    [10, 15, both],
+    [11, 17, lab],
+    [13, 18, "Lab print or Sofortfoto with a white border on 15 × 20 cm paper"],
+    [15, 15, instant],
+    [15, 20, instant],
+    [20, 20, instant],
+    [20, 30, instant],
+  ].map(([h, w, note]) => [`${h} × ${w} cm`, w * 10, h * 10, dm, note]),
+  ["A3", 420, 297, din],
+  ["A5", 210, 148, din],
+  ["A6", 148, 105, din],
+  ["Half Letter", 215.9, 139.7, us],
+  ["US Legal", 355.6, 215.9, us],
+  ["Tabloid", 431.8, 279.4, us],
+  ...[
+    [3.5, 5],
+    [4, 4],
+    [4, 5],
+    [4, 5.3],
+    [5, 5],
+    [6, 6],
+    [6, 8],
+    [6, 9],
+    [8, 8],
+    [8, 10],
+    [8, 12],
+    [10, 10],
+    [10, 12],
+    [11, 14],
+    [12, 12],
+  ].map(([h, w]) => [`${h} × ${w} in`, w * 25.4, h * 25.4, inch]),
+  ...[
+    [9, 12],
+    [10, 13],
+    [10, 14],
+    [11, 15],
+    [12, 18],
+    [13, 19],
+    [15, 21],
+    [15, 23],
+    [18, 24],
+    [20, 25],
+    [21, 30],
+    [24, 30],
+    [25, 38],
+    [30, 30],
+    [30, 40],
+  ].map(([h, w]) => [`${h} × ${w} cm`, w * 10, h * 10, metric]),
 ];
-
+export const formatGroups = [dm, metric, inch, din, us].map((label) => ({
+  label,
+  ids: formats
+    .flatMap((f, i) => (f[3] === label ? [i] : []))
+    .sort((a, b) => formats[a][2] - formats[b][2] || formats[a][1] - formats[b][1]),
+}));
 export function instructions(n) {
   return [
     [
@@ -90,10 +158,36 @@ export function packing(n) {
 }
 // Compact strip placements on the triangular lattice. Each row gives the board
 // in half-edges and triangle heights, then [back, rotation in 60° steps, x, y].
-// For each capacity these are the tightest boards for our four paper ratios,
+// For each capacity these are the tightest boards for the supported paper ratios,
 // found by enumerating non-overlapping rotations and lattice translations.
 const boards = {
   3: [
+    [4, 1, [[0, 1, 1, 0]]],
+    [3, 2, [[0, 0, 0, 1]]],
+    [
+      4,
+      2,
+      [
+        [0, 0, 0, 1],
+        [1, 1, 3, 2],
+      ],
+    ],
+    [
+      3,
+      3,
+      [
+        [0, 0, 0, 1],
+        [1, 1, 2, 3],
+      ],
+    ],
+    [
+      7,
+      1,
+      [
+        [0, 1, 1, 0],
+        [1, 2, 4, 1],
+      ],
+    ],
     [
       4,
       3,
@@ -113,25 +207,57 @@ const boards = {
       ],
     ],
     [
-      4,
+      3,
+      5,
+      [
+        [0, 0, 0, 1],
+        [0, 0, 0, 3],
+        [1, 1, 2, 5],
+      ],
+    ],
+    [
+      10,
       2,
       [
         [0, 0, 0, 1],
+        [0, 0, 6, 1],
+        [0, 1, 4, 1],
         [1, 1, 3, 2],
+        [1, 1, 9, 2],
+        [1, 2, 4, 1],
+      ],
+    ],
+    [
+      6,
+      4,
+      [
+        [0, 0, 0, 1],
+        [0, 0, 0, 3],
+        [0, 0, 2, 1],
+        [1, 0, 6, 3],
+        [1, 1, 3, 4],
+        [1, 1, 5, 2],
+      ],
+    ],
+  ],
+  4: [
+    [3, 2, [[0, 2, 2, 0]]],
+    [
+      5,
+      2,
+      [
+        [0, 2, 2, 0],
+        [1, 1, 4, 2],
       ],
     ],
     [
       3,
-      3,
+      4,
       [
-        [0, 0, 0, 1],
-        [1, 1, 2, 3],
+        [0, 2, 2, 0],
+        [1, 1, 2, 4],
       ],
     ],
-    [4, 1, [[0, 1, 1, 0]]],
-    [3, 2, [[0, 0, 0, 1]]],
-  ],
-  4: [
     [
       4,
       4,
@@ -151,16 +277,59 @@ const boards = {
       ],
     ],
     [
-      5,
+      7,
       2,
       [
         [0, 2, 2, 0],
-        [1, 1, 4, 2],
+        [0, 2, 4, 0],
+        [1, 1, 6, 2],
       ],
     ],
-    [3, 2, [[0, 2, 2, 0]]],
+    [
+      13,
+      2,
+      [
+        [0, 2, 2, 0],
+        [0, 2, 4, 0],
+        [0, 2, 6, 0],
+        [1, 1, 8, 2],
+        [1, 1, 10, 2],
+        [1, 1, 12, 2],
+      ],
+    ],
+    [
+      7,
+      4,
+      [
+        [0, 2, 2, 0],
+        [0, 2, 2, 2],
+        [0, 2, 4, 0],
+        [1, 1, 4, 4],
+        [1, 1, 6, 2],
+        [1, 1, 6, 4],
+      ],
+    ],
   ],
   6: [
+    [4, 4, [[0, 1, 1, 0]]],
+    [5, 3, [[0, 2, 5, 0]]],
+    [7, 1, [[0, 0, 0, 0]]],
+    [
+      7,
+      2,
+      [
+        [0, 0, 0, 0],
+        [1, 0, 7, 1],
+      ],
+    ],
+    [
+      6,
+      4,
+      [
+        [0, 1, 1, 0],
+        [1, 1, 6, 3],
+      ],
+    ],
     [
       7,
       3,
@@ -171,15 +340,38 @@ const boards = {
       ],
     ],
     [
-      7,
+      13,
       2,
       [
         [0, 0, 0, 0],
+        [0, 0, 6, 0],
         [1, 0, 7, 1],
       ],
     ],
-    [4, 4, [[0, 1, 1, 0]]],
-    [5, 3, [[0, 2, 5, 0]]],
+    [
+      14,
+      3,
+      [
+        [0, 0, 0, 0],
+        [0, 0, 0, 1],
+        [0, 0, 0, 2],
+        [1, 0, 14, 0],
+        [1, 0, 14, 1],
+        [1, 0, 14, 2],
+      ],
+    ],
+    [
+      10,
+      5,
+      [
+        [0, 0, 0, 0],
+        [0, 0, 0, 1],
+        [0, 0, 0, 3],
+        [1, 0, 7, 2],
+        [1, 0, 7, 4],
+        [1, 2, 7, 4],
+      ],
+    ],
   ],
 };
 function repeatBoard([cols, rows, slots]) {

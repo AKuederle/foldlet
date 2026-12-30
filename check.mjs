@@ -38,7 +38,7 @@ for (let n of [3, 4, 6]) {
   console.log(n, vis.size);
 }
 
-import { geometry, packing, finishedSize, formats } from "./src/print.js";
+import { geometry, packing, finishedSize, formats, formatGroups } from "./src/print.js";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.js";
 import { layout, exchange, assign, members, reframe } from "./src/triangles.js";
 
@@ -87,8 +87,8 @@ for (const n of [3, 4, 6]) {
       }
       assert.equal(printed.size, 6 * n);
     }
-    assert.equal(previous, 6);
-    assert(width * scale <= w * 0.95 && height * scale <= h * 0.95);
+    assert([1, 2, 3, 6].includes(previous));
+    assert.equal(finishedSize({ n, format }).pages.length, 1);
     assert(!finishedSize({ n, format, diameter: max + 0.1 }).fits);
     assert(!finishedSize({ n, format, diameter: 0 }).fits);
     for (const diameter of [max, 35.5]) {
@@ -161,3 +161,23 @@ for (let mask = 1; mask < 64; mask++) {
     assert(Math.hypot(restored.x - frame.x, restored.y - frame.y, restored.w - frame.w) < 1e-8);
   }
 }
+const ids = formatGroups.flatMap((g) => g.ids);
+assert.deepEqual(
+  ids.sort((a, b) => a - b),
+  Array.from(formats.keys()),
+);
+assert.deepEqual(
+  formatGroups[0].ids.map((i) => formats[i].slice(1, 3)),
+  [
+    [150, 50],
+    [130, 90],
+    [100, 100],
+    [150, 100],
+    [170, 110],
+    [180, 130],
+    [150, 150],
+    [200, 150],
+    [200, 200],
+    [300, 200],
+  ],
+);

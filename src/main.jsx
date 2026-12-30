@@ -1169,10 +1169,20 @@ function App() {
             <>
               <p>
                 In the system print dialog, check that{" "}
-                <strong>{formats[format][0]} landscape</strong> is selected. Print one-sided at 100%
-                scale with headers, footers and automatic fitting off.
+                <strong>
+                  {formats[format][0]}
+                  {formats[format][1] !== formats[format][2] ? " landscape" : ""}
+                </strong>{" "}
+                is selected. Print one-sided at 100% scale with headers, footers and automatic
+                fitting off.
               </p>
               <PrintSize project={p} change={change} dialog />
+              {formats[format][4] && (
+                <p>
+                  For dm, download the JPEGs and select the matching image size. Actual dimensions
+                  may vary slightly. Check the crop before ordering.
+                </p>
+              )}
               <p>
                 {size.fits &&
                   (size.pages.length > 1
