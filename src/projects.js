@@ -203,6 +203,8 @@ async function photosBatch(ids) {
   return new Promise((resolve, reject) => {
     for (const id of missing) {
       const req = store.get(id);
+      // One unreadable photo should not abort the other reads in this batch.
+      req.onerror = (event) => event.preventDefault();
       req.onsuccess = () => result.set(id, req.result);
     }
     store.transaction.oncomplete = () => resolve(result);

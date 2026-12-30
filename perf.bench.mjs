@@ -71,13 +71,13 @@ function stats(values) {
 }
 
 // Measures input -> first painted frame after a DOM action completes inside the page.
-async function measureInPage(page, label, actionFn, verifyFn) {
+async function measureInPage(page, label, actionFn, verifyFn, input) {
   return page.evaluate(
-    async ({ label, actionSrc, verifySrc }) => {
+    async ({ label, actionSrc, verifySrc, input }) => {
       const action = new Function("return (" + actionSrc + ")")();
       const verify = new Function("return (" + verifySrc + ")")();
       const t0 = performance.now();
-      action();
+      const before = action(input);
       let readyAt = 0;
       let paintedAt = 0;
       await new Promise((resolve, reject) => {
@@ -95,12 +95,16 @@ async function measureInPage(page, label, actionFn, verifyFn) {
                   " pending=" +
                   dlg?.querySelectorAll(".reuse .thumbPending").length +
                   " canvases=" +
-                  dlg?.querySelectorAll(".reuse canvas").length,
+                  document.querySelectorAll("canvas").length +
+                  " project=" +
+                  document.querySelector(".project span")?.textContent +
+                  " selected=" +
+                  document.querySelector("#rows .selected")?.textContent,
               ),
             );
             return;
           }
-          if (!readyAt && verify()) {
+          if (!readyAt && verify(input, before)) {
             readyAt = performance.now();
             requestAnimationFrame(() => {
               paintedAt = performance.now();
@@ -117,7 +121,7 @@ async function measureInPage(page, label, actionFn, verifyFn) {
         domReadyMs: readyAt - t0,
       };
     },
-    { label, actionSrc: actionFn.toString(), verifySrc: verifyFn.toString() },
+    { label, input, actionSrc: actionFn.toString(), verifySrc: verifyFn.toString() },
   );
 }
 
@@ -201,35 +205,20 @@ async function runProfile(browser, photoFiles, profile) {
   const editFacesFirst = [];
   const editFacesAnim = [];
   for (let i = 0; i < 5; i++) {
-    const m = await page.evaluate(async () => {
-      const btn = document.querySelector('[aria-label="Face options"]');
-      const t0 = performance.now();
-      btn.click();
-      let readyAt = 0;
-      let paintedAt = 0;
-      let animMs = 0;
-      await new Promise((resolve) => {
-        function check() {
-          const dlg = document.querySelector(".faceSheet[open]");
-          const canvases = dlg ? dlg.querySelectorAll(".faceEdit canvas") : [];
-          if (!readyAt && dlg && canvases.length >= 10) {
-            readyAt = performance.now();
-            const anims = dlg.getAnimations ? dlg.getAnimations() : [];
-            animMs = Math.max(0, ...anims.map((a) => a.effect?.getTiming?.().duration || 0));
-            requestAnimationFrame(() => {
-              paintedAt = performance.now();
-              resolve();
-            });
-            return;
-          }
-          requestAnimationFrame(check);
-        }
-        requestAnimationFrame(check);
-      });
-      return { firstFrameMs: paintedAt - t0, animMs };
-    });
+    const m = await measureInPage(
+      page,
+      "Edit faces",
+      () => document.querySelector('[aria-label="Face options"]').click(),
+      () => document.querySelectorAll(".faceSheet[open] .faceEdit canvas").length >= 10,
+    );
     editFacesFirst.push(m.firstFrameMs);
-    editFacesAnim.push(m.animMs);
+    editFacesAnim.push(
+      await page
+        .locator(".faceSheet[open]")
+        .evaluate((dialog) =>
+          Math.max(0, ...dialog.getAnimations().map((a) => a.effect?.getTiming().duration || 0)),
+        ),
+    );
     await page.click('[title="Close"]');
     await page.waitForFunction(() => !document.querySelector(".faceSheet[open]"));
     await page.waitForTimeout(40);
@@ -242,30 +231,14 @@ async function runProfile(browser, photoFiles, profile) {
   // 2. Face switching (5 switches across faces 1..6)
   const switchTimes = [];
   for (const idx of [1, 2, 3, 4, 0]) {
-    const m = await page.evaluate(async (targetIdx) => {
-      const rows = document.querySelectorAll("#rows .row button");
-      const t0 = performance.now();
-      rows[targetIdx].click();
-      let readyAt = 0;
-      let paintedAt = 0;
-      await new Promise((resolve) => {
-        function check() {
-          const sel = document.querySelectorAll("#rows .row")[targetIdx];
-          if (!readyAt && sel?.classList.contains("selected")) {
-            readyAt = performance.now();
-            requestAnimationFrame(() => {
-              paintedAt = performance.now();
-              resolve();
-            });
-            return;
-          }
-          requestAnimationFrame(check);
-        }
-        requestAnimationFrame(check);
-      });
-      return paintedAt - t0;
-    }, idx);
-    switchTimes.push(m);
+    const m = await measureInPage(
+      page,
+      "Switch face " + idx,
+      (i) => document.querySelectorAll("#rows .row button")[i].click(),
+      (i) => document.querySelectorAll("#rows .row")[i]?.classList.contains("selected"),
+      idx,
+    );
+    switchTimes.push(m.firstFrameMs);
   }
   results.faceSwitch = stats(switchTimes);
 
@@ -274,64 +247,41 @@ async function runProfile(browser, photoFiles, profile) {
   for (let i = 0; i < 5; i++) {
     const dir = i % 2 === 0 ? "ArrowDown" : "ArrowUp";
     const rowIdx = i % 2 === 0 ? 0 : 1;
-    const m = await page.evaluate(
-      async ({ dir, rowIdx }) => {
+    const m = await measureInPage(
+      page,
+      "Reorder face " + rowIdx,
+      ({ dir, rowIdx }) => {
         const btn = document.querySelectorAll("#rows .row button")[rowIdx];
-        const beforeText = btn.textContent;
+        const before = btn.textContent;
         btn.focus();
-        const t0 = performance.now();
         btn.dispatchEvent(
           new KeyboardEvent("keydown", { key: dir, altKey: true, bubbles: true, cancelable: true }),
         );
-        let paintedAt = 0;
-        await new Promise((resolve) => {
-          function check() {
-            const afterText = document.querySelectorAll("#rows .row button")[rowIdx]?.textContent;
-            if (afterText !== beforeText) {
-              requestAnimationFrame(() => {
-                paintedAt = performance.now();
-                resolve();
-              });
-              return;
-            }
-            requestAnimationFrame(check);
-          }
-          requestAnimationFrame(check);
-        });
-        return paintedAt - t0;
+        return before;
       },
+      ({ rowIdx }, before) =>
+        document.querySelectorAll("#rows .row button")[rowIdx]?.textContent !== before,
       { dir, rowIdx },
     );
-    reorderTimes.push(m);
+    reorderTimes.push(m.firstFrameMs);
   }
   results.faceReorder = stats(reorderTimes);
 
   // 4. Triangle selection & multi-selection
   const selectTimes = [];
   for (let i = 0; i < 5; i++) {
-    const m = await page.evaluate(async () => {
-      const tile0 = document.querySelector('[data-tile="0"]');
-      const t0 = performance.now();
-      tile0.dispatchEvent(
-        new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true }),
-      );
-      let paintedAt = 0;
-      await new Promise((resolve) => {
-        function check() {
-          if (document.querySelector(".multiBar")) {
-            requestAnimationFrame(() => {
-              paintedAt = performance.now();
-              resolve();
-            });
-            return;
-          }
-          requestAnimationFrame(check);
-        }
-        requestAnimationFrame(check);
-      });
-      return paintedAt - t0;
-    });
-    selectTimes.push(m);
+    const m = await measureInPage(
+      page,
+      "Multi-select",
+      () =>
+        document
+          .querySelector('[data-tile="0"]')
+          .dispatchEvent(
+            new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true }),
+          ),
+      () => document.querySelector(".multiBar"),
+    );
+    selectTimes.push(m.firstFrameMs);
     await page.click('[aria-label="Cancel selection"]');
     await page.waitForSelector(".multiBar", { state: "detached" });
   }
@@ -539,31 +489,19 @@ async function runProfile(browser, photoFiles, profile) {
     const targetName = i % 2 === 0 ? "Large Beta" : "Large Alpha";
     await page.click(".project");
     await page.waitForSelector(".projectChoice");
-    const m = await page.evaluate(async (target) => {
-      const btn = [...document.querySelectorAll(".projectChoice")].find((b) =>
-        b.textContent.includes(target),
-      );
-      const t0 = performance.now();
-      btn.click();
-      let paintedAt = 0;
-      await new Promise((resolve) => {
-        function check() {
-          const hex = document.querySelector("#hex");
-          const label = document.querySelector(".project span")?.textContent;
-          if (hex && label === target) {
-            requestAnimationFrame(() => {
-              paintedAt = performance.now();
-              resolve();
-            });
-            return;
-          }
-          requestAnimationFrame(check);
-        }
-        requestAnimationFrame(check);
-      });
-      return paintedAt - t0;
-    }, targetName);
-    switchProjectTimes.push(m);
+    const m = await measureInPage(
+      page,
+      "Switch project to " + targetName,
+      (target) =>
+        [...document.querySelectorAll(".projectChoice")]
+          .find((btn) => btn.textContent.includes(target))
+          .click(),
+      (target) =>
+        document.querySelector("#hex") &&
+        document.querySelector(".project span")?.textContent === target,
+      targetName,
+    );
+    switchProjectTimes.push(m.firstFrameMs);
   }
   results.projectSwitchCold = stats(switchProjectTimes.slice(0, 1));
   results.projectSwitchWarm = stats(switchProjectTimes.slice(1));

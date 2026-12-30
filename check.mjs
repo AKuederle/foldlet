@@ -321,6 +321,20 @@ for (const n of [3, 4, 6]) {
     assert.deepEqual(labels.splice(0).sort(), expected);
   }
 }
+{
+  const original = { width: 4000, height: 3000 };
+  const printProject = create("Print source", 3);
+  printProject.diameter = 50;
+  printProject.faces[0].tiles[0] = { ...example().faces[1].tiles[0], img: original, zoom: 120 };
+  const draws = [];
+  ctx.drawImage = (source, ...bounds) => draws.push({ source, bounds });
+  sheet(printProject, design(3), 140, false);
+  const preview = draws.at(-1);
+  assert.equal(preview.source.width, 768);
+  sheet(printProject, design(3), 300, false);
+  assert.equal(draws.at(-1).source, original);
+  assert.deepEqual(draws.at(-1).bounds, preview.bounds);
+}
 delete globalThis.document;
 
 // Local files with identical metadata still need independent previews.
@@ -402,4 +416,46 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.js";
   } finally {
     delete globalThis.Image;
   }
+}
+
+// A failed IndexedDB request must leave successful reads in the same batch intact.
+{
+  const tx = {
+    objectStore: () => ({
+      transaction: tx,
+      get(id) {
+        const req = { result: new Blob([id]) };
+        queueMicrotask(() => {
+          if (id === "good") req.onsuccess();
+          else {
+            const error = new Event("error", { cancelable: true });
+            req.onerror?.(error);
+            if (error.defaultPrevented) tx.oncomplete();
+            else tx.onabort();
+          }
+        });
+        return req;
+      },
+    }),
+  };
+  globalThis.indexedDB = {
+    open() {
+      const req = { result: { transaction: () => tx } };
+      queueMicrotask(() => req.onsuccess());
+      return req;
+    },
+  };
+  globalThis.Image = class {
+    set src(value) {
+      queueMicrotask(this.onload);
+    }
+  };
+  const failures = [];
+  const tiles = ["good", "bad"].map((id) => ({ id, name: id }));
+  const [face] = await restoreFaces([{ tiles }], (name) => failures.push(name));
+  assert.deepEqual(failures, ["bad"]);
+  assert.ok(face.tiles[0].img);
+  assert.equal(face.tiles[1].unavailable, tiles[1]);
+  delete globalThis.Image;
+  delete globalThis.indexedDB;
 }
