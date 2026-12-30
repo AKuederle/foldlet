@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 const browser = await chromium.launch();
 const url = process.argv[2] ?? "http://localhost:4173/";
 try {
-  for (const width of [320, 375, 768, 1024, 1366]) {
+  for (const width of [320, 375, 486, 768, 1024, 1366]) {
     const context = await browser.newContext({
-      viewport: { width, height: 812 },
+      viewport: { width, height: width === 486 ? 925 : 812 },
       reducedMotion: "reduce",
     });
     const p = await context.newPage();
@@ -22,6 +22,12 @@ try {
         }),
       );
     const initial = await layout();
+    const header = await p.locator("header").boundingBox();
+    assert.equal(
+      initial[1][1],
+      header.y + header.height,
+      "Workspace must start directly below the header at " + width + "px",
+    );
     const stage = await p.locator("#stage").elementHandle();
     const library = await p.$(".library");
     await p.getByText("3D preview", { exact: true }).click();

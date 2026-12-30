@@ -396,8 +396,10 @@ dialog::backdrop {
   main {
     display: flex;
     flex-direction: column-reverse;
+    min-height: calc(100dvh - 60px);
   }
   #stage {
+    flex-grow: 1;
     height: clamp(390px, 58svh, 570px);
     padding: 14px 0;
   }
