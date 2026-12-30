@@ -9,8 +9,8 @@ export function useHistory(project, change, enabled, onMove) {
   if (history.current?.id !== project.id)
     history.current = { id: project.id, past: [], future: [] };
   const h = history.current;
-  function record(patch) {
-    h.past.push({ faces: project.faces, index: project.index });
+  function record(patch, toastId) {
+    h.past.push({ toastId, faces: project.faces, index: project.index });
     if (h.past.length > 25) h.past.shift();
     h.future = [];
     change(patch);
@@ -46,5 +46,13 @@ export function useHistory(project, change, enabled, onMove) {
   function forget(item) {
     for (const entry of [...h.past, ...h.future]) entry.faces = clearPhoto(entry.faces, item);
   }
-  return { forget, record, undo, redo, canUndo: !!h.past.length, canRedo: !!h.future.length };
+  return {
+    undoToast: h.past.at(-1)?.toastId,
+    forget,
+    record,
+    undo,
+    redo,
+    canUndo: !!h.past.length,
+    canRedo: !!h.future.length,
+  };
 }

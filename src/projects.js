@@ -59,13 +59,23 @@ export async function decode(data, file) {
   if (file) await photo(data.id, file);
   return { ...data, img };
 }
-export const initial = () =>
-  JSON.parse(localStorage.getItem(projectKey) || "null") || [create("My flexagon")];
-export const save = (projects) =>
-  localStorage.setItem(
-    projectKey,
-    JSON.stringify(projects, (k, v) => (k === "img" ? undefined : (v?.unavailable ?? v))),
+// A hash link may open a second tab. Never write an older snapshot over
+// edits another tab has saved since this one read the workspace.
+export class WorkspaceConflict extends Error {}
+let snapshot;
+export function initial() {
+  snapshot = localStorage.getItem(projectKey);
+  return JSON.parse(snapshot || "null") || [create("My flexagon")];
+}
+export function save(projects) {
+  const next = JSON.stringify(projects, (k, v) =>
+    k === "img" ? undefined : (v?.unavailable ?? v),
   );
+  const current = localStorage.getItem(projectKey);
+  if (current !== snapshot && current !== next) throw new WorkspaceConflict();
+  if (current !== next) localStorage.setItem(projectKey, next);
+  snapshot = next;
+}
 
 // A single project can use the same photo across many groups.
 export async function restoreFaces(faces, onError) {

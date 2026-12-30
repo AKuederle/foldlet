@@ -4,7 +4,11 @@ const browser = await chromium.launch();
 const url = process.argv[2] ?? "http://localhost:4173/";
 try {
   for (const width of [320, 375, 768, 1024, 1366]) {
-    const p = await browser.newPage({ viewport: { width, height: 812 }, reducedMotion: "reduce" });
+    const context = await browser.newContext({
+      viewport: { width, height: 812 },
+      reducedMotion: "reduce",
+    });
+    const p = await context.newPage();
     p.setDefaultTimeout(4000);
     const errors = [];
     p.on("pageerror", (e) => errors.push(e));
@@ -37,15 +41,66 @@ try {
     await p.waitForSelector("#hex");
     await p.getByText("Done", { exact: true }).click();
     await p.click('[aria-label="Undo"]');
-    await p.goto(previewUrl);
+    await p.goto(previewUrl + "?ref=test");
     await p.reload();
     await p.waitForSelector(".preview canvas");
     await p.getByRole("link", { name: "Print", exact: true }).click();
     await p.waitForSelector("#layout canvas");
     await p.goBack();
     await p.waitForSelector(".preview canvas");
+    assert.equal(await p.locator("nav a[aria-current=page]").innerText(), "3D preview");
+    if (width === 1366) {
+      await p.locator('[aria-label="Place Forest.jpg"]').dragTo(p.locator(".preview canvas"));
+      await p.waitForSelector("#hex");
+      assert.equal(
+        await p.evaluate(
+          () => JSON.parse(localStorage["foldlet.workspace"])[0].faces[0].tiles[0].name,
+        ),
+        "Forest.jpg",
+      );
+      await p.evaluate(async () => {
+        const dt = new DataTransfer();
+        dt.items.add(
+          new File([await (await fetch("Coast.jpg")).blob()], "async.jpg", { type: "image/jpeg" }),
+        );
+        const decode = Image.prototype.decode;
+        Image.prototype.decode = async function () {
+          Image.prototype.decode = decode;
+          await new Promise((resolve) => (window.finishDecode = resolve));
+          return decode.call(this);
+        };
+        document
+          .querySelector("main")
+          .dispatchEvent(
+            new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }),
+          );
+      });
+      await p.waitForFunction(() => window.finishDecode);
+      await p.getByRole("link", { name: "Print", exact: true }).click();
+      await p.waitForSelector("#layout canvas");
+      await p.evaluate(() => window.finishDecode());
+      await p.waitForFunction(
+        () =>
+          JSON.parse(localStorage["foldlet.workspace"])[0].faces[0].tiles[0].name === "async.jpg",
+      );
+      assert(await p.locator("#layout canvas").isVisible());
+      const tab = await p.context().newPage();
+      await tab.goto(p.url());
+      await tab.waitForSelector("#layout canvas");
+      await p.locator("#layout-diameter").fill("42");
+      await p.waitForFunction(
+        () => JSON.parse(localStorage["foldlet.workspace"])[0].diameter === 42,
+      );
+      await tab.locator("#layout-diameter").fill("45");
+      await tab.getByText(/Another tab changed/).waitFor({ timeout: 4000 });
+      assert.equal(
+        await tab.evaluate(() => JSON.parse(localStorage["foldlet.workspace"])[0].diameter),
+        42,
+      );
+      await tab.close();
+    }
     assert.deepEqual(errors, []);
-    await p.close();
+    await context.close();
   }
 } finally {
   await browser.close();

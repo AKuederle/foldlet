@@ -45,6 +45,7 @@ import {
   decode,
   discardImports,
   initial,
+  WorkspaceConflict,
   reset,
   save,
   restoreFaces,
@@ -128,6 +129,15 @@ function Page({ p, model, guide = false }) {
     </>
   );
 }
+function reportSaveError(error, message) {
+  if (error instanceof WorkspaceConflict) {
+    toast.error("Another tab changed this workspace. Changes here are unsaved.", {
+      id: "workspace-conflict",
+      duration: Infinity,
+      action: { label: "Reload", onClick: () => location.reload() },
+    });
+  } else toast.error(message);
+}
 function App() {
   const navigate = useNavigate(),
     view = useMatches({ select: (matches) => matches.at(-1).routeId }),
@@ -190,7 +200,7 @@ function App() {
     row?.scrollIntoView({ block: "nearest", inline: "nearest" });
     restoredFocus.current = null;
   }, [faces]);
-  const { forget, record, undo, redo, canUndo, canRedo } = useHistory(
+  const { forget, record, undo, redo, canUndo, canRedo, undoToast } = useHistory(
     p,
     change,
     !printing && !modal,
@@ -216,8 +226,8 @@ function App() {
     };
     try {
       save([next, ...projects.slice(1)]);
-    } catch {
-      toast.error("Could not save this change.");
+    } catch (error) {
+      reportSaveError(error, "Could not save this change.");
       return;
     }
     forget(item);
@@ -386,7 +396,7 @@ function App() {
     return null;
   }
   const latest = useRef();
-  latest.current = { p, record, modal, undo, cancelDraft, view };
+  latest.current = { p, record, modal, undo, cancelDraft, view, undoToast };
   // Native modal dialogs make every element outside them inert. Move the
   // shared toast host without remounting Sonner or losing pending actions.
   const [toastHost] = useState(() => document.createElement("div"));
@@ -409,8 +419,8 @@ function App() {
   useEffect(() => {
     try {
       save(projects);
-    } catch {
-      toast.error("Could not save this project. Check browser storage.");
+    } catch (error) {
+      reportSaveError(error, "Could not save this project. Check browser storage.");
     }
   }, [projects]);
   useEffect(() => {
@@ -461,13 +471,9 @@ function App() {
       window.removeEventListener("afterprint", clear);
     };
   }, [p, model]);
-  const deletion = useRef();
   useEffect(() => {
-    if (deletion.current && deletion.current.faces !== faces) {
-      toast.dismiss(deletion.current.id);
-      deletion.current = null;
-    }
-  }, [faces]);
+    if (undoToast != null) return () => toast.dismiss(undoToast);
+  }, [undoToast]);
   if (!ready) return <div className="loading">Opening Foldlet…</div>;
   function showDesign() {
     if (view !== "/") navigate({ to: "/" });
@@ -628,14 +634,12 @@ function App() {
   }
   function deleteFace(i) {
     const remaining = fillFaces(faces.toSpliced(i, 1), n);
-    if (deletion.current) toast.dismiss(deletion.current.id);
     const id = toast("Face " + (i + 1) + " deleted", {
       position: "top-center",
       action: {
         label: "Undo",
         onClick: () => {
-          if (deletion.current?.id !== id || latest.current.p.faces !== deletion.current.faces)
-            return;
+          if (latest.current.undoToast !== id) return;
           if (latest.current.modal === "Select photo" || latest.current.modal === "photo") {
             show("");
             latest.current.cancelDraft();
@@ -644,12 +648,14 @@ function App() {
         },
       },
     });
-    deletion.current = { faces: remaining, id };
     setSelection(null);
-    record({
-      faces: remaining,
-      index: i === index ? Math.min(i, remaining.length - 1) : remaining.indexOf(face),
-    });
+    record(
+      {
+        faces: remaining,
+        index: i === index ? Math.min(i, remaining.length - 1) : remaining.indexOf(face),
+      },
+      id,
+    );
   }
   async function download() {
     const name = p.name + "-" + formats[format][0] + "-" + size.value + "mm";
@@ -725,7 +731,11 @@ function App() {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
-          add(e.dataTransfer.files);
+          if (view === "/preview" && libraryDrag.current && e.target.closest(".preview")) {
+            const item = libraryDrag.current;
+            libraryDrag.current = null;
+            place(item);
+          } else add(e.dataTransfer.files);
         }}
       >
         <aside>
@@ -853,7 +863,12 @@ function App() {
         <section id="stage" data-workspace={!printing}>
           <nav aria-label="Workspace">
             {views.map(({ path, label, Icon }) => (
-              <Link key={path} to={path} activeOptions={{ exact: true }} resetScroll={false}>
+              <Link
+                key={path}
+                to={path}
+                activeOptions={{ exact: true, includeSearch: false }}
+                resetScroll={false}
+              >
                 <Icon />
                 {label}
               </Link>
@@ -1149,7 +1164,13 @@ function App() {
         </div>
       </dialog>
       <div ref={paper} id="paper" />
-      {createPortal(<Toaster theme="light" mobileOffset={{ top: 72 }} />, toastHost)}
+      {createPortal(
+        <Toaster
+          theme="light"
+          mobileOffset={{ top: !modal ? 126 : modal === "Face options" ? 8 : 72 }}
+        />,
+        toastHost,
+      )}
     </>
   );
 }
