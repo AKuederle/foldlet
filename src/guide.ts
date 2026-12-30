@@ -15,104 +15,116 @@ export function instructions(project: Project) {
   const b = n === 3 ? "B′" : "B";
   const prep: Step[] = [
     [
-      "Gather your supplies",
-      "Use thin, flexible paper, a glue stick or thin double-sided adhesive, narrow flexible tape, a pencil, a ruler and scissors. For straight cuts you can use a craft knife on a cutting mat. Thick card makes the stacks hard to open.",
+      "What you’ll need",
+      `Thin paper, scissors, a ruler, a pencil and a glue stick${count > 1 ? " plus narrow, flexible tape" : ""}. Thick photo paper can be hard to fold.`,
     ],
     [
-      "Check the print scale",
+      "Print the photos at actual size",
       fits
-        ? `Print ${pages.length} photo sheet${pages.length === 1 ? "" : "s"} on ${formats[format][0]} paper, one side only, at 100% without cropping or resizing. Measure one triangle edge before cutting. It should be ${Number((value / 20).toFixed(3))} cm. Use the A4 maps for reference only.`
-        : "Select a compatible paper size and diameter in Print before making the photo sheets.",
+        ? `Print ${pages.length} ${pages.length === 1 ? "sheet" : "sheets"} on ${formats[format][0]} paper, single-sided at 100%. Turn off cropping. Before you cut, measure one side of a triangle. It should be ${Number((value / 20).toFixed(3))} cm long.`
+        : "Choose a larger paper size or a smaller diameter in Print first.",
     ],
     [
-      "Read the maps",
-      "Match each print to its numbered map and keep the same orientation. White labels mark fronts. Shaded labels with a prime (A′1) mark backs. Orange dots identify matching corners. Keep the pieces in position as you cut.",
+      "Find your first print on the maps",
+      "Turn the print to match its map. The labels appear only in this guide. A1 and A′1 are the two sides of the same piece. The orange dots show which corners go together.",
     ],
   ];
   if (tape)
     prep.push(
       [
         "Cut the triangles",
-        `Align the ruler with opposite ticks. Cut end to end through every shared edge on that line. Keep the sheet and margins in place until you finish all three directions. You should have ${6 * n} loose triangles.`,
+        `Line up your ruler with two opposite marks. Cut straight across the sheet. Keep the pieces and margins in place for the next cut. You’ll have ${6 * n} triangles in all.`,
       ],
       [
-        "Pair the two sides",
-        `Lift one triangle at a time. Pencil its ID and dotted corner on the blank side. Turn A′1 face down under A1, match the marked corners and glue the blank sides together. Repeat for all ${3 * n} pairs. Let them dry flat.`,
+        "Glue the photos back to back",
+        `Copy each label and orange dot onto the blank side in pencil. Put A′1 face down and lay A1 face up on top. Line up the marked corners, then glue the blank sides together. Repeat for all ${3 * n} pairs.`,
       ],
       [
-        "Tape three strips",
-        `Lay out A1 through A${n} as on the strip map, fronts up. Leave a hairline gap. Tape each shared edge separately, stopping short of the tips. Leave the blue ends free. Repeat for B and C. Bend each hinge both ways.`,
+        "Make three strips",
+        `Once dry, arrange A1 through A${n} as shown above. Leave a tiny gap between neighbours so they can bend. Tape each shared edge on one side only. Leave the blue edges free. Do the same for B and C.`,
       ],
     );
-  else {
+  else
     prep.push(
       [
         "Cut the strips",
-        `Cut around the ${2 * count} printed strips. Keep the outlined glue flap attached to ${flap ?? "the end panel"}. Crease its base and all thin lines between photos both ways. Keep connected sections together.`,
+        `Cut round the outside of each of the ${2 * count} strips. Keep the flap on ${flap ?? "the end triangle"}. The thin lines between photos are folds. Pencil the labels and dots from the map on the blank backs.`,
       ],
       [
-        "Pair front and reverse",
-        "Use the print maps to match each strip with the one carrying the opposite labels. Turn its partner photo side down. Put A1 over A′1 and align all dotted corners and creases. Repeat for any remaining strips.",
+        "Match the two sides",
+        "Find the strip with A′1 and lay it photo side down. Place the strip with A1 face up on top. Line up the marked corners and creases. The flap should stick out." +
+          (count > 1 ? " Pair up the other strips the same way." : ""),
       ],
       [
-        "Glue blank sides together",
-        `Leave the flap dry. At the free edge of ${pocket}, leave a pocket between the photos as deep as the flap. Apply glue thinly, keeping all creases clear. Dry flat. You now have ${count === 1 ? "one double-sided strip" : count + " double-sided strips"}.`,
+        "Leave room for the flap",
+        `Leave the end at ${pocket} open like an envelope. The flap needs to slide all the way in. Glue the blank sides together, keeping glue off the flap, the opening and the creases. Let dry flat.`,
       ],
     );
-  }
   const chain: Step[] = [
     [
-      "Make one continuous strip",
+      count === 1 ? "Lay the strip flat" : "Join the strips",
       (n === 3
-        ? count === 3
-          ? "Turn B over so its shaded labels face up between A and C. "
-          : "Lay A face up. The shaded B labels should already face up. Keep C front side up. "
-        : "Keep A, B and C front side up. ") +
+        ? (count === 3 ? "Turn B over. " : "") + "You should see A1, B′1 and C1. "
+        : "Start with A1, B1 and C1 facing up. ") +
         (count === 1
-          ? "The full strip is already connected."
-          : `Match orange dots at each blue seam. Tape ${count === 3 ? "A" + n + " to " + b + "1 and " : ""}${b}${n} to C1 edge to edge. Leave a hairline gap.`) +
-        ` Keep A1 and C${n} free.`,
+          ? "A, B and C are already connected."
+          : `Tape ${count === 3 ? "A" + n + " to " + b + "1 and " : ""}${b}${n} to C1. Line up the orange dots and leave a tiny gap at each join.`) +
+        ` Leave the ends at A1 and C${n} open.`,
     ],
     [
-      "Work from A toward C",
-      "Pre-crease every hinge both ways. Hold A1 still. Each turn moves the entire remaining tail, including B and C. Over means toward you, under means behind. Keep folded layers loose.",
+      "Start at A1",
+      "Bend each crease both ways. Hold A1 still on the table. Each fold takes the rest of the strip with it, including B and C. Always fold from the side now facing you.",
     ],
     [
-      "Fold A",
+      "Fold section A",
       n === 3
-        ? "Fold 2 over 1. The two Face 3 photos touch inside. Leave 3 beside the pair. A′2 and A′3 face you, and B1 has turned face up."
+        ? "Fold A2 on top of A1. Leave the next triangle flat. Look for A′2 and A′3 side by side, with B1 facing up."
         : n === 4
-          ? "Fold 2 over 1. Fold 4 over 3. The two stacks show A′2 and A4. Keep them side by side."
-          : "Fold 2 under 1. Fold 4 over 3. Swing the 3–4 pair over the 1–2 pair at the 2–3 hinge. Fold 6 over 5. Check the stacks from top down (3, 4, 1, 2) and (6, 5).",
+          ? "Fold A2 on top of A1. The strip has flipped over. Fold A′4 on top of A′3. You should see A′2 and A4 side by side."
+          : "Fold A2 underneath A1. Fold A′4 on top of A′3. Now fold the A3–A4 pair over the A1–A2 pair along the crease between A2 and A3. Fold A′6 on top of A′5. You should see A3 beside A6.",
     ],
     [
-      "Wrap B, then C",
-      "Hold B1 and repeat the same numbered folds on B, carrying C. Compare with the second checkpoint. Hold C1 and repeat on C. The strip now wraps around a single center. Its two free edges should meet without twisting.",
+      "Fold section B",
+      n === 3
+        ? "Hold B1 and fold B2 on top of B1. Let C swing round with B3. Check the picture marked “After folding A and B”."
+        : "Hold B1 and repeat the folds you made in A, using the B numbers. Let C swing round with B. Check the picture marked “After folding A and B”.",
+    ],
+    [
+      "Fold section C",
+      (n === 3
+        ? "Fold C2 on top of C1."
+        : "Hold C1 and repeat the same folds with the C numbers.") +
+        ` The free edges of C${n} and A1 should now meet to form a hexagon.`,
     ],
   ];
   const folds: Step[] = [
     [
-      "Check the open seam",
-      `Rotate the hexagon until the gap points right, toward corner 1. Compare all six visible panels with the diagram. Each pair of wedges should contain ${n === 3 ? "two layers and one layer" : n === 4 ? "two layers each" : "four layers and two layers"}. Count each double-sided triangle as one layer.`,
+      "Find the last two edges",
+      `Turn the hexagon so the gap points right, towards corner 1. At the bottom right, ${n === 6 ? "lift the top two layers together" : "lift A′2"} to uncover A1. Bring C${n} to A1 so their tips meet at the centre.`,
     ],
-    [
-      tape ? "Close the loop" : "Test the fit without glue",
-      `Join C${n} to A1 along their free blue edges. ${n === 6 ? "Lift A3 and A4 together" : "Lift A2"} to reach A1. Match the orange corners at the center. ${tape ? "Tape across these two edges only, stopping short of both tips." : `Slide the dry flap into the pocket at ${pocket}. Hold the seam closed.`} Lower the layers.`,
-    ],
+    tape
+      ? [
+          "Tape the last join",
+          `Tape only C${n} and A1 together along the blue line. Stop just short of the centre. Fold the layers you lifted back into place.`,
+        ]
+      : [
+          "Try the flap without glue",
+          `Slide the flap between the two photos at ${pocket}. Hold it there and put the layers you lifted back in place.`,
+        ],
     [
       tape ? "Check both sides" : "Check both sides before gluing",
-      "Check Face 1, then turn the hexagon over to check Face 2. If either is wrong, reopen the seam and check the strip diagrams. " +
+      "Compare the top with Face 1 in the app. Turn it over and compare with Face 2. If a picture is out of place, open the join and check the folds." +
         (tape
-          ? "Every other photo is folded inside."
-          : "Once both match, withdraw the flap, glue both sides and tuck it back in. Keep the crease clear. Let dry flat."),
+          ? ""
+          : " When both sides match, pull the flap out, glue both sides of it and slip it back in. Let it dry flat."),
     ],
     [
-      "Make the first flex",
-      "With Face 1 up, pinch along the lines from the center to corners 2, 4 and 6. Bring these corners together underneath. Ease the three pockets open at the center and flatten the new hexagon to reveal Face 3.",
+      "Open Face 3",
+      "With Face 1 up, pinch the blue folds at 1, 3 and 5 into ridges. Let the red corners (2, 4 and 6) meet underneath. Pull the three folds apart gently at the centre. Flatten the hexagon to see Face 3.",
     ],
     [
-      "If it sticks",
-      "Do not force it. Check for tape catching a second layer or glue across a hinge. Loosen stiff folds and try again. On later faces, try the other three alternating corners or flip the hexagon over.",
+      "If the centre won’t open",
+      "Lay the hexagon flat again. Check that no tape or glue is holding two layers together where they should separate. Bend any stiff folds back and forth, then try again.",
     ],
   ];
   return { prep, chain, folds };
@@ -190,8 +202,8 @@ export function references(n: Variant) {
   ];
 }
 export const adaptation = [
-  "Fotoflex replaces the overlapping end triangles with a tucked glue flap for Folding or a tape hinge for Taping.",
-  "Follow the fotoflex panel IDs and fold order above.",
+  "These templates overlap the ends. Your photo strip closes with a flap or tape.",
+  "Use the numbers in this guide for your photos.",
 ];
 export function chainDiagrams(project: Project, model: Model) {
   const n = project.n;

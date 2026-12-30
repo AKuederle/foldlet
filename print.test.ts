@@ -88,18 +88,18 @@ try {
         Buffer.from(m[1], "hex").toString(),
       );
       if (i === 1) {
-        assert(text.join(" ").includes("Turn B over"));
+        const copy = text.join(" ");
+        assert(copy.includes("Turn B over"));
+        assert(copy.includes("A2 on top of A1"));
+        assert(copy.includes("B2 on top of B1"));
+        assert(copy.includes("C2 on top of C1"));
         continue;
       }
       if (i < 3) {
         const copy = text.join(" ");
         assert(
           copy.includes(
-            i === 0
-              ? name === "Taping"
-                ? "Cut the triangles"
-                : "Cut the strips"
-              : "Make the first flex",
+            i === 0 ? (name === "Taping" ? "Cut the triangles" : "Cut the strips") : "Open Face 3",
           ),
         );
         assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "C3 to A1"));
@@ -132,10 +132,10 @@ try {
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
     assert(guide.includes("A3 to B′1"));
     if (name === "Folding") {
-      assert(guide.includes("glue flap attached to A1"));
-      assert(guide.includes("dry flap into the pocket at C3"));
+      assert(guide.includes("flap on A1"));
+      assert(guide.includes("flap between the two photos at C3"));
       assert(guide.includes("Check both sides before gluing"));
-    } else assert(guide.includes("Tape across these two edges only"));
+    } else assert(guide.includes("Tape only C3 and A1"));
     await page.keyboard.press("Escape");
   }
   for (const n of [4, 6]) {
@@ -158,18 +158,12 @@ try {
       const streams = pdf.getPage(1).node.Contents();
       assert(streams instanceof PDFArray);
       const content = inflateSync(streams.lookup(0, PDFRawStream).contents).toString();
-      assert(
-        content.includes(
-          Buffer.from(n === 4 ? "Fold 4 over 3" : "Fold 2 under 1")
-            .toString("hex")
-            .toUpperCase(),
-        ),
-      );
-      assert(content.includes(Buffer.from("Hold A1 still").toString("hex").toUpperCase()));
+      const text = Array.from(content.matchAll(/<([A-F0-9]+)> Tj/g), (m) =>
+        new TextDecoder("windows-1252").decode(Buffer.from(m[1], "hex")),
+      ).join(" ");
+      assert(text.includes(n === 4 ? "A’4 on top of A’3" : "A2 underneath A1"));
+      assert(text.includes("Hold A1 still"));
       if (name === "Folding") {
-        const text = Array.from(content.matchAll(/<([A-F0-9]+)> Tj/g), (m) =>
-          Buffer.from(m[1], "hex").toString(),
-        ).join(" ");
         assert(text.includes(n === 6 ? "Tape B6 to C1" : "already connected"));
         assert(!text.includes("Tape A6"));
       }

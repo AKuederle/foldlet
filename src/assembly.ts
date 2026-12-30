@@ -84,13 +84,13 @@ export async function assemblyPdf(project: Project, model: Model) {
   for (const [heading, caption, diagram, steps] of [
     [
       "Prepare the strips",
-      "Section key   /   White labels show fronts, shaded labels show backs. Cut using the photo print maps.",
+      "Use the maps from page 4 to cut your prints. This picture shows which photos go together.",
       "strips",
       prep,
     ],
     [
       "Fold the continuous strip",
-      "Follow the labels from A1 to the end of C. Blue lines mark section boundaries and the two free ends.",
+      "Start on the left at A1. The blue lines show where each section starts and ends.",
       "chain",
       chain,
     ],
