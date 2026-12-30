@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   createHashHistory,
@@ -37,7 +38,7 @@ import { Library } from "./Library";
 import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
-import { create, decode, initial, reset, save, restoreFaces } from "./projects";
+import { create, decode, discardImports, initial, reset, save, restoreFaces } from "./projects";
 import { allTiles, exchange, members, reframe, assign, transfer } from "./triangles";
 import { useHistory } from "./useHistory";
 import { draw, wedgeAt } from "./render";
@@ -340,12 +341,23 @@ function App() {
       toast.error("The destination changed. Select an active face and try again.");
       return false;
     }
-    record({ faces: current.faces.with(start, updated), index: start });
-    setSelection(null);
-    setPending(null);
+    // Another decode can finish in this same tick. Publish the project and
+    // undo snapshot before that import reads latest.current.
+    const switched = current.index !== index;
+    flushSync(() => {
+      record({
+        faces: current.faces.with(start, updated),
+        index: switched ? current.index : start,
+      });
+      if (!switched) {
+        setSelection(null);
+        setPending(null);
+      }
+    });
     return true;
   }
-  async function add(list, start = index) {
+  async function add(files, start = index) {
+    const list = Array.from(files);
     if (!list.length) return;
     const picked = start === index ? selection : null;
     if (picked?.length === 0) return toast.error("Select a triangle first.");
@@ -353,11 +365,18 @@ function App() {
     const firstTile = list.length >= 6 ? 0 : destination.selected;
     const limit = picked?.length ?? 6;
     try {
-      const result = await Promise.all(
-        [...list]
+      const decoded = await Promise.allSettled(
+        list
           .slice(0, limit)
           .map((file) => decode({ ...reset, id: crypto.randomUUID(), name: file.name }, file)),
       );
+      const result = decoded
+        .filter((entry) => entry.status === "fulfilled")
+        .map((entry) => entry.value);
+      if (result.length !== decoded.length) {
+        if (result.length) await discardImports(result);
+        return toast.error("Could not import these photos. Check file formats and storage.");
+      }
       let updated;
       if (list.length === 1) {
         updated = assign(destination, picked ?? members(destination, firstTile), result[0]);
@@ -366,7 +385,10 @@ function App() {
         result.forEach((v, i) => (tiles[picked?.[i] ?? (firstTile + i) % 6] = v));
         updated = { tiles, selected: picked?.[0] ?? firstTile };
       }
-      if (!commitImport(start, updated)) return;
+      if (!commitImport(start, updated)) {
+        await discardImports(result);
+        return;
+      }
       toast.success(
         "Updated " +
           result.length +
@@ -410,7 +432,8 @@ function App() {
     try {
       const data = { ...reset, id: item.file ? crypto.randomUUID() : item.id, name: item.name };
       const image = item.img ? { ...data, img: item.img } : await decode(data, item.file);
-      commitImport(index, assign(face, ids, image));
+      if (!commitImport(index, assign(face, ids, image)) && item.file)
+        await discardImports([image]);
     } catch {
       toast.error("Could not place this photo. Try another image.");
     }

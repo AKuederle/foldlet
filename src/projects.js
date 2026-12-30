@@ -2,14 +2,26 @@ import { sampleFace } from "./triangles.js";
 
 const projectKey = "foldlet.workspace";
 let db;
-export async function photo(id, file) {
+async function database() {
   db ??= new Promise((resolve, reject) => {
     const req = indexedDB.open("foldlet", 1);
     req.onupgradeneeded = () => req.result.createObjectStore("photos");
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-  const store = (await db)
+  return db;
+}
+export async function discardImports(images) {
+  const transaction = (await database()).transaction("photos", "readwrite");
+  const store = transaction.objectStore("photos");
+  for (const image of images) store.delete(image.id);
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+export async function photo(id, file) {
+  const store = (await database())
     .transaction("photos", file ? "readwrite" : "readonly")
     .objectStore("photos");
   return new Promise((resolve, reject) => {
