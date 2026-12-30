@@ -1558,11 +1558,15 @@ function PrintView() {
         {size.fits ? (
           <Page p={p} model={model} />
         ) : (
-          <div className="invalidSize">Choose a diameter that fits the paper or select Fit.</div>
+          <div className="invalidSize">
+            {size.value > size.max
+              ? "This paper is too small for a full strip."
+              : "Enter a positive diameter."}
+          </div>
         )}
       </div>
       <div id="footer">
-        <PrintSize project={p} change={change} />
+        <PrintSize key={p.id} project={p} change={change} />
         <div className="printActions">
           <button id="go" className="primary" disabled={!size.fits} onClick={() => window.print()}>
             <Printer /> Print / Save PDF

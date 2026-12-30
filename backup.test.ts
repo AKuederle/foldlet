@@ -39,6 +39,7 @@ try {
     () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 8,
   );
   await page.getByRole("link", { name: "Print", exact: true }).click();
+  await page.getByText("Custom", { exact: true }).click();
   await page.locator("#layout-diameter").fill("-2");
   await page.click(".project");
   await button(page, "Save a copy").click();

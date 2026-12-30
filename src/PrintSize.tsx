@@ -1,7 +1,9 @@
 import type { Project } from "./domain";
 import { formats, formatGroups, finishedSize } from "./print";
 import { H } from "./render";
-import { Maximize } from "lucide-react";
+import { useState } from "react";
+
+const presets = [80, 150, 200];
 
 export function PrintSize({
   project,
@@ -11,8 +13,10 @@ export function PrintSize({
   change: (patch: Partial<Project>) => void;
 }) {
   const { format, diameter, n } = project;
-  const { max, value, fits, pages, single } = finishedSize(project);
-  const id = "layout-diameter";
+  const { max, value, fits, pages } = finishedSize(project);
+  const cm = Math.round(value * 10) / 100;
+  const [editing, setEditing] = useState(false);
+  const custom = editing || !presets.includes(value);
   const larger =
     value > max &&
     formats
@@ -22,6 +26,42 @@ export function PrintSize({
   const note = formats[format][4];
   return (
     <div className="printSize">
+      <fieldset className="diameter">
+        <legend>Finished diameter</legend>
+        {[...presets, null].map((mm) => (
+          <label key={mm ?? "custom"}>
+            <input
+              type="radio"
+              name="diameter"
+              checked={mm === null ? custom : !custom && value === mm}
+              onChange={() => {
+                setEditing(mm === null);
+                if (mm !== null) change({ diameter: mm });
+              }}
+            />
+            {mm === null ? "Custom" : mm / 10 + " cm"}
+          </label>
+        ))}
+      </fieldset>
+      {custom && (
+        <label className="dimension">
+          <input
+            id="layout-diameter"
+            type="number"
+            inputMode="decimal"
+            min="0.01"
+            step="0.01"
+            aria-label="Custom diameter in centimeters"
+            aria-invalid={value < 0.1}
+            aria-describedby="size-details"
+            autoFocus={editing}
+            value={cm || ""}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => change({ diameter: Math.round(+e.target.value * 100) / 10 })}
+          />
+          cm
+        </label>
+      )}
       <label className="stock">
         Paper size
         <select
@@ -40,53 +80,13 @@ export function PrintSize({
           ))}
         </select>
       </label>
-      <div className="diameter">
-        <label htmlFor={id}>Finished diameter</label>
-        <div className="dimension">
-          <input
-            id={id}
-            type="number"
-            inputMode="decimal"
-            min="0.1"
-            max={max}
-            step="0.1"
-            aria-invalid={!fits}
-            aria-describedby="size-details"
-            value={value || ""}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => change({ diameter: +e.target.value })}
-          />
-          <span>mm</span>
-        </div>
-        <button
-          type="button"
-          className="fit"
-          title={`Fit on one print (${single} mm)`}
-          aria-label={`Fit on one print at ${single} millimeters`}
-          aria-pressed={diameter == null}
-          onClick={() => change({ diameter: null })}
-        >
-          <Maximize />
-          Fit
-        </button>
-        <input
-          type="range"
-          min="0.1"
-          max={max}
-          step="0.1"
-          value={Math.max(0.1, Math.min(max, value))}
-          aria-label="Diameter in millimeters"
-          onChange={(e) => change({ diameter: +e.target.value })}
-          style={{ "--fill": Math.max(0, Math.min(100, (value / max) * 100)) + "%" }}
-        />
-      </div>
       {fits ? (
         <div id="size-details" className="sizeNote">
           <strong>
             {pages.length} {pages.length === 1 ? "print" : "prints"}
           </strong>
           <span>
-            {value} × {(value * H).toFixed(1)} mm
+            {cm} × {((value * H) / 10).toFixed(2)} cm
           </span>
           <span>
             {(value / 25.4).toFixed(2)} × {((value * H) / 25.4).toFixed(2)} in
@@ -95,8 +95,8 @@ export function PrintSize({
       ) : (
         <div role="alert" id="size-details" className="sizeWarning">
           {value > max
-            ? `Choose up to ${max} mm for ${formats[format][0]}.`
-            : "Enter a diameter of at least 0.1 mm."}
+            ? `${formats[format][0]} supports up to ${Math.round(max * 10) / 100} cm.`
+            : "Enter a diameter of at least 0.01 cm."}
           {larger && (
             <button onClick={() => change({ format: larger.i })}>Use {larger.name}</button>
           )}

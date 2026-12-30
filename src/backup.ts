@@ -72,7 +72,7 @@ async function original(item: PhotoRef) {
 export async function makeBackup(project: Project, signal: AbortSignal) {
   const { name, n, index, format, diameter, faces } = project;
   if (!printDiameter.safeParse(diameter).success)
-    throw Error("Set a valid print diameter or choose Fit before saving.");
+    throw Error("Set a valid print diameter before saving.");
   if (faces.some((face) => face.tiles.some((t) => t.unavailable)))
     throw Error(
       "A placed photo is missing or still loading. Reconnect or replace it before saving.",

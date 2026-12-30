@@ -435,14 +435,16 @@ function layouts(n: Variant, format: number) {
   }
   return plans.get(key)!;
 }
+export const defaultDiameter = 200;
+export const defaultFormat = formats.findIndex(
+  ([, width, height, group]) => group === dm && width === 300 && height === 200,
+);
 export function finishedSize({ n, format, diameter }: Size) {
   const options = layouts(n, format);
-  const single = options[0].max,
-    max = options.at(-1)!.max;
-  const value = diameter ?? single;
+  const max = options.at(-1)!.max;
+  const value = diameter ?? defaultDiameter;
   const plan = options.find((o) => value <= o.max);
   return {
-    single,
     max,
     value,
     pages: plan?.pages ?? [],

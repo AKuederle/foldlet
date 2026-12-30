@@ -128,49 +128,6 @@
   box-shadow: 0 2px 12px #362a1910;
   gap: 10px;
 }
-#footer .printSize {
-  background: none;
-  padding: 0;
-  border: none;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 4px 12px;
-}
-#footer .printSize .stock {
-  width: 100%;
-  grid-row: span 2;
-  gap: 4px;
-}
-#footer .diameter {
-  display: contents;
-}
-#footer .diameter label {
-  grid-column: 2 / -1;
-}
-#footer .dimension,
-#footer .stock select,
-#footer .fit {
-  height: 40px;
-  padding-inline: 9px;
-  font-size: 14px;
-}
-#footer .dimension input {
-  width: 100%;
-  min-width: 0;
-}
-#footer .dimension:has([aria-invalid="true"]) {
-  border-color: #ba3811;
-}
-#footer .fit {
-  color: #a63611;
-}
-#footer .diameter input[type="range"] {
-  margin: 0;
-  height: 32px;
-  touch-action: none;
-  background-size: 100% 4px;
-  background-position: center;
-  background-repeat: no-repeat;
-}
 #footer .sizeNote,
 #footer .sizeWarning {
   font-size: 12px;
@@ -229,24 +186,14 @@
   #footer:has(.printSize) {
     padding: 12px;
   }
-  #footer .printSize {
-    gap: 4px 7px;
-  }
-  #footer .dimension input {
-    font-size: 16px;
-  }
-  #footer .stock select {
-    font-size: 13px;
-    padding-inline: 5px;
-  }
 }
 @media (max-width: 360px) {
-  #footer .printSize {
-    grid-template-columns: 1.2fr 1fr auto;
+  .dimension + .stock {
+    grid-column: 1 / -1;
   }
-  #footer .dimension,
-  #footer .fit {
-    padding-inline: 5px;
+  .dimension {
+    grid-column: 1 / -1;
+    justify-content: center;
   }
   #footer .sizeNote span::before {
     padding-inline: 4px;

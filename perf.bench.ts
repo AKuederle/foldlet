@@ -168,7 +168,7 @@ async function seedProjects(page: Page, photoFiles: string[]) {
           )
         : sampleFace([photos[i], 6]),
     );
-    return { ...base, id: crypto.randomUUID(), name, library, faces };
+    return { ...base, diameter: 80, id: crypto.randomUUID(), name, library, faces };
   }
   await page.evaluate(
     (projects) => localStorage.setItem("fotoflex.workspace", JSON.stringify(projects)),
@@ -496,7 +496,8 @@ async function runProfile(
     printOpenTimes.push(m.firstFrameMs);
 
     if (i === 0) {
-      for (const d of ["40", "45", "50", "55", "48"]) {
+      await page.getByText("Custom", { exact: true }).click();
+      for (const d of ["4", "4.5", "5", "5.5", "4.8"]) {
         const t0 = performance.now();
         const beforeCanvas = await page.locator("#layout canvas").elementHandle();
         await page.locator("#layout-diameter").fill(d);
