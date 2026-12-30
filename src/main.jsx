@@ -162,6 +162,8 @@ function App() {
   function swapTiles(from, i) {
     setPending(null);
     if (from.index === index && from.tile === i) return;
+    if (faces[from.index].tiles[from.tile].unavailable || face.tiles[i].unavailable)
+      return toast.error("Reload the missing photo before swapping triangles.");
     record({ faces: exchange(faces, from, { index, tile: i }) });
   }
   function selectTile(i) {
@@ -255,7 +257,7 @@ function App() {
     return null;
   }
   const latest = useRef();
-  latest.current = { p, record };
+  latest.current = { p, record, modal };
   useEffect(() => {
     const known = new Set(p.library.map((t) => t.id));
     const added = [];
@@ -327,36 +329,44 @@ function App() {
     files.current.multiple = true;
     files.current.click();
   }
+  function commitImport(start, updated) {
+    const { p: current, record, modal } = latest.current;
+    if (
+      modal ||
+      current.id !== p.id ||
+      start >= current.n ||
+      current.faces[start].tiles !== faces[start].tiles
+    ) {
+      toast.error("The destination changed. Select an active face and try again.");
+      return false;
+    }
+    record({ faces: current.faces.with(start, updated), index: start });
+    setSelection(null);
+    setPending(null);
+    return true;
+  }
   async function add(list, start = index) {
     if (!list.length) return;
     const picked = start === index ? selection : null;
-    if (list.length === 1 && picked?.length === 0) return toast.error("Select a triangle first.");
+    if (picked?.length === 0) return toast.error("Select a triangle first.");
     const destination = faces[start];
     const firstTile = list.length >= 6 ? 0 : destination.selected;
-    const limit = 6;
+    const limit = picked?.length ?? 6;
     try {
       const result = await Promise.all(
         [...list]
           .slice(0, limit)
           .map((file) => decode({ ...reset, id: crypto.randomUUID(), name: file.name }, file)),
       );
-      const current = latest.current.p;
-      if (
-        current.id !== p.id ||
-        start >= current.n ||
-        current.faces[start].tiles !== destination.tiles
-      )
-        return toast.error("The destination changed. Select an active face and try again.");
-      const copy = current.faces.slice();
-      if (result.length === 1) {
-        copy[start] = assign(destination, picked ?? members(destination, firstTile), result[0]);
+      let updated;
+      if (list.length === 1) {
+        updated = assign(destination, picked ?? members(destination, firstTile), result[0]);
       } else {
         const tiles = destination.tiles.slice();
-        result.forEach((v, i) => (tiles[(firstTile + i) % 6] = v));
-        copy[start] = { tiles, selected: firstTile };
+        result.forEach((v, i) => (tiles[picked?.[i] ?? (firstTile + i) % 6] = v));
+        updated = { tiles, selected: picked?.[0] ?? firstTile };
       }
-      latest.current.record({ faces: copy, index: start });
-      setSelection(null);
+      if (!commitImport(start, updated)) return;
       toast.success(
         "Updated " +
           result.length +
@@ -400,12 +410,7 @@ function App() {
     try {
       const data = { ...reset, id: item.file ? crypto.randomUUID() : item.id, name: item.name };
       const image = item.img ? { ...data, img: item.img } : await decode(data, item.file);
-      const now = latest.current.p;
-      if (now.id !== p.id || now.faces[index] !== face || now.index !== index) return;
-      const updated = assign(face, ids, image);
-      updateFace(updated);
-      setSelection(null);
-      setPending(null);
+      commitImport(index, assign(face, ids, image));
     } catch {
       toast.error("Could not place this photo. Try another image.");
     }

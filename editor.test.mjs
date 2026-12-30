@@ -71,6 +71,17 @@ try {
   await click("Deselect all");
   await p.click('[aria-label="Place Coast.jpg"]');
   assert.deepEqual(await tiles(), imported);
+  await p.click('[aria-label="Cancel selection"]');
+  await p.setViewportSize({ width: 375, height: 812 });
+  await p.click('[data-tile="2"]', { modifiers: ["Shift"] });
+  await p.click('[data-tile="4"]');
+  await p.evaluate(() => (document.querySelector("#files").multiple = true));
+  await p.setInputFiles("#files", ["public/Peak.jpg", "public/Coast.jpg"]);
+  await p.waitForSelector(".multiBar", { state: "detached" });
+  const batch = await tiles();
+  assert.equal(batch[2].name, "Peak.jpg");
+  assert.equal(batch[4].name, "Coast.jpg");
+  for (const i of [0, 1, 3, 5]) assert.deepEqual(batch[i], imported[i]);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
