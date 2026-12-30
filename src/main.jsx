@@ -164,7 +164,11 @@ function App() {
   useLayoutEffect(() => {
     if (!pending) return;
     const source = faces[pending.index];
-    if (source.selected !== pending.tile || source.tiles[pending.tile] !== pending.photo)
+    if (
+      source.selected !== pending.tile ||
+      members(source, pending.tile).length !== 1 ||
+      source.tiles[pending.tile] !== pending.photo
+    )
       setPending(null);
   }, [faces, pending]);
   function swapTiles(from, i) {
