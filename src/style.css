@@ -1726,3 +1726,39 @@ dialog:has(.options) {
     padding: 9px;
   }
 }
+.projectGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  gap: 7px;
+  margin-top: 16px;
+}
+#body .projectGrid button {
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #eee;
+}
+.projectGrid img,
+.reuse img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+}
+.photoView > img {
+  width: 100%;
+  height: min(48dvh, 450px);
+  object-fit: contain;
+  background: #1e1e1c;
+  border-radius: 12px;
+  margin: 12px 0;
+}
+.photoView strong {
+  overflow-wrap: anywhere;
+}
+#body .danger {
+  color: #b12a1d;
+  background: #fff2ed;
+  border-color: #ffc6b8;
+}

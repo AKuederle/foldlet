@@ -6,6 +6,8 @@ Create 3-, 4- and 6-face photo hexaflexagons. Select the project name to create 
 
 Each face has six triangles. Hold a triangle or Shift-click it, then choose additional triangles or **Select all**. Choose **Select photo** to crop one image across the selection. Grouped thumbnails share a border. **Ungroup** preserves each crop. Select the triangles again and choose **Group** to restore a shared crop. If the photos or crops differ, preview the first selected photo across the group and confirm or cancel. To exchange individual triangles, choose **Swap** and tap the destination, including on another face.
 
+**Add photos** saves images to the project without placing them. The folder button opens **Project photos**. Tap a thumbnail to view the original and see which faces use it. Deleting a project photo permanently clears its triangles, including those on inactive faces. The original file on your device stays intact. **Open device folder** lets you browse more photos.
+
 On mobile, tap an empty triangle to choose a device photo, reuse a project photo, or copy a triangle from another face. On desktop, add files to the photo library or open a folder, then drag a new photo onto the canvas or click a library photo to fill the selection. Folder photos are temporary until placed.
 
 Choose **Edit** to adjust the photo inside the bright cutout. Drag to pan, pinch to zoom and twist to rotate, or use the sliders. **Done** saves the edit as one undo step. Undo and redo apply to the current session.

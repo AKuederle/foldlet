@@ -80,7 +80,22 @@ try {
   await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await p.tap('[data-tile="1"]');
   assert.equal(await p.locator(".tiles [aria-pressed=true]").count(), 2);
-  await p.setInputFiles("#files", "public/Forest.jpg");
+  const chooser = p.waitForEvent("filechooser");
+  await click("Add photos");
+  await (await chooser).setFiles(["public/Forest.jpg", "public/Alpine.jpg"]);
+  await p.waitForFunction(
+    () => JSON.parse(localStorage["foldlet.workspace"])[0].library.length === 2,
+  );
+  assert.deepEqual(await tiles(), original);
+  assert.equal(await p.locator(".tiles [aria-pressed=true]").count(), 2);
+  await p.reload();
+  await p.waitForSelector("#hex");
+  await p.click('[data-tile="0"]', { modifiers: ["Shift"] });
+  await p.click('[data-tile="1"]');
+  await click("Select photo");
+  await p.click('[aria-label="Use Forest.jpg"]');
+  await p.waitForSelector("#detailPhoto");
+  await click("Done");
   await p.waitForSelector(".multiBar", { state: "detached" });
   const imported = await tiles();
   assert(imported[0].id && imported[0].id === imported[1].id);
@@ -111,8 +126,15 @@ try {
   await p.setViewportSize({ width: 375, height: 812 });
   await p.click('[data-tile="2"]', { modifiers: ["Shift"] });
   await p.click('[data-tile="4"]');
-  await p.evaluate(() => (document.querySelector("#files").multiple = true));
-  await p.setInputFiles("#files", ["public/Peak.jpg", "public/Coast.jpg"]);
+  await p.evaluate(async () => {
+    const dt = new DataTransfer();
+    for (const name of ["Peak.jpg", "Coast.jpg"]) {
+      dt.items.add(new File([await (await fetch(name)).blob()], name, { type: "image/jpeg" }));
+    }
+    document
+      .querySelector("main")
+      .dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
   await p.waitForSelector(".multiBar", { state: "detached" });
   const batch = await tiles();
   assert.equal(batch[2].name, "Peak.jpg");
@@ -135,6 +157,32 @@ try {
   assert(merged.every((t) => t.id === batch[4].id && t.group === merged[0].group));
   await p.click('[aria-label="Undo"]');
   assert.deepEqual(await tiles(), batch);
+  await p.click('[aria-label="Project photos"]');
+  await p.click('[aria-label="Preview Alpine.jpg"]');
+  await p.waitForFunction(() => document.querySelector(".photoView img")?.naturalWidth > 0);
+  await click("Not placed on any face");
+  await click("Delete photo");
+  await click("Delete from project");
+  assert.deepEqual(await tiles(), batch);
+  await p.click('[aria-label="Preview Forest.jpg"]');
+  await click("Used on face 1");
+  await click("Delete photo");
+  await p.locator(".photoView").getByText("Cancel").click();
+  assert.deepEqual(await tiles(), batch);
+  await click("Delete photo");
+  await click("Delete from project");
+  await p.click('[title="Close"]');
+  const deleted = await tiles();
+  assert(deleted[0].empty && deleted[1].empty);
+  assert.deepEqual(deleted.slice(2), batch.slice(2));
+  await p.click('[aria-label="Undo"]');
+  assert((await tiles()).every((t) => t.id !== imported[0].id));
+  await p.reload();
+  await p.waitForSelector("#hex");
+  assert(
+    (await workspace()).library.every((t) => t.id !== imported[0].id && t.name !== "Alpine.jpg"),
+  );
+  assert((await tiles()).every((t) => t.id !== imported[0].id));
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

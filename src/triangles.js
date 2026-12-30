@@ -58,7 +58,7 @@ export function regroup(face, indices) {
       t.id !== source.id ||
       t.name !== source.name ||
       t.flip !== source.flip ||
-      Math.abs(Math.sin((t.r - source.r) * Math.PI / 4)) > 1e-10
+      Math.abs(Math.sin(((t.r - source.r) * Math.PI) / 4)) > 1e-10
     )
       return false;
     const actual = crop(t, i),

@@ -119,24 +119,6 @@ export function draw(canvas, f, thumb = false, wedge) {
     s = canvas.width / (thumb ? 1.66 : 2);
   c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
   c.clearRect(-2, -2, 4, 4);
-  if (!f.tiles) {
-    // The photo picker shows uncropped square thumbnails.
-    const { img } = f;
-    const edge = Math.min(img.width, img.height);
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.drawImage(
-      img,
-      (img.width - edge) / 2,
-      (img.height - edge) / 2,
-      edge,
-      edge,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
-    );
-    return;
-  }
   for (let i = 0; i < 6; i++) {
     c.save();
     path(c, [[0, 0], point(i), point(i + 1)]);

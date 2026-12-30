@@ -19,7 +19,6 @@ import {
   Box,
   ChevronLeft,
   ChevronRight,
-  FolderOpen,
   Download,
   X,
   Plus,
@@ -34,11 +33,22 @@ import {
   Ellipsis,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Library } from "./Library";
+import { Library, PhotoActions, ProjectPhotos, Thumbnail, usePhotoUpload } from "./Library";
 import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
-import { create, decode, discardImports, initial, reset, save, restoreFaces } from "./projects";
+import {
+  projectPhotos,
+  photoKey,
+  clearPhoto,
+  create,
+  decode,
+  discardImports,
+  initial,
+  reset,
+  save,
+  restoreFaces,
+} from "./projects";
 import { allTiles, exchange, members, reframe, regroup, assign, transfer } from "./triangles";
 import { useHistory } from "./useHistory";
 import { draw, wedgeAt } from "./render";
@@ -117,8 +127,7 @@ function App() {
   }, []);
   const desktop = wide && mode === 0;
   const libraryDrag = useRef();
-  const files = useRef(),
-    directory = useRef(),
+  const directory = useRef(),
     draftImport = useRef(),
     hold = useRef(),
     suppressTap = useRef(false),
@@ -138,7 +147,29 @@ function App() {
     size = finishedSize(p),
     ready = faces.every((a) => a.tiles.every((t) => t.empty || t.img));
   const change = (patch) => store((all) => [{ ...all[0], ...patch }, ...all.slice(1)]);
-  const { record, undo, redo, canUndo, canRedo } = useHistory(p, change, mode === 0 && !modal);
+  const { forget, record, undo, redo, canUndo, canRedo } = useHistory(
+    p,
+    change,
+    mode === 0 && !modal,
+  );
+  const actions = { ...usePhotoUpload(p, store), manage: () => show("Project photos") };
+  function removePhoto(item) {
+    const next = {
+      ...p,
+      faces: clearPhoto(faces, item),
+      library: p.library.filter((t) => photoKey(t) !== photoKey(item)),
+    };
+    try {
+      save([next, ...projects.slice(1)]);
+    } catch {
+      toast.error("Could not save this change.");
+      return;
+    }
+    forget(item);
+    change({ faces: next.faces, library: next.library });
+    if (item.id)
+      discardImports([item]).catch(() => toast.error("Could not remove the stored copy."));
+  }
   function updateFace(updated, remember = true) {
     const patch = { faces: faces.with(index, updated) };
     if (remember) record(patch);
@@ -363,11 +394,6 @@ function App() {
     navigate({ to: paths[i] });
     if (matchMedia("(max-width:680px)").matches) window.scrollTo(0, 0);
   }
-  function pick() {
-    setPending(null);
-    files.current.multiple = true;
-    files.current.click();
-  }
   function commitImport(start, updated) {
     const { p: current, record, modal } = latest.current;
     if (
@@ -456,7 +482,7 @@ function App() {
     const list = [...items].filter((f) => f.type.startsWith("image/"));
     if (!list.length) return toast.error("No supported images in this folder.");
     setFolder(list);
-    if (!desktop) show("Folder photos");
+    show(desktop ? "" : "Folder photos");
   }
   async function place(item, target) {
     if (selection?.length === 0 && target == null) return;
@@ -682,28 +708,7 @@ function App() {
               );
             })}
           </div>
-          {mode === 0 && !desktop && (
-            <div className="uploads">
-              <button id="add" onClick={() => pick()}>
-                <ImagePlus />
-                Add photos
-              </button>
-              <button title="Open photo folder" aria-label="Open photo folder" onClick={browse}>
-                <FolderOpen />
-              </button>
-            </div>
-          )}
-          <input
-            id="files"
-            ref={files}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={(e) => {
-              add([...e.target.files]);
-              e.target.value = "";
-            }}
-          />
+          {mode === 0 && !desktop && <PhotoActions {...actions} />}
           <input
             ref={directory}
             type="file"
@@ -916,9 +921,8 @@ function App() {
           <Library
             key={p.id}
             project={p}
-            store={store}
+            actions={actions}
             folder={folder}
-            browse={browse}
             clear={() => setFolder([])}
             drag={libraryDrag}
             apply={place}
@@ -1008,24 +1012,26 @@ function App() {
               </label>
               <h3>Project photos</h3>
               <div className="reuse">
-                {[
-                  ...new Map(
-                    faces
-                      .slice(0, n)
-                      .flatMap((a) => a.tiles)
-                      .filter((t) => !t.empty)
-                      .map((t) => [t.id ?? t.name, t]),
-                  ).values(),
-                ].map(({ img, name, id }) => (
+                {projectPhotos(p).map((item) => (
                   <button
-                    key={id ?? name}
-                    aria-label={"Use " + name}
-                    onClick={() => {
-                      setDraft({ photo: { img, name, id, ...reset } });
-                      show("photo");
+                    key={photoKey(item)}
+                    aria-label={"Use " + item.name}
+                    onClick={async (e) => {
+                      const button = e.currentTarget;
+                      const { id, name, img } = item;
+                      try {
+                        const photo = img
+                          ? { id, name, img, ...reset }
+                          : await decode({ id, name, ...reset });
+                        if (!button.isConnected || latest.current.modal !== "Select photo") return;
+                        setDraft({ photo });
+                        show("photo");
+                      } catch {
+                        toast.error("Could not open " + name);
+                      }
                     }}
                   >
-                    <Photo face={{ img, ...reset }} thumb />
+                    <Thumbnail item={item} />
                   </button>
                 ))}
               </div>
@@ -1137,17 +1143,20 @@ function App() {
               </form>
             </>
           )}
+          {modal === "Project photos" && (
+            <ProjectPhotos project={p} browse={browse} remove={removePhoto} />
+          )}
           {modal === "Folder photos" && (
             <>
-              <p>Choose a photo for Face {index + 1}.</p>
+              <p>Choose a photo to add to your project.</p>
               <div className="gallery">
                 {folder.map((file, i) => (
                   <Tile
                     key={i}
                     file={file}
                     select={() => {
-                      add([file]);
-                      show("");
+                      actions.upload([file]);
+                      show("Project photos");
                     }}
                   />
                 ))}

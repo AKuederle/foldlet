@@ -1,3 +1,4 @@
+import { clearPhoto } from "./projects";
 import { useEffect, useRef } from "react";
 
 // Keep full-resolution images by reference only, in memory for this session.
@@ -39,5 +40,8 @@ export function useHistory(project, change, enabled) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  return { record, undo, redo, canUndo: !!h.past.length, canRedo: !!h.future.length };
+  function forget(item) {
+    for (const entry of [...h.past, ...h.future]) entry.faces = clearPhoto(entry.faces, item);
+  }
+  return { forget, record, undo, redo, canUndo: !!h.past.length, canRedo: !!h.future.length };
 }

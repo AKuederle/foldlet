@@ -95,3 +95,16 @@ export async function restoreFaces(faces, onError) {
     })),
   );
 }
+
+export const photoKey = (item) => item.id ?? item.name;
+export const usesPhoto = (tile, item) => photoKey(tile.unavailable ?? tile) === photoKey(item);
+export function projectPhotos(project) {
+  const placed = project.faces.flatMap((f) => f.tiles).filter((t) => !t.empty);
+  return [...new Map([...project.library, ...placed].map((t) => [photoKey(t), t])).values()];
+}
+export function clearPhoto(faces, item) {
+  return faces.map((face) => ({
+    ...face,
+    tiles: face.tiles.map((t) => (usesPhoto(t, item) ? { empty: true } : t)),
+  }));
+}
