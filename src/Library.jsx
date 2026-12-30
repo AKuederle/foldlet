@@ -51,7 +51,7 @@ export function usePhotoUpload(project, store) {
         }
       }
     } finally {
-      if (rejected)
+      if (rejected && !added.length)
         toast.error(
           "Could not add " +
             rejected +
@@ -63,9 +63,16 @@ export function usePhotoUpload(project, store) {
         store((all) =>
           all.map((p) => (p.id === project.id ? { ...p, library: [...added, ...p.library] } : p)),
         );
-        toast.success(
-          added.length === 1 ? "Photo added to project" : added.length + " photos added to project",
-        );
+        if (rejected)
+          toast.warning(
+            added.length + " added · " + rejected + " failed. Check file formats and storage.",
+          );
+        else
+          toast.success(
+            added.length === 1
+              ? "Photo added to project"
+              : added.length + " photos added to project",
+          );
       }
       setUploads((n) => n - 1);
     }
