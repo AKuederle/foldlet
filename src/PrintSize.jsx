@@ -4,7 +4,7 @@ import { Maximize } from "lucide-react";
 
 export function PrintSize({ project, change, dialog = false }) {
   const { format, diameter, n } = project;
-  const { max, value, fits } = finishedSize(project);
+  const { max, value, fits, pages, single } = finishedSize(project);
   const id = dialog ? "diameter" : "layout-diameter";
   const larger = formats
     .map(([name], i) => ({ name, i, ...finishedSize({ format: i, n, diameter }) }))
@@ -46,7 +46,7 @@ export function PrintSize({ project, change, dialog = false }) {
         <button
           type="button"
           className="fit"
-          title="Fit the largest possible hexagon"
+          title={`Fit on one print (${single} mm)`}
           aria-pressed={diameter == null}
           onClick={() => change({ diameter: null })}
         >
@@ -66,13 +66,16 @@ export function PrintSize({ project, change, dialog = false }) {
       </div>
       {fits ? (
         <div className="sizeNote">
-          Corner to corner · {(value / 25.4).toFixed(2)} in &nbsp; / &nbsp; Flat to flat ·{" "}
+          <strong>
+            {pages.length} {pages.length === 1 ? "print" : "prints"}
+          </strong>{" "}
+          · Corner to corner {(value / 25.4).toFixed(2)} in &nbsp; / &nbsp; Across flats{" "}
           {(value * H).toFixed(1)} mm
         </div>
       ) : (
         <div role="alert" className="sizeWarning">
           {value > max
-            ? "Maximum on " + formats[format][0] + " is " + max + " mm."
+            ? "Maximum per intact strip on " + formats[format][0] + " is " + max + " mm."
             : "Enter a diameter of at least 0.1 mm."}
           {larger && (
             <button onClick={() => change({ format: larger.i })}>Use {larger.name}</button>

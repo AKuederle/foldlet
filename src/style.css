@@ -458,12 +458,6 @@ dialog::backdrop {
   #paper {
     display: block !important;
   }
-  #paper img {
-    break-after: page;
-  }
-  #paper img:last-child {
-    break-after: auto;
-  }
 }
 body {
   margin: 0;
@@ -1478,4 +1472,40 @@ dialog:has(.options) {
     font-size: 13px;
     gap: 6px;
   }
+}
+.pagePicker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: white;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  width: max-content;
+  margin: auto;
+}
+.pagePicker button,
+#body .pagePicker button {
+  margin: 0;
+  border: 0;
+  padding: 9px;
+  border-radius: 50%;
+}
+.pagePicker svg {
+  width: 18px;
+  height: 18px;
+}
+.space .pagePicker {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+#layout:has(+ .pagePicker) {
+  bottom: 50px;
+}
+.sizeNote strong {
+  color: #a63611;
 }

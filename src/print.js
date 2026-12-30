@@ -88,23 +88,155 @@ export function packing(n) {
     ]),
   };
 }
-// Scale relates the triangle lattice to the physical paper in millimeters.
-// Shrinking each strip for the cutting gap also shortens its finished edge.
+// Compact strip placements on the triangular lattice. Each row gives the board
+// in half-edges and triangle heights, then [back, rotation in 60° steps, x, y].
+// For each capacity these are the tightest boards for our four paper ratios,
+// found by enumerating non-overlapping rotations and lattice translations.
+const boards = {
+  3: [
+    [
+      4,
+      3,
+      [
+        [0, 0, 0, 1],
+        [0, 1, 1, 2],
+        [1, 1, 3, 2],
+      ],
+    ],
+    [
+      6,
+      2,
+      [
+        [0, 0, 0, 1],
+        [0, 0, 2, 1],
+        [1, 1, 5, 2],
+      ],
+    ],
+    [
+      4,
+      2,
+      [
+        [0, 0, 0, 1],
+        [1, 1, 3, 2],
+      ],
+    ],
+    [
+      3,
+      3,
+      [
+        [0, 0, 0, 1],
+        [1, 1, 2, 3],
+      ],
+    ],
+    [4, 1, [[0, 1, 1, 0]]],
+    [3, 2, [[0, 0, 0, 1]]],
+  ],
+  4: [
+    [
+      4,
+      4,
+      [
+        [0, 0, 0, 1],
+        [0, 4, 3, 4],
+        [1, 4, 2, 1],
+      ],
+    ],
+    [
+      6,
+      3,
+      [
+        [0, 0, 0, 1],
+        [0, 2, 5, 0],
+        [1, 3, 1, 2],
+      ],
+    ],
+    [
+      5,
+      2,
+      [
+        [0, 2, 2, 0],
+        [1, 1, 4, 2],
+      ],
+    ],
+    [3, 2, [[0, 2, 2, 0]]],
+  ],
+  6: [
+    [
+      7,
+      3,
+      [
+        [0, 0, 0, 0],
+        [0, 0, 0, 1],
+        [1, 0, 7, 2],
+      ],
+    ],
+    [
+      7,
+      2,
+      [
+        [0, 0, 0, 0],
+        [1, 0, 7, 1],
+      ],
+    ],
+    [4, 4, [[0, 1, 1, 0]]],
+    [5, 3, [[0, 2, 5, 0]]],
+  ],
+};
+function repeatBoard([cols, rows, slots]) {
+  const a = cols / 2,
+    b = rows * H,
+    rotate = a < b;
+  const next = [0, 0];
+  return Array.from({ length: 6 / slots.length }, (_, page) => {
+    // Reflect alternating boards to balance the three fronts and three backs.
+    const items = slots.map(([side, k, x, y]) => {
+      if (page % 2) {
+        side = 1 - side;
+        k = -k;
+        x = cols - x;
+      }
+      return [next[side]++, Boolean(side), k, x, y];
+    });
+    return { width: Math.max(a, b), height: Math.min(a, b), rotate, items };
+  });
+}
 const stripScale = 0.975;
+const plans = new Map();
+function layouts(n, format) {
+  const key = n + "-" + format;
+  if (!plans.has(key)) {
+    const [, w, h] = formats[format];
+    const options = [[packing(n)], ...boards[n].map(repeatBoard)]
+      .map((pages) => {
+        const { width, height } = pages[0];
+        const max = Math.floor(10 * 2 * stripScale * 0.95 * Math.min(w / width, h / height)) / 10;
+        return { pages, max };
+      })
+      .sort((a, b) => a.pages.length - b.pages.length || b.max - a.max);
+    plans.set(
+      key,
+      options.filter((o, i) => options.slice(0, i).every((prev) => prev.max < o.max)),
+    );
+  }
+  return plans.get(key);
+}
 export function finishedSize({ n, format, diameter }) {
-  const [, w, h] = formats[format];
-  const { width, height } = packing(n);
-  const max = Math.floor(10 * 2 * stripScale * 0.95 * Math.min(w / width, h / height)) / 10;
-  const value = diameter ?? max;
+  const options = layouts(n, format);
+  const single = options[0].max,
+    max = options.at(-1).max;
+  const value = diameter ?? single;
+  const plan = options.find((o) => value <= o.max);
   return {
+    single,
     max,
     value,
-    fits: Number.isFinite(value) && value >= 0.1 && value <= max,
+    pages: plan?.pages ?? [],
+    fits: Number.isFinite(value) && value >= 0.1 && !!plan,
     scale: value / (2 * stripScale),
   };
 }
-export function geometry(model, n) {
-  const { width, height, rotate, items } = packing(n);
+export function geometry(model, n, board = packing(n)) {
+  const { width, height, rotate, items } = board;
   return items.map(([j, back, k, u, v]) => {
     const pieces = section(model.initial, j);
     const angle = (k * Math.PI) / 3,
@@ -172,7 +304,7 @@ function drawKey(c, strip) {
     label(c, name, x, y + 0.05, 0.145, true, true);
   });
 }
-export function sheet(project, model, dpi = 300, guide = false) {
+export function sheet(project, model, dpi = 300, guide = false, page = 0) {
   const { faces, n, format } = project,
     [, w, h] = formats[format],
     canvas = document.createElement("canvas");
@@ -181,15 +313,16 @@ export function sheet(project, model, dpi = 300, guide = false) {
   const c = canvas.getContext("2d");
   c.fillStyle = "white";
   c.fillRect(0, 0, canvas.width, canvas.height);
-  const { width, height } = packing(n);
   const size = finishedSize(project);
+  const board = size.pages[page] ?? packing(n);
+  const { width, height } = board;
   if (!guide && !size.fits) throw new RangeError("Diameter does not fit the selected paper");
   const scale = guide
     ? 0.95 * Math.min(canvas.width / width, canvas.height / height)
     : (size.scale * dpi) / 25.4;
   c.translate((canvas.width - width * scale) / 2, (canvas.height - height * scale) / 2);
   c.scale(scale, scale);
-  const strips = geometry(model, n);
+  const strips = geometry(model, n, board);
   for (const strip of strips) for (const { pts, pic } of strip) triangle(c, pts, pic, faces);
   if (guide) for (const strip of strips) drawKey(c, strip);
   return canvas;

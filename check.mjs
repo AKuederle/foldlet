@@ -58,9 +58,36 @@ for (const n of [3, 4, 6]) {
   const pieces = geometry(m, n).flat();
   const { width, height } = packing(n);
   for (const format of formats.keys()) {
-    const { max, value, scale } = finishedSize({ n, format });
+    const { max, single, value, scale } = finishedSize({ n, format });
     const [, w, h] = formats[format];
-    assert.equal(value, max);
+    assert.equal(value, single);
+    let previous = 0;
+    for (let i = 1; i <= Math.round(max * 10); i++) {
+      const diameter = i / 10;
+      const { pages, scale } = finishedSize({ n, format, diameter });
+      assert(pages.length >= previous);
+      for (const page of pages)
+        assert(page.width * scale <= w * 0.95 + 1e-8 && page.height * scale <= h * 0.95 + 1e-8);
+      if (previous === pages.length) continue;
+      previous = pages.length;
+      const printed = new Set();
+      for (const page of pages) {
+        const triangles = geometry(m, n, page).flat();
+        for (const [index, { pts, pic }] of triangles.entries()) {
+          printed.add(pic);
+          assert(
+            pts.every(
+              ([x, y]) =>
+                x >= -1e-8 && x <= page.width + 1e-8 && y >= -1e-8 && y <= page.height + 1e-8,
+            ),
+          );
+          for (const other of triangles.slice(0, index))
+            assert(separate(pts, other.pts), JSON.stringify({ n, format, diameter, page }));
+        }
+      }
+      assert.equal(printed.size, 6 * n);
+    }
+    assert.equal(previous, 6);
     assert(width * scale <= w * 0.95 && height * scale <= h * 0.95);
     assert(!finishedSize({ n, format, diameter: max + 0.1 }).fits);
     assert(!finishedSize({ n, format, diameter: 0 }).fits);

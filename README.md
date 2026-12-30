@@ -8,7 +8,7 @@ Open the … menu for a face to choose Whole face or Triangles. The first split 
 
 The preview supports the standard pinch flex and its inverse from either available set of alternating corners. Drag to tilt and flip to inspect the underside. Different paths can reveal the same wedges in a different arrangement. The preview represents ideal paper hinges and does not model thickness or collision.
 
-All variants export a single image-only sheet. The default photo size is 4×6 inches. Other options include 5×7, A4 and US Letter. Set the finished diameter in millimeters from corner to opposite corner, or use **Fit** for the largest size that fits the sheet. Each project remembers this choice. Print uncropped at actual size (100%) on thin, flexible paper. Keep the online Assembly guide open to match each front to its back, crease and tape the sections.
+Foldlet selects the fewest image-only sheets from the available layouts that keep all six strips intact. Browse the corresponding maps in the assembly guide. Multi-sheet exports use a single PDF or a ZIP of numbered JPEGs. The default photo size is 4×6 inches. Other options include 5×7, A4 and US Letter. Set the finished diameter in millimeters from corner to opposite corner, or use **Fit** for the largest size that fits the sheet. Each project remembers this choice. Print uncropped at actual size (100%) on thin, flexible paper. Keep the online Assembly guide open to match each front to its back, crease and tape the sections.
 
 Projects and settings use localStorage. Imported images are copied into IndexedDB. No images are uploaded. Projects belong to this browser and origin. Clearing site data removes them.
 

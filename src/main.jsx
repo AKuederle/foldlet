@@ -73,12 +73,36 @@ function Photo({ face, thumb = false, ...props }) {
   return <canvas ref={ref} width={thumb ? 144 : 1600} height={thumb ? 144 : 1386} {...props} />;
 }
 function Page({ p, model, guide = false }) {
+  const count = finishedSize(p).pages.length;
+  const [selected, select] = useState(0);
+  const page = Math.max(0, Math.min(selected, count - 1));
   const ref = useRef();
   useLayoutEffect(() => {
-    const canvas = sheet(p, model, 140, guide);
+    const canvas = sheet(p, model, 140, guide, page);
     ref.current.replaceChildren(canvas);
-  }, [p, model, guide]);
-  return <div ref={ref} id={guide ? "diagram" : "layout"} />;
+  }, [p, model, guide, page]);
+  return (
+    <>
+      <div ref={ref} id={guide ? "diagram" : "layout"} />
+      {count > 1 && (
+        <div className="pagePicker">
+          <button aria-label="Previous print" disabled={!page} onClick={() => select(page - 1)}>
+            <ChevronLeft />
+          </button>
+          <span aria-live="polite">
+            Print {page + 1} of {count}
+          </span>
+          <button
+            aria-label="Next print"
+            disabled={page === count - 1}
+            onClick={() => select(page + 1)}
+          >
+            <ChevronRight />
+          </button>
+        </div>
+      )}
+    </>
+  );
 }
 function App() {
   const navigate = useNavigate(),
@@ -228,11 +252,16 @@ function App() {
         paper.current.replaceChildren();
         return;
       }
-      style.textContent = `@page{size:${w}mm ${h}mm;margin:0} @media print{#paper {height:${h - 0.5}mm;overflow:hidden}#paper img{width:${w}mm;height:${h}mm}}`;
+      style.textContent = `@page{size:${w}mm ${h}mm;margin:0} @media print{#paper section{height:${h - 0.5}mm;overflow:hidden;break-after:page}#paper section:last-child{break-after:auto}#paper img{width:${w}mm;height:${h}mm}}`;
       // A raster image avoids Chromium rounding the vector canvas scale during print.
-      const image = new Image();
-      image.src = sheet(p, model).toDataURL();
-      paper.current.replaceChildren(style, image);
+      const prints = size.pages.map((_, page) => {
+        const container = document.createElement("section");
+        const image = new Image();
+        image.src = sheet(p, model, 300, false, page).toDataURL();
+        container.append(image);
+        return container;
+      });
+      paper.current.replaceChildren(style, ...prints);
     }
     function clear() {
       paper.current.replaceChildren();
@@ -337,18 +366,37 @@ function App() {
     if (swapFrom) while (!faces[next].split) next = (next + d + n) % n;
     change({ index: next });
   }
-  function download() {
-    sheet(p, model).toBlob(
-      (blob) => {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = p.name + "-" + formats[format][0] + "-" + size.value + "mm.jpg";
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-      },
-      "image/jpeg",
-      0.98,
-    );
+  async function download() {
+    const name = p.name + "-" + formats[format][0] + "-" + size.value + "mm";
+    const jpeg = (page) =>
+      new Promise((resolve, reject) =>
+        sheet(p, model, 300, false, page).toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error("JPEG export failed"))),
+          "image/jpeg",
+          0.98,
+        ),
+      );
+    try {
+      const multi = size.pages.length > 1;
+      let file;
+      if (multi) {
+        const { zipSync } = await import("fflate");
+        const files = {};
+        for (const page of size.pages.keys()) {
+          files[`Print ${page + 1} of ${size.pages.length}.jpg`] = new Uint8Array(
+            await (await jpeg(page)).arrayBuffer(),
+          );
+        }
+        file = new Blob([zipSync(files, { level: 0 })], { type: "application/zip" });
+      } else file = await jpeg(0);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = name + (multi ? ".zip" : ".jpg");
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    } catch {
+      toast.error("Could not export photos. Try saving as PDF.");
+    }
   }
   function chooseProject(next) {
     store([next, ...projects.filter((a) => a.id !== next.id)]);
@@ -687,9 +735,15 @@ function App() {
               {mode === 2 && (
                 <div id="footer">
                   <PrintSize project={p} change={change} />
-                  <button disabled={!size.fits} title="Download current JPEG" onClick={download}>
+                  <button
+                    disabled={!size.fits}
+                    title={
+                      size.pages.length > 1 ? "Download all JPEGs as ZIP" : "Download current JPEG"
+                    }
+                    onClick={download}
+                  >
                     <Download />
-                    JPEG
+                    {size.pages.length > 1 ? "JPEGs (ZIP)" : "JPEG"}
                   </button>
                 </div>
               )}
@@ -818,8 +872,7 @@ function App() {
           {modal === "Assembly guide" && (
             <>
               <p>
-                Use this map to match the pieces on your print. Orange dots mark the corners that
-                meet at the center.
+                Match each map to its print. Orange dots mark the corners that meet at the center.
               </p>
               <Page p={p} model={model} guide />
               {instructions(n).map(([title, text], i) => (
@@ -841,8 +894,12 @@ function App() {
               </p>
               <PrintSize project={p} change={change} dialog />
               <p>
-                All six pieces fit on one print. Choose thin matte paper and turn off automatic
-                cropping. The assembly guide stays here in Foldlet.
+                {size.fits &&
+                  (size.pages.length > 1
+                    ? `Print all ${size.pages.length} sheets at the same size.`
+                    : "All six pieces fit on one print.")}{" "}
+                Choose thin matte paper and turn off automatic cropping. The assembly guide stays
+                here in Foldlet.
               </p>
               <Button
                 variant="outline"
@@ -867,7 +924,7 @@ function App() {
               </Button>
               <Button variant="outline" id="download" disabled={!size.fits} onClick={download}>
                 <Download />
-                Download JPEG
+                {size.pages.length > 1 ? "Download JPEGs (ZIP)" : "Download JPEG"}
               </Button>
             </>
           )}
