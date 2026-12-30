@@ -42,10 +42,20 @@ try {
           .join("/"),
       )
       .sort();
+    for (const [i, row] of (await page.locator(".faceKey tbody tr").all()).entries()) {
+      const start = Math.floor(i / 2) * 6;
+      assert.deepEqual(
+        await row.locator("strong").allTextContents(),
+        Array.from(
+          { length: Math.min(6, 3 * n - start) },
+          (_, j) => String(start + j + 1) + (i % 2 ? "′" : ""),
+        ),
+      );
+    }
     const rows = await page
       .locator(".faceKey tbody tr")
       .evaluateAll((rs) =>
-        rs.map((r) => Array.from(r.querySelectorAll("td"), (cell) => cell.textContent)),
+        rs.map((r) => Array.from(r.querySelectorAll("small"), (cell) => cell.textContent)),
       );
     assert.deepEqual(
       rows
@@ -77,10 +87,16 @@ try {
       data.labels
         ?.trim()
         .split(" ")
-        .filter((t) => t.length > 1),
+        .filter((t) => /^A/.test(t)),
       ids,
     );
-    assert.equal(data.backs?.trim() ?? "", n === 3 ? ids.join(" ") : n === 4 ? "A3 A5 A1" : "");
+    assert.deepEqual(
+      data.backs
+        ?.trim()
+        .split(" ")
+        .filter((t) => t.startsWith("A")) ?? [],
+      n === 3 ? ["A3", "A4", "A1", "A2"] : n === 4 ? ["A3", "A5", "A1"] : [],
+    );
     assert.equal(data.pinch?.trim(), "2 4 6");
     assert.deepEqual(data.joins, [true, false, true, false, true, false]);
   }
@@ -119,14 +135,14 @@ try {
       if (i === 1) {
         const copy = text.join(" ");
         assert(!copy.includes("section A"));
-        assert(copy.includes("C3 onto C2"));
-        assert(copy.includes("C5 onto C4"));
-        assert(copy.includes("C1 onto C6"));
+        assert(copy.includes("2 onto 1"));
+        assert(copy.includes("5' onto 4'"));
+        assert(copy.includes("8 onto 7"));
         continue;
       }
       if (i < 3) {
         const copy = text.join(" ");
-        if (i === 0) assert(copy.includes("Front C2 C3 B1 B6 A5 A6"));
+        if (i === 0) assert(copy.includes("Front 1 C2 2 C3 3 B1 4 B6 5 A5 6 A6"));
         assert(
           copy.includes(
             i === 0
@@ -136,7 +152,7 @@ try {
               : "Open Face C",
           ),
         );
-        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "A2 to C2"));
+        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "9' to 1"));
         continue;
       }
       const labels = text.filter((t) => t.startsWith("Print "));
@@ -164,7 +180,7 @@ try {
     );
     const rows = page.locator(".faceKey tbody tr");
     assert.equal(await rows.count(), 4);
-    assert.deepEqual(await rows.first().locator("th,td").allTextContents(), [
+    assert.deepEqual(await rows.first().locator("th,small").allTextContents(), [
       "Front",
       "C2",
       "C3",
@@ -176,12 +192,12 @@ try {
     await checkDiagram(3);
     await checkPairs(3);
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
-    assert(guide.includes("Fold C3 onto C2"));
+    assert(guide.includes("Fold 2 onto 1"));
     if (name === "Folding") {
-      assert(guide.includes("flap attached to C2"));
-      assert(guide.includes("flap between the two photos at A2"));
+      assert(guide.includes("flap attached to 1"));
+      assert(guide.includes("flap between the two photos at 9′"));
       assert(guide.includes("Check both sides before gluing"));
-    } else assert(guide.includes("Tape only A2 and C2"));
+    } else assert(guide.includes("Tape only 9′ and 1"));
     await page.keyboard.press("Escape");
   }
   for (const n of [4, 6] as const) {
@@ -208,11 +224,11 @@ try {
       const text = Array.from(content.matchAll(/<([A-F0-9]+)> Tj/g), (m) =>
         new TextDecoder("windows-1252").decode(Buffer.from(m[1], "hex")),
       ).join(" ");
-      assert(text.includes(n === 4 ? "D4 onto D3" : "B2 under C2"));
-      assert(text.includes("Start at C2"));
+      assert(text.includes(n === 4 ? "4' onto 3'" : "2 under 1"));
+      assert(text.includes("Start at 1"));
       if (name === "Folding") {
-        assert(text.includes(n === 6 ? "Tape A6 to C6" : "Check the chain"));
-        assert(!text.includes("Tape A4"));
+        assert(text.includes(n === 6 ? "Tape 12 to 13" : "Check the chain"));
+        assert(!text.includes("Tape 6 to 7"));
       }
       if (process.env.GUIDE_DIR)
         await file.saveAs(process.env.GUIDE_DIR + "/" + name + "-" + n + "faces.pdf");

@@ -49,7 +49,7 @@ export async function assemblyPdf(project: Project, model: Model) {
   function addPage(heading: string) {
     const page = pdf.addPage(PageSizes.A4);
     function text(s: string, x: number, top: number, size: number, font = body, color = ink) {
-      page.drawText(s, { x, y: height - top, size, font, color });
+      page.drawText(s.replaceAll("′", "'"), { x, y: height - top, size, font, color });
     }
     text("fotoflex", margin, 45, 14, bold, accent);
     text(title, width - margin - body.widthOfTextAtSize(title, 10), 45, 10, body, muted);
@@ -125,7 +125,7 @@ export async function assemblyPdf(project: Project, model: Model) {
       let line = "";
       for (const word of copy.split(" ")) {
         const next = line ? line + " " + word : word;
-        if (body.widthOfTextAtSize(next, 10.5) > inner - 27) {
+        if (body.widthOfTextAtSize(next.replaceAll("′", "'"), 10.5) > inner - 27) {
           text(line, margin + 27, y, 10.5);
           y += 14;
           line = word;
@@ -136,11 +136,15 @@ export async function assemblyPdf(project: Project, model: Model) {
     }
     if (diagram === "pairs") {
       const top = height - margin - 14 - 18 * rows.length;
-      text("Glue each top photo to the one directly below it", margin, top - 5, 12, bold);
+      text("Match each front with the back below it", margin, top - 5, 12, bold);
       rows.forEach((row, i) => {
         const baseline = top + 16 * (i + 1) + 5 * Math.floor(i / 2);
         text(i % 2 ? "Back" : "Front", margin, baseline, 10, bold);
-        row.forEach((id, j) => text(id, margin + 100 + j * 72, baseline, 11));
+        row.forEach(({ number, face }, j) => {
+          const x = margin + 90 + j * 72;
+          text(number, x, baseline, 12, bold);
+          text(face, x + 21, baseline, 8, body, muted);
+        });
       });
     }
     if (diagram === "join") {

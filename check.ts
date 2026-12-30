@@ -1,3 +1,4 @@
+import { flatStrip } from "./src/strip.ts";
 import { six } from "./src/domain.ts";
 import type { State } from "./src/model.ts";
 import type { Tile, Point } from "./src/domain.ts";
@@ -545,13 +546,25 @@ for (const n of [3, 4, 6] as const) {
         );
     }
     const mappedPieces: string[] = [];
+    const chain = flatStrip(n, model.initial);
+    const sides = chain.flatMap(({ id, sign }) => [
+      model.pictures[id * sign],
+      model.pictures[-id * sign],
+    ]);
+
     for (const [i, page] of plan.pages.entries()) {
       sheet(settings, model, 140, true, i);
-      mappedPieces.push(...labels);
+      mappedPieces.push(...labels.filter((_, idx) => idx % 2 === 1));
       assert.deepEqual(
         labels.splice(0),
         geometry(model, n, page).flatMap((strip) =>
-          strip.map(({ pic }) => "ABCDEF"[pic.face] + (((pic.sector + 2) % 6) + 1)),
+          strip.flatMap(({ pic }) => {
+            const index = sides.indexOf(pic);
+            return [
+              String(Math.floor(index / 2) + 1) + (index % 2 ? "′" : ""),
+              "ABCDEF"[pic.face] + (((pic.sector + 2) % 6) + 1),
+            ];
+          }),
         ),
       );
     }

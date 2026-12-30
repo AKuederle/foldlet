@@ -1575,13 +1575,15 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
 
       {steps(prep)}
       <table id="stripMap" className="faceKey">
-        <caption>Glue each top photo to the one directly below it</caption>
+        <caption>Match each front with the back below it</caption>
         <tbody>
           {rows.map((row, i) => (
-            <tr key={row[0]}>
+            <tr key={row[0].number}>
               <th scope="row">{i % 2 ? "Back" : "Front"}</th>
-              {row.map((id) => (
-                <td key={id}>{id}</td>
+              {row.map(({ number, face }) => (
+                <td key={number}>
+                  <strong>{number}</strong> <small>{face}</small>
+                </td>
               ))}
             </tr>
           ))}

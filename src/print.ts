@@ -98,24 +98,6 @@ export const formatGroups = [dm, metric, inch, din, us].map((label) => ({
     .flatMap((f, i) => (f[3] === label ? [i] : []))
     .sort((a, b) => formats[a][2] - formats[b][2] || formats[a][1] - formats[b][1]),
 }));
-function label(
-  c: CanvasRenderingContext2D,
-  s: string,
-  x: number,
-  y: number,
-  size: number,
-  bold = false,
-  center = false,
-) {
-  c.save();
-  c.translate(x, y);
-  c.scale(size / 100, size / 100);
-  c.fillStyle = "#242421";
-  c.textAlign = center ? "center" : "left";
-  c.font = (bold ? "bold " : "") + "100px DM, sans-serif";
-  c.fillText(s, 0, 0);
-  c.restore();
-}
 // Each entry places one connected strip on the triangular lattice.
 // Columns are half edges and rows are triangle heights. Reflect the backs
 // before rotating. The same placements drive the on-screen assembly map.
@@ -593,14 +575,50 @@ export function geometry(model: Model, n: Variant, board: Board = packing(n)): P
     return [{ ...t, pts: winding(cell) === winding(t.pts) ? cell : [a, c, b] }];
   });
 }
-export function panelColor(back: boolean) {
-  return back ? "#ffe5cf" : "white";
+// The front is the side facing up in the unfolded chain. Some packed
+// sections are flipped, so their local "back" flag is not a side identifier.
+export function pieceNumbers(model: Model, n: Variant) {
+  const numbers = new Map<Picture, string>();
+  flatStrip(n, model.initial).forEach(({ id, sign }, i) => {
+    numbers.set(model.pictures[id * sign], String(i + 1));
+    numbers.set(model.pictures[-id * sign], i + 1 + "′");
+  });
+  return numbers;
+}
+export function sideBadge(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  number: string,
+  pic: Picture,
+) {
+  c.save();
+  c.translate(x, y);
+  c.scale(0.001, 0.001);
+  c.beginPath();
+  c.arc(0, 0, 222, 0, Math.PI * 2);
+  c.fillStyle = number.endsWith("′") ? "#ffe5cf" : "white";
+  c.fill();
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillStyle = "#151515";
+  c.font = "bold 164px sans-serif";
+  c.fillText(number, 0, -36);
+  c.fillStyle = "#48433f";
+  c.font = "bold 95px sans-serif";
+  c.fillText(triangleName(pic), 0, 100);
+  c.restore();
 }
 export function triangleName(pic: Picture) {
   return faceLetter(pic.face) + (tileFor(pic.sector) + 1);
 }
-function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
-  strip.forEach(({ order, pts, back, pic }, i) => {
+function drawKey(
+  c: CanvasRenderingContext2D,
+  strip: Piece[],
+  loose: boolean,
+  numbers: Map<Picture, string>,
+) {
+  strip.forEach(({ order, pts, pic }, i) => {
     const [o, l, r] = order.map((v) => pts[v]);
     for (const [a, b, crease] of [
       [l, r, false],
@@ -638,11 +656,7 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
       c.lineWidth = 0.012;
       c.stroke();
     }
-    c.beginPath();
-    c.arc(x, y, 0.205, 0, 2 * Math.PI);
-    c.fillStyle = panelColor(back);
-    c.fill();
-    label(c, triangleName(pic), x, y + 0.064, 0.18, true, true);
+    sideBadge(c, x, y, numbers.get(pic)!, pic);
   });
 }
 function drawFinish(c: CanvasRenderingContext2D, board: Board, strips: Piece[][], scale: number) {
@@ -702,8 +716,10 @@ export function sheet(
   const previewScale = dpi < 200 ? scale : 0;
   for (const strip of strips)
     for (const { pts, pic } of strip) triangle(c, pts, pic, faces, previewScale, 0.7 / scale);
-  if (guide) for (const strip of strips) drawKey(c, strip, project.printStyle === "taping");
-  else drawFinish(c, board, strips, size.scale);
+  if (guide) {
+    const numbers = pieceNumbers(model, n);
+    for (const strip of strips) drawKey(c, strip, project.printStyle === "taping", numbers);
+  } else drawFinish(c, board, strips, size.scale);
   if ("flap" in board && board.flap) {
     const [a, ...rest] = board.flap.pts;
     c.beginPath();

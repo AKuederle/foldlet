@@ -316,3 +316,13 @@ dialog:has(#stripMap) > .between {
 .faceKey tr:nth-child(even) {
   border-bottom: 1px solid var(--line);
 }
+
+.faceKey small {
+  color: #56534e;
+  font-size: 0.75em;
+}
+@media (max-width: 440px) {
+  .faceKey small {
+    display: block;
+  }
+}
