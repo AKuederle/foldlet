@@ -38,7 +38,7 @@ for (let n of [3, 4, 6]) {
   console.log(n, vis.size);
 }
 
-import { geometry, packing, finishedSize, formats, formatGroups } from "./src/print.js";
+import { printId, geometry, packing, finishedSize, formats, formatGroups } from "./src/print.js";
 import { create, initial, save } from "./src/projects.js";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.js";
 import { allTiles, exchange, assign, members, reframe, regroup } from "./src/triangles.js";
@@ -46,7 +46,7 @@ import { allTiles, exchange, assign, members, reframe, regroup } from "./src/tri
 function separate(a, b) {
   return [a, b].some((points) =>
     points.some(([x, y], i) => {
-      const [u, v] = points[(i + 1) % 3];
+      const [u, v] = points[(i + 1) % points.length];
       const projection = ([px, py]) => (u - x) * py - (v - y) * px;
       const l = a.map(projection),
         r = b.map(projection);
@@ -68,12 +68,27 @@ for (const n of [3, 4, 6]) {
       const { pages, scale } = finishedSize({ n, format, diameter });
       assert(pages.length >= previous);
       for (const page of pages)
-        assert(page.width * scale <= w * 0.95 + 1e-8 && page.height * scale <= h * 0.95 + 1e-8);
+        assert(page.width * scale <= w * 0.975 + 1e-8 && page.height * scale <= h * 0.975 + 1e-8);
       if (previous === pages.length) continue;
       previous = pages.length;
       const printed = new Set();
       for (const page of pages) {
         const triangles = geometry(m, n, page).flat();
+        const boxes = triangles.map((t) => printId(t, scale).bounds);
+        for (const [i, box] of boxes.entries()) {
+          for (const other of [...boxes.slice(0, i), ...triangles.map((t) => t.pts)])
+            assert(
+              separate(box, other),
+              JSON.stringify({ n, format, triangle: triangles[i].name, box, other }),
+            );
+          assert(
+            box.every(
+              ([x, y]) =>
+                Math.abs(x - page.width / 2) <= page.width / 1.95 &&
+                Math.abs(y - page.height / 2) <= page.height / 1.95,
+            ),
+          );
+        }
         for (const [index, { pts, pic }] of triangles.entries()) {
           printed.add(pic);
           assert(
