@@ -1,32 +1,68 @@
 # Foldlet
 
-[Open Foldlet](https://akuederle.github.io/foldlet/)
+Turn your photos into a **hexaflexagon**, a paper hexagon that folds open to reveal hidden pictures. Design three, four, or six faces in your browser, try the folds in 3D, and print the pieces at home or at a photo lab.
 
-Create 3-, 4- and 6-face photo hexaflexagons. Select the project name to create or rename a project. The first 3, 4 or 6 faces are used for printing and 3D preview. All other faces stay editable. On mobile, swipe the face strip to browse and tap **+** to add a blank face just below the active set. Open **…** next to **Faces** to switch variants, drag faces into order or add another face. Swipe left on a row or choose its **…** menu to reveal the trash button. Tap the trash button to delete the face immediately. Its photos stay in the library. Tap **Undo** in the notification to restore it. Remaining faces move up, and blank faces fill any required slots. You can also use Alt + Up or Down on a face.
+**[Open Foldlet](https://akuederle.github.io/foldlet/)** · No account required. Your photos stay on your device.
 
-Each face has six triangles. Hold a triangle or Shift-click it, then choose additional triangles or **Select all**. Choose **Select photo** to crop one image across the selection. Grouped thumbnails share a border. **Ungroup** preserves each crop. Select the triangles again and choose **Group** to restore a shared crop. If the photos or crops differ, preview the first selected photo across the group and confirm or cancel. To exchange individual triangles, choose **Swap** and tap the destination, including on another face.
+![Foldlet showing a mountain lake across six triangles, with the faces on the left and project photos on the right](docs/editor.jpg)
 
-**Add photos** saves images to the project without placing them. The folder button opens **Project photos**. Tap a thumbnail to view the original and see which faces use it. Deleting a project photo permanently clears its triangles, including those on inactive faces. The original file on your device stays intact. **Open device folder** lets you browse more photos.
+## Try a fold
 
-On mobile, tap an empty triangle to choose a device photo, reuse a project photo, or copy a triangle from another face. On desktop, add files to the photo library or open a folder, then drag a new photo onto the canvas or click a library photo to fill the selection. Folder photos are temporary until placed.
+The sample project is ready to fold. Open **3D preview** and choose **Flip over** to see the back. Flip it back, then choose **Fold forward** to reveal a third picture. Drag the hexagon to see how the triangles meet.
 
-Choose **Edit** to adjust the photo inside the bright cutout. Drag to pan, pinch to zoom and twist to rotate, or use the sliders. **Done** saves the edit as one undo step. Undo and redo apply to the current session.
+## Make your own
 
-The preview supports the standard pinch flex and its inverse from either available set of alternating corners. Drag to tilt and flip to inspect the underside. Different paths can reveal the same wedges in a different arrangement. The preview represents ideal paper hinges and does not model thickness or collision.
+1. **Choose your faces.** In **Design**, open **…** beside **Faces**. Pick a variant and drag the faces into order. The first 3, 4, or 6 appear in the preview and on the printout. You can keep editing the gray faces and move them back into the active set later.
+2. **Add your photos.** Choose **Add photos** to build a project library. Select a sample face and choose **Replace** to use your own picture. Choose **Edit** to pan, zoom, and rotate it inside the cutout.
+3. **Mix pictures on a face.** Choose **Ungroup** to edit triangles individually. To span several triangles with one picture, long-press or Shift-click a triangle, select the others, then choose **Select photo**. Use **Select all** for a whole face.
+4. **Check the folds.** Try different paths in **3D preview**. The same triangles can meet in a different order, so check where important details land before printing.
 
-Foldlet selects the fewest sheets from the available layouts that keep all six strips intact. Match the small IDs beside the triangles to the assembly map before trimming them off. Primed IDs identify the backs. Multi-sheet exports use a single PDF or a ZIP of numbered JPEGs. The default photo size is 4×6 inches. The size menu groups metric and inch photo prints, DIN and North American paper, and the fixed image sizes listed for [dm Germany instant prints](https://foto.dm.de/im-dm-markt/sofortfotos.html) and [lab prints](https://foto.dm.de/fotos/fotoabzuege.html). The dm presets use nominal image areas. The kiosk adds a white border to 10×10 and 13×18 cm prints. Set the finished diameter in millimeters from corner to opposite corner, or use **Fit** for the largest size that fits the sheet. Each project remembers this choice. Print uncropped at actual size (100%) on thin, flexible paper. Keep the online Assembly guide open to match each front to its back, crease and tape the sections.
+## Print and assemble
 
-Projects and settings use the `foldlet.workspace` key in localStorage. Imported images are copied into the `photos` store of the `foldlet` IndexedDB database. No images are uploaded. Projects belong to this browser and origin. Clearing site data removes them.
+In **Print**, choose a paper or photo size. The finished diameter runs from one corner of the hexagon to the opposite corner. Choose **Fit** for the largest size on one sheet, or enter a diameter in millimeters. For larger designs, Foldlet distributes the strips across multiple sheets.
 
-## Development
+- **Home printer** — Choose **Print / Save PDF**. Print one-sided at **100%** on thin, flexible paper. Turn off scaling, headers, and footers.
+- **Photo lab** — Download the **JPEG** or unzip **JPEGs (ZIP)** for multiple prints. Order the matching size with cropping turned off. The size menu includes presets for [dm instant prints](https://foto.dm.de/im-dm-markt/sofortfotos.html) and [dm lab prints](https://foto.dm.de/fotos/fotoabzuege.html).
 
-Use Node 24, npm ci, npm run dev, npm test and npm run build. Vite+ emits a static dist directory. The Publish Foldlet workflow tests and builds main, then publishes dist using GitHub Pages Actions. Hash routing keeps deep links on static hosting.
+**Before cutting**, open the **Assembly guide** in Foldlet. Match the small numbers beside the triangles to the map while the labels are still attached. A prime mark (′) identifies a back. The orange dots on the map show which corners meet at the center. Follow the guide to crease and join the pieces.
 
-For editor interaction tests, install Chromium with `npx playwright install chromium`, run `npm run build` and `npm run preview`, then run `node editor.test.mjs`, `node faces.test.mjs`, `node preview.test.mjs` and `node routing.test.mjs` in another terminal. Pass the preview URL as an argument if the port differs from 4173.
+## Where projects are saved
+
+Open the project name in the top bar to create, rename, or switch projects. Foldlet saves projects and settings in localStorage and imported photos in IndexedDB. They belong to the browser profile and site address you used. Clearing site data removes them.
+
+Deleting a face keeps its photos in the library. Deleting a photo from the library clears every triangle that uses it, including on inactive faces. Your original file stays on your device.
+
+## Run locally
+
+Foldlet is a client-side React app built with TanStack Router and Vite+. Use Node.js 24 and npm.
+
+```sh
+npm ci
+npm run dev
+```
+
+Run `npm test` for the model checks. To run the browser tests, start a production preview.
+
+```sh
+npx playwright install chromium
+npm run build
+npm run preview
+```
+
+In a second terminal, run the following commands. If the preview uses a port other than 4173, pass its URL as an argument to each script.
+
+```sh
+node editor.test.mjs
+node faces.test.mjs
+node preview.test.mjs
+node routing.test.mjs
+```
+
+The build produces a static `dist/` directory. Hash routing lets you host it without server-side redirects. The [GitHub Pages workflow](.github/workflows/pages.yml) tests, builds, and publishes pushes to `main`.
 
 ## References
 
 - [Think Maths construction guide](https://think-maths.co.uk/wp-content/uploads/2023/03/hexaflexagons.pdf)
 - [Robin Moseley’s trihexaflexagon](https://flexagon.net/flexagons/trihexaflexagon.pdf)
-- [Scott Sherman’s Flexagonator](https://github.com/loki3/flexagonator) for pat notation and pinch transformations. See the bundled MIT license.
+- [Scott Sherman’s Flexagonator](https://github.com/loki3/flexagonator) for pat notation and pinch transformations. See the [bundled MIT license](public/flexagonator-license.txt).
 - Sample photos from Unsplash — [lake](https://images.unsplash.com/photo-1501785888041-af3ef285b470), [desert](https://images.unsplash.com/photo-1509316785289-025f5b846b35), [coast](https://images.unsplash.com/photo-1473116763249-2faaef81ccda), [alpine](https://images.unsplash.com/photo-1470770841072-f978cf4d019e), [forest](https://images.unsplash.com/photo-1441974231531-c6227db76b6e), [peak](https://images.unsplash.com/photo-1464822759023-fed622ff2c3b).
