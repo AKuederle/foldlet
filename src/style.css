@@ -1517,3 +1517,127 @@ dialog:has(.options) {
     padding-block: 2px;
   }
 }
+.multiBar,
+.tileGroup,
+.tileSingle,
+.localPhoto,
+.reuse {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.multiBar {
+  background: white;
+  border-radius: 32px;
+  padding: 4px 5px;
+  box-shadow: 0 2px 12px #2426221a;
+  font-size: 13px;
+}
+.multiBar button {
+  border-radius: 24px;
+  min-height: 44px;
+}
+.multiBar button.primary,
+.localPhoto {
+  background: var(--accent);
+  color: white;
+}
+.tileGroup {
+  outline: 2px solid #ef8f5a;
+  outline-offset: 3px;
+  border-radius: 10px;
+  gap: 2px;
+}
+.tileGroup button[aria-pressed="true"] {
+  outline-offset: -2px;
+}
+.tiles button:has(> svg) {
+  border: 1px dashed #b6b5b2;
+  color: #767572;
+}
+.localPhoto {
+  position: relative;
+  cursor: pointer;
+  padding: 15px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+.localPhoto input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.localPhoto:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.reuse {
+  justify-content: start;
+  flex-wrap: wrap;
+}
+#body .reuse button {
+  padding: 0;
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+}
+#body .reuse canvas {
+  width: 64px;
+  height: 64px;
+}
+.reuse span {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  background: #000a;
+  border-radius: 50%;
+  width: 20px;
+  color: white;
+}
+@media (max-width: 680px) {
+  .sourcePicker[open] {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+  .editor:has(.multiBar) .cropArea {
+    min-height: 0;
+  }
+}
+.sourcePicker h3 {
+  margin: 22px 0 9px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.sourcePicker .reuse {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  gap: 10px;
+}
+#body .reuse button {
+  display: block;
+  width: 100%;
+  border-radius: 11px;
+}
+#body .reuse canvas {
+  width: 100%;
+  height: auto;
+}
+@media (max-width: 365px) {
+  .editor:has(.tiles) .floating strong {
+    font-size: 11px;
+  }
+  .editor:has(.tiles) .floating {
+    gap: 4px;
+    padding-left: 9px;
+  }
+  .editor:has(.tiles) .floating button {
+    font-size: 12px;
+  }
+}

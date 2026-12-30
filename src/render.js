@@ -7,7 +7,19 @@ export const tileFor = (sector) => (sector + 2) % 6;
 export function wedgeAt({ x, y }) {
   return tileFor((Math.floor((Math.atan2(y, x) * 3) / Math.PI) + 6) % 6);
 }
+function vertices(i) {
+  const s = sectorFor(i);
+  return [[0, 0], point(s), point(s + 1)];
+}
 export function centerOf(tile) {
+  if (Array.isArray(tile)) {
+    const pts = tile.flatMap(vertices);
+    const mid = (d) => {
+      const values = pts.map((p) => p[d]);
+      return (Math.min(...values) + Math.max(...values)) / 2;
+    };
+    return { x: mid(0), y: mid(1) };
+  }
   if (tile == null) return { x: 0, y: 0 };
   const s = sectorFor(tile),
     a = point(s),
@@ -16,9 +28,11 @@ export function centerOf(tile) {
 }
 export function outline(tile) {
   if (tile == null) return Array.from({ length: 6 }, (_, i) => point(i));
-  const i = sectorFor(tile),
-    c = centerOf(tile);
-  return [[0, 0], point(i), point(i + 1)].map(([x, y]) => [x - c.x, y - c.y]);
+  const c = centerOf(tile);
+  return (Array.isArray(tile) ? tile.flatMap(vertices) : vertices(tile)).map(([x, y]) => [
+    x - c.x,
+    y - c.y,
+  ]);
 }
 // Project cutout corners onto the rotated photo axes. The center must stay
 // within both intervals so even the sharpest corner is covered.
@@ -59,6 +73,11 @@ export function drawPhoto(c, f, tile) {
 function paint(c, face, sector) {
   const tile = face.split ? tileFor(sector) : null;
   const f = tile == null ? face : face.tiles[tile];
+  if (f.empty) {
+    c.fillStyle = "#ecebe7";
+    c.fillRect(-2, -2, 4, 4);
+    return;
+  }
   const center = centerOf(tile);
   c.save();
   c.translate(center.x, center.y);
@@ -85,7 +104,18 @@ export function triangle(c, pts, pic, faces) {
   paint(c, faces[pic.face], pic.sector);
   c.restore();
 }
-export function draw(canvas, f, thumb = false) {
+export function draw(canvas, f, thumb = false, wedge) {
+  if (wedge != null) {
+    const c = canvas.getContext("2d"),
+      s = canvas.width;
+    c.setTransform(s, 0, 0, s, s / 2, s / 2);
+    drawPhoto(c, f, wedge);
+    path(c, outline(wedge));
+    c.rect(-1, -1, 2, 2);
+    c.fillStyle = "#10101288";
+    c.fill("evenodd");
+    return;
+  }
   const c = canvas.getContext("2d"),
     s = canvas.width / (thumb ? 1.66 : 2);
   c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
@@ -115,21 +145,53 @@ export function draw(canvas, f, thumb = false) {
     c.stroke();
     c.restore();
   }
-  if (f.split) {
-    const i = sectorFor(f.selected);
-    path(c, [[0, 0], point(i), point(i + 1)]);
-    c.save();
-    c.clip();
-    for (const [color, width] of [
-      ["white", 0.038],
-      ["#f55328", 0.024],
-    ]) {
-      c.strokeStyle = color;
-      c.lineWidth = width;
-      c.stroke();
+  if (f.split)
+    for (let j = 0; j < 6; j++) {
+      const i = sectorFor(j);
+      const selected = f.highlight ?? [f.selected];
+      const active = selected.includes(j);
+      const [x, y] = point(i),
+        [u, v] = point(i + 1);
+      if (f.tiles[j].empty || f.selecting) {
+        c.save();
+        c.translate((x + u) / 3, (y + v) / 3);
+        c.beginPath();
+        c.arc(0, 0, 0.098, 0, Math.PI * 2);
+        c.fillStyle = active && f.selecting ? "#f55328" : "#ffffffeb";
+        c.fill();
+        c.lineWidth = 0.014;
+        c.strokeStyle = active && f.selecting ? "white" : "#595954";
+        c.beginPath();
+        if (f.selecting) {
+          if (active) {
+            c.moveTo(-0.048, 0);
+            c.lineTo(-0.012, 0.036);
+            c.lineTo(0.05, -0.034);
+          } else c.arc(0, 0, 0.065, 0, Math.PI * 2);
+        } else {
+          c.moveTo(-0.045, 0);
+          c.lineTo(0.045, 0);
+          c.moveTo(0, -0.045);
+          c.lineTo(0, 0.045);
+        }
+        c.stroke();
+        c.restore();
+      }
+      if (!active) continue;
+
+      path(c, [[0, 0], point(i), point(i + 1)]);
+      c.save();
+      c.clip();
+      for (const [color, width] of [
+        ["white", 0.038],
+        ["#f55328", 0.024],
+      ]) {
+        c.strokeStyle = color;
+        c.lineWidth = width;
+        c.stroke();
+      }
+      c.restore();
     }
-    c.restore();
-  }
 }
 // Orthographic projection. Adjacent unit spokes keep a dot product of 1/2
 // throughout a pinch, so every panel remains an equilateral triangle.

@@ -42,7 +42,7 @@ import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 import { create, decode, initial, reset, save, restoreFaces } from "./projects";
-import { layout, exchange } from "./triangles";
+import { layout, exchange, members, reframe, assign, transfer } from "./triangles";
 import { useHistory } from "./useHistory";
 import { useCrop } from "./useCrop";
 import { crop, draw, centerOf, wedgeAt } from "./render";
@@ -62,11 +62,11 @@ const router = createRouter({
 });
 createRoot(document.getElementById("root")).render(<RouterProvider router={router} />);
 
-function Photo({ face, thumb = false, ...props }) {
+function Photo({ face, thumb = false, wedge, ...props }) {
   const ref = useRef();
   useLayoutEffect(() => {
-    draw(ref.current, face, thumb);
-  }, [face, thumb]);
+    draw(ref.current, face, thumb, wedge);
+  }, [face, thumb, wedge]);
   return <canvas ref={ref} width={thumb ? 144 : 1600} height={thumb ? 144 : 1386} {...props} />;
 }
 function Page({ p, model, guide = false }) {
@@ -107,12 +107,16 @@ function App() {
   const [projects, store] = useState(initial),
     [modal, show] = useState(""),
     [pending, setPending] = useState(null),
+    [selection, setSelection] = useState(null),
+    [draft, setDraft] = useState(null),
+    [targets, setTargets] = useState([]),
     [hover, setHover] = useState(null),
     [folder, setFolder] = useState([]);
   const files = useRef(),
     directory = useRef(),
     slot = useRef(),
     hold = useRef(),
+    tapped = useRef(),
     dragTile = useRef(),
     source = useRef(),
     dialog = useRef(),
@@ -121,7 +125,13 @@ function App() {
     { faces, n, index, format } = p,
     face = faces[index],
     tile = face.split ? face.selected : null,
-    f = face.split ? face.tiles[tile] : face,
+    active = face.split ? members(face, tile) : [],
+    region = active.length > 1 ? active : tile,
+    f = face.split
+      ? active.length > 1 && face.tiles[tile].img
+        ? reframe(face.tiles[tile], tile, active)
+        : face.tiles[tile]
+      : face,
     model = useMemo(() => design(n), [n]),
     size = finishedSize(p),
     ready = faces.every((x) => x.img);
@@ -160,24 +170,44 @@ function App() {
     }
     if (face.split && i !== tile) updateFace({ ...face, selected: i }, null, false);
   }
+  useEffect(() => {
+    setSelection(null);
+    setDraft(null);
+    setTargets([]);
+  }, [index, mode, p.id, face.split]);
+  function choose(indices) {
+    setTargets(indices);
+    show("Select photo");
+  }
+  function tap(i) {
+    if (i == null) return;
+    if (selection) {
+      setSelection(selection.includes(i) ? selection.filter((j) => j !== i) : [...selection, i]);
+    } else {
+      selectTile(i);
+      if (!swapFrom && face.tiles[i].empty) choose([i]);
+    }
+  }
   function edit(patch, group) {
+    if (f.empty || selection) return;
     setPending(null);
     const next = { ...f, ...patch };
-    const { x, y } = crop(next, tile);
+    const { x, y } = crop(next, region);
     const updated = { ...next, x, y };
-    updateFace(face.split ? { ...face, tiles: face.tiles.with(tile, updated) } : updated, group);
+    updateFace(face.split ? { ...assign(face, active, updated), selected: tile } : updated, group);
   }
-  const maxZoom = face.split ? 700 : 350;
+  const maxZoom = Math.max(face.split && active.length <= 1 ? 700 : 350, Math.ceil(f.zoom));
   const handlers = useCrop(
     f,
     edit,
-    ready && mode === 0 && !swapFrom && !modal,
-    centerOf(tile),
+    ready && mode === 0 && !swapFrom && !modal && !selection,
+    centerOf(region),
     (pos) => selectTile(wedgeAt(pos)),
     maxZoom,
   );
   function openEditor() {
-    show("photo");
+    if (f.empty) choose([tile]);
+    else show("photo");
   }
   function cancelHold() {
     clearTimeout(hold.current?.timer);
@@ -189,18 +219,23 @@ function App() {
       ...events,
       onContextMenu: (e) => e.preventDefault(),
       onPointerDown(e) {
+        tapped.current = null;
         events.onPointerDown(e);
         if (hold.current || !e.isPrimary || e.button !== 0) {
           cancelHold();
           return;
         }
+        const target = i ?? tileAt(e);
         hold.current = {
+          target,
           x: e.clientX,
           y: e.clientY,
           timer: setTimeout(() => {
-            if (i != null) selectTile(i);
-            dragTile.current = null;
-            openEditor();
+            cancelHold();
+            if (face.split && target != null) {
+              dragTile.current = { moved: true };
+              setSelection([target]);
+            } else openEditor();
           }, 480),
         };
       },
@@ -212,8 +247,15 @@ function App() {
         events.onPointerMove(e);
       },
       onPointerUp(e) {
+        if (i == null && face.split && hold.current && face.tiles[hold.current.target]?.empty)
+          tapped.current = hold.current.target;
         cancelHold();
         events.onPointerUp(e);
+      },
+      onClick(e) {
+        if (tapped.current != null) choose([tapped.current]);
+        tapped.current = null;
+        events.onClick?.(e);
       },
       onPointerCancel(e) {
         cancelHold();
@@ -261,7 +303,7 @@ function App() {
         dragTile.current = null;
       },
       onClick(e) {
-        if (!e.detail || !dragTile.current?.moved) selectTile(i);
+        if (!e.detail || !dragTile.current?.moved) tap(i);
         dragTile.current = null;
       },
     };
@@ -661,80 +703,185 @@ function App() {
                       <div id="object">
                         <Photo
                           id="hex"
-                          face={hover == null ? face : { ...face, selected: hover }}
+                          face={
+                            face.split
+                              ? {
+                                  ...face,
+                                  highlight: selection ?? (hover == null ? active : [hover]),
+                                  selecting: !!selection,
+                                }
+                              : face
+                          }
                           tabIndex={0}
-                          aria-label="Drag to reposition. Pinch or scroll to zoom. Arrow keys move the photo."
-                          {...(swapFrom
+                          aria-label="Drag to reposition. Hold a triangle to select multiple. Pinch or scroll to zoom."
+                          {...(selection
                             ? {
-                                onClick: (e) => {
-                                  const target = tileAt(e);
-                                  if (face.split && target != null) swapTiles(swapFrom, target);
+                                onPointerDown: (e) => {
+                                  if (e.isPrimary) tap(tileAt(e));
                                 },
+                                onContextMenu: (e) => e.preventDefault(),
                               }
-                            : withHold(handlers))}
+                            : swapFrom
+                              ? {
+                                  onClick: (e) => {
+                                    const target = tileAt(e);
+                                    if (face.split && target != null) swapTiles(swapFrom, target);
+                                  },
+                                }
+                              : withHold(handlers))}
                         />
                       </div>
                       <button className="glass next" title="Next face" onClick={() => step(1)}>
                         <ChevronRight />
                       </button>
-                      <div className="floating glass">
-                        {swapFrom ? (
-                          <>
-                            <strong role="status">
-                              {face.split ? "Tap a destination triangle" : "Choose a triangle face"}
-                            </strong>
-                            <button onClick={() => setPending(null)}>
-                              <X />
-                              Cancel
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <strong aria-live="polite">
-                              Face {index + 1}
-                              {face.split ? " · T" + (tile + 1) : " of " + n}
-                            </strong>
-                            <button onClick={openEditor} title="Edit photo" aria-label="Edit photo">
-                              <Crop /> <span>Crop</span>
-                            </button>
-                            {face.split && (
-                              <button
-                                onClick={() => setPending({ index, tile, id: p.id })}
-                                title="Swap selected triangle"
-                              >
-                                <ArrowLeftRight />
-                                Swap
+                      {!selection && (
+                        <div className="floating glass">
+                          {swapFrom ? (
+                            <>
+                              <strong role="status">
+                                {face.split
+                                  ? "Tap a destination triangle"
+                                  : "Choose a triangle face"}
+                              </strong>
+                              <button onClick={() => setPending(null)}>
+                                <X />
+                                Cancel
                               </button>
-                            )}
-                            <button onClick={() => pick(index)} title="Replace selected photo">
-                              <ImageUp />
-                              Replace
-                            </button>
-                          </>
-                        )}
-                      </div>
+                            </>
+                          ) : (
+                            <>
+                              <strong aria-live="polite">
+                                Face {index + 1}
+                                {face.split
+                                  ? active.length > 1
+                                    ? " · " + active.length + " tiles"
+                                    : " · T" + (tile + 1)
+                                  : " of " + n}
+                              </strong>
+                              {f.empty ? (
+                                <>
+                                  {faces
+                                    .slice(0, n)
+                                    .some((a) => a.split && a.tiles.some((t) => !t.empty)) && (
+                                    <button
+                                      onClick={() => setPending({ index, tile, id: p.id })}
+                                      title="Swap selected triangle"
+                                    >
+                                      <ArrowLeftRight />
+                                      Swap
+                                    </button>
+                                  )}
+                                  <button onClick={() => choose([tile])}>
+                                    <ImagePlus />
+                                    Select photo
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    onClick={openEditor}
+                                    title="Edit photo"
+                                    aria-label="Edit photo"
+                                  >
+                                    <Crop /> <span>Crop</span>
+                                  </button>
+                                  {face.split && active.length === 1 && (
+                                    <button
+                                      onClick={() => setPending({ index, tile, id: p.id })}
+                                      title="Swap selected triangle"
+                                    >
+                                      <ArrowLeftRight />
+                                      Swap
+                                    </button>
+                                  )}
+                                  {active.length > 1 && (
+                                    <button
+                                      onClick={() =>
+                                        updateFace({
+                                          ...face,
+                                          tiles: face.tiles.map((t, i) =>
+                                            active.includes(i) ? { ...t, group: undefined } : t,
+                                          ),
+                                        })
+                                      }
+                                    >
+                                      Ungroup
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => (face.split ? choose(active) : pick(index))}
+                                    title="Replace selected photo"
+                                  >
+                                    <ImageUp />
+                                    Replace
+                                  </button>
+                                </>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
+                    {selection && (
+                      <div className="multiBar">
+                        <button aria-label="Cancel selection" onClick={() => setSelection(null)}>
+                          <X />
+                        </button>
+                        <strong>{selection.length} selected</strong>
+                        <button
+                          className="primary"
+                          disabled={!selection.length}
+                          onClick={() => choose(selection)}
+                        >
+                          <ImagePlus />
+                          Select photo
+                        </button>
+                      </div>
+                    )}
                     {face.split && (
                       <div className="tiles" aria-label="Triangles" role="group">
-                        {face.tiles.map((t, i) => (
-                          <button
-                            key={i}
-                            title={"Triangle " + (i + 1) + " · " + t.name}
-                            aria-label={"Triangle " + (i + 1)}
-                            aria-pressed={tile === i}
-                            data-tile={i}
-                            {...(swapFrom ? tileEvents(i) : withHold(tileEvents(i), i))}
-                          >
-                            <Photo face={t} thumb />
-                            <span>{i + 1}</span>
-                          </button>
-                        ))}
+                        {face.tiles.map((t, i) => {
+                          const ids = members(face, i);
+                          if (i !== ids[0]) return null;
+                          return (
+                            <div key={i} className={ids.length > 1 ? "tileGroup" : "tileSingle"}>
+                              {ids.map((j) => (
+                                <button
+                                  key={j}
+                                  title={"Triangle " + (j + 1)}
+                                  aria-label={"Triangle " + (j + 1)}
+                                  aria-pressed={(selection ?? active).includes(j)}
+                                  data-tile={j}
+                                  {...(selection
+                                    ? {
+                                        onPointerDown: (e) => {
+                                          if (e.isPrimary) tap(j);
+                                        },
+                                        onClick: (e) => {
+                                          if (!e.detail) tap(j);
+                                        },
+                                      }
+                                    : swapFrom
+                                      ? tileEvents(j)
+                                      : withHold(tileEvents(j), j))}
+                                >
+                                  {face.tiles[j].empty ? (
+                                    <Plus />
+                                  ) : (
+                                    <Photo face={face.tiles[j]} thumb wedge={j} />
+                                  )}
+                                  <span>{j + 1}</span>
+                                </button>
+                              ))}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                     <span id="hint">
                       <Move />
                       {face.split
-                        ? "Hold a triangle to edit · Drag thumbnails to swap"
+                        ? "Hold to select multiple · Drag thumbnails to swap"
                         : "Hold to edit · Drag to move · Pinch to zoom"}
                     </span>
                   </div>
@@ -761,18 +908,30 @@ function App() {
       </main>
       {modal === "photo" && (
         <PhotoEditor
-          photo={f}
-          tile={tile}
+          photo={draft ?? f}
+          tile={draft ? (targets.length > 1 ? targets : targets[0]) : region}
           index={index}
-          max={maxZoom}
-          close={() => show("")}
-          save={(draft) => {
-            edit(draft);
+          max={draft ? (targets.length > 1 ? 350 : 700) : Math.max(maxZoom, Math.ceil(f.zoom))}
+          close={() => {
+            show(draft ? "Select photo" : "");
+            setDraft(null);
+          }}
+          save={(updated) => {
+            if (draft) {
+              updateFace(assign(face, targets, updated));
+              setSelection(null);
+              setDraft(null);
+            } else edit(updated);
             show("");
           }}
         />
       )}
-      <dialog ref={dialog} onCancel={() => show("")} aria-label={modal}>
+      <dialog
+        className={modal === "Select photo" ? "sourcePicker" : ""}
+        ref={dialog}
+        onCancel={() => show("")}
+        aria-label={modal}
+      >
         <div className="between">
           <h2>{modal}</h2>
           <button title="Close" onClick={() => show("")}>
@@ -780,6 +939,92 @@ function App() {
           </button>
         </div>
         <div id="body">
+          {modal === "Select photo" && (
+            <>
+              <p>
+                Face {index + 1} · {targets.length === 1 ? "Triangle" : "Triangles"}{" "}
+                {targets.map((i) => i + 1).join(", ")}
+              </p>
+              <label className="localPhoto">
+                <ImagePlus />
+                Choose from device
+                <input
+                  type="file"
+                  accept="image/*"
+                  aria-label="Choose from device"
+                  onChange={async (e) => {
+                    const file = e.target.files[0];
+                    if (!file) return;
+                    e.target.value = "";
+                    try {
+                      const photo = await decode(
+                        { ...reset, id: crypto.randomUUID(), name: file.name },
+                        file,
+                      );
+                      if (
+                        !dialog.current?.open ||
+                        !dialog.current.classList.contains("sourcePicker")
+                      )
+                        return;
+                      setDraft(photo);
+                      show("photo");
+                    } catch {
+                      toast.error("Could not open this photo. Try another image.");
+                    }
+                  }}
+                />
+              </label>
+              <h3>Project photos</h3>
+              <div className="reuse">
+                {[
+                  ...new Map(
+                    faces
+                      .slice(0, n)
+                      .flatMap((a) => [a, ...(a.tiles ?? [])])
+                      .filter((t) => !t.empty)
+                      .map((t) => [t.id ?? t.name, t]),
+                  ).values(),
+                ].map(({ img, name, id }) => (
+                  <button
+                    key={id ?? name}
+                    aria-label={"Use " + name}
+                    onClick={() => {
+                      setDraft({ img, name, id, ...reset });
+                      show("photo");
+                    }}
+                  >
+                    <Photo face={{ img, ...reset }} thumb />
+                  </button>
+                ))}
+              </div>
+              {faces.slice(0, n).map((other, j) => {
+                if (j === index || !other.tiles?.some((t) => !t.empty)) return null;
+                return (
+                  <div key={j}>
+                    <h3>From Face {j + 1}</h3>
+                    <div className="reuse">
+                      {other.tiles.map((t, k) =>
+                        t.empty ? null : (
+                          <button
+                            key={k}
+                            aria-label={`Copy face ${j + 1} triangle ${k + 1}`}
+                            onClick={() => {
+                              const source = transfer(t, k, targets[0]);
+                              setDraft(targets.length === 1 ? source : { ...source, ...reset });
+                              show("photo");
+                            }}
+                          >
+                            <Photo face={t} thumb wedge={k} />
+                            <span>{k + 1}</span>
+                          </button>
+                        ),
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          )}
           {modal === "Face options" && (
             <div className="options">
               <p>Layout for Face {index + 1}</p>
@@ -789,7 +1034,21 @@ function App() {
                     key={String(split)}
                     aria-pressed={!!face.split === split}
                     onClick={() => {
-                      if (!!face.split !== split) updateFace(layout(face, split));
+                      if (!!face.split !== split) {
+                        const next = layout(face, split);
+                        if (
+                          split &&
+                          !face.tiles &&
+                          !face.id &&
+                          face.zoom === 100 &&
+                          !face.r &&
+                          face.flip === 1 &&
+                          !face.x &&
+                          !face.y
+                        )
+                          next.tiles = next.tiles.map((t) => ({ ...t, empty: true }));
+                        updateFace(next);
+                      }
                       show("");
                       go(0);
                     }}
@@ -800,8 +1059,8 @@ function App() {
                 ))}
               </div>
               <p>
-                Use one photo across the face or a separate photo in each triangle. Both layouts
-                keep their edits.
+                Tap an empty triangle to choose a photo. Hold a triangle to select several for one
+                photo. Both layouts keep their edits.
               </p>
               <button
                 onClick={() => {

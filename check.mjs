@@ -40,7 +40,7 @@ for (let n of [3, 4, 6]) {
 
 import { geometry, packing, finishedSize, formats } from "./src/print.js";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.js";
-import { layout, exchange } from "./src/triangles.js";
+import { layout, exchange, assign, members, reframe } from "./src/triangles.js";
 
 function separate(a, b) {
   return [a, b].some((points) =>
@@ -147,3 +147,17 @@ for (const flip of [-1, 1])
       assert(Math.hypot(piece.x + c.x - whole.x, piece.y + c.y - whole.y) < 1e-8);
     }
   }
+
+// Any subset of wedges can share a crop, including disconnected selections.
+for (let mask = 1; mask < 64; mask++) {
+  const ids = Array.from({ length: 6 }, (_, i) => i).filter((i) => mask & (1 << i));
+  if (ids.length === 1) continue;
+  const photo = { ...original, img: { width: 800, height: 1350 }, r: 0.43 };
+  const grouped = assign(split, ids, photo);
+  const frame = crop(photo, ids);
+  for (const i of ids) {
+    assert.deepEqual(members(grouped, i), ids);
+    const restored = crop(reframe(grouped.tiles[i], i, ids), ids);
+    assert(Math.hypot(restored.x - frame.x, restored.y - frame.y, restored.w - frame.w) < 1e-8);
+  }
+}

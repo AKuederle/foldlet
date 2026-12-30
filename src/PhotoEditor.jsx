@@ -5,6 +5,17 @@ import { useCrop } from "./useCrop";
 import { reset } from "./projects";
 
 function radius(rect, tile) {
+  if (Array.isArray(tile)) {
+    const pts = outline(tile);
+    return (
+      0.38 *
+      Math.min(
+        ...[rect.width, rect.height].map(
+          (len, i) => len / Math.max(...pts.map((p) => Math.abs(p[i]))),
+        ),
+      )
+    );
+  }
   return Math.min(rect.width, rect.height / H) * 0.38 * (tile == null ? 1 : 2);
 }
 function preview(canvas, f, tile) {
@@ -16,16 +27,30 @@ function preview(canvas, f, tile) {
   const c = canvas.getContext("2d");
   c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
   drawPhoto(c, f, tile);
-  path(c, outline(tile));
+  const cutout = () => {
+    const points = outline(tile);
+    if (!Array.isArray(tile)) {
+      path(c, points);
+      return;
+    }
+    c.beginPath();
+    for (let i = 0; i < points.length; i += 3) {
+      c.moveTo(...points[i]);
+      c.lineTo(...points[i + 1]);
+      c.lineTo(...points[i + 2]);
+      c.closePath();
+    }
+  };
+  cutout();
   c.rect(-canvas.width / s, -canvas.height / s, (2 * canvas.width) / s, (2 * canvas.height) / s);
   c.fillStyle = "rgba(10,11,14,.62)";
   c.fill("evenodd");
-  path(c, outline(tile));
+  cutout();
   c.lineWidth = (2 * dpr) / s;
   c.strokeStyle = "white";
   c.stroke();
   c.clip();
-  const half = tile == null ? 1 : 0.5;
+  const half = tile == null || Array.isArray(tile) ? 1 : 0.5;
   c.beginPath();
   for (const t of [-half / 3, half / 3]) {
     c.moveTo(t, -half);
@@ -86,7 +111,11 @@ export function PhotoEditor({ photo, tile, index, save, close, max }) {
         <button onClick={close}>Cancel</button>
         <strong>
           Face {index + 1}
-          {tile != null ? " · Triangle " + (tile + 1) : ""}
+          {Array.isArray(tile)
+            ? " · " + tile.length + " triangles"
+            : tile != null
+              ? " · Triangle " + (tile + 1)
+              : ""}
         </strong>
         <button className="primary" onClick={() => save(f)}>
           <Check />
