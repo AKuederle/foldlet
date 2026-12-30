@@ -35,6 +35,12 @@ try {
   async function checkSides(n: number, tape: boolean) {
     const canvases = page.locator(".chainSides canvas");
     await canvases.first().waitFor();
+    assert.equal(
+      await page.locator(".chainSides").evaluate((el) => el.previousElementSibling?.textContent),
+      n === 3 && tape
+        ? "Both 1 and 1′ start photo side up. Folding brings their blank backs together."
+        : "Flip the chain top to bottom to check the other side.",
+    );
     assert.deepEqual(await page.locator(".chainSides figcaption").allTextContents(), [
       "Before folding",
       "Flip over",
