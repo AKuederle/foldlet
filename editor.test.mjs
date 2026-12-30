@@ -13,6 +13,23 @@ try {
   const tiles = async () => (await workspace()).faces[0].tiles;
   const click = (text) => p.getByText(text, { exact: true }).first().click();
   const original = await tiles();
+  await click("Replace");
+  await p.setInputFiles(".localPhoto input", "public/Peak.jpg");
+  await p.waitForSelector("#detailPhoto");
+  await click("Cancel");
+  await p.click('[title="Close"]');
+  const count = await p.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const db = indexedDB.open("foldlet");
+        db.onsuccess = () => {
+          const request = db.result.transaction("photos").objectStore("photos").count();
+          request.onsuccess = () => resolve(request.result);
+        };
+      }),
+  );
+  assert.equal(count, 0);
+  assert.deepEqual(await tiles(), original);
   async function drag(selector) {
     const { x, y, width, height } = await p.locator(selector).boundingBox();
     await p.mouse.move(x + width / 2, y + height / 3);

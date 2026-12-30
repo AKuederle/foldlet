@@ -119,6 +119,7 @@ function App() {
   const libraryDrag = useRef();
   const files = useRef(),
     directory = useRef(),
+    draftImport = useRef(),
     hold = useRef(),
     suppressTap = useRef(false),
     dialog = useRef(),
@@ -176,9 +177,17 @@ function App() {
   }
   useEffect(() => {
     setSelection(null);
-    setDraft(null);
+    cancelDraft();
+    show((value) => (value === "photo" || value === "Select photo" ? "" : value));
     setTargets([]);
   }, [index, mode, p.id]);
+  function cancelDraft() {
+    const imported = draftImport.current;
+    draftImport.current = null;
+    if (imported)
+      discardImports([imported]).catch(() => toast.error("Could not remove the temporary photo."));
+    setDraft(null);
+  }
   function choose(indices) {
     setTargets(indices);
     show("Select photo");
@@ -349,10 +358,12 @@ function App() {
         faces: current.faces.with(start, updated),
         index: switched ? current.index : start,
       });
-      if (!switched) {
-        setSelection(null);
-        setPending(null);
-      }
+      if (!switched) setSelection(null);
+      setPending((from) =>
+        from?.index === start && updated.tiles[from.tile] !== current.faces[start].tiles[from.tile]
+          ? null
+          : from,
+      );
     });
     return true;
   }
@@ -888,10 +899,11 @@ function App() {
           max={draft ? (targets.length > 1 ? 350 : 700) : Math.max(maxZoom, Math.ceil(f.zoom))}
           close={() => {
             show(draft ? "Select photo" : "");
-            setDraft(null);
+            cancelDraft();
           }}
           save={(updated) => {
             if (draft) {
+              draftImport.current = null;
               updateFace(assign(face, targets, updated));
               setSelection(null);
               setDraft(null);
@@ -929,21 +941,29 @@ function App() {
                   onChange={async (e) => {
                     const file = e.target.files[0];
                     if (!file) return;
-                    e.target.value = "";
+                    const input = e.target;
+                    input.value = "";
+                    input.disabled = true;
                     try {
                       const photo = await decode(
                         { ...reset, id: crypto.randomUUID(), name: file.name },
                         file,
                       );
                       if (
+                        !input.isConnected ||
                         !dialog.current?.open ||
-                        !dialog.current.classList.contains("sourcePicker")
-                      )
+                        latest.current.modal !== "Select photo"
+                      ) {
+                        await discardImports([photo]);
                         return;
+                      }
+                      draftImport.current = photo;
                       setDraft(photo);
                       show("photo");
                     } catch {
                       toast.error("Could not open this photo. Try another image.");
+                    } finally {
+                      input.disabled = false;
                     }
                   }}
                 />
