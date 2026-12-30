@@ -65,7 +65,14 @@ function Page({ p, model, page, guide = false }) {
   const ref = useRef();
   useLayoutEffect(() => {
     const canvas = sheet(p, model, page, 140);
-    if (guide) canvas.style.clipPath = "inset(10% 0 59% 0)";
+    if (guide) {
+      const strip = document.createElement("canvas");
+      strip.width = canvas.width;
+      strip.height = canvas.height * 0.31;
+      strip.getContext("2d").drawImage(canvas, 0, -canvas.height * 0.105);
+      ref.current.replaceChildren(strip);
+      return;
+    }
     ref.current.replaceChildren(canvas);
   }, [p, page, model, guide]);
   return <div ref={ref} id={guide ? "diagram" : "layout"} />;
@@ -156,6 +163,7 @@ function App() {
   if (!ready) return <div className="loading">Opening Foldlet…</div>;
   function go(i) {
     navigate({ to: paths[i] });
+    if (matchMedia("(max-width:680px)").matches) window.scrollTo(0, 0);
     setPage(0);
   }
   function pick(i) {
@@ -388,47 +396,49 @@ function App() {
               e.target.value = "";
             }}
           />
-          <Separator />
-          <div className="between">
-            <h2>Adjust photo</h2>
-            <button id="reset" onClick={() => edit(reset)}>
-              <RefreshCcw />
-              Reset
-            </button>
-          </div>
-          <div className="between zoom">
-            <label htmlFor="zoom">Zoom</label>
-            <output>{f.zoom}%</output>
-          </div>
-          <input
-            type="range"
-            id="zoom"
-            min="100"
-            max="350"
-            value={f.zoom}
-            style={{ "--fill": (f.zoom - 100) / 2.5 + "%" }}
-            onChange={(e) => edit({ zoom: +e.target.value })}
-          />
-          <div className="tools">
-            {[-1, 1].map((d) => (
-              <button
-                key={d}
-                title={d < 0 ? "Rotate left" : "Rotate right"}
-                onClick={() => edit({ r: f.r + d * f.flip, x: -d * f.y, y: d * f.x })}
-              >
-                {d < 0 ? <RotateCcw /> : <RotateCw />}
+          <div className="adjust">
+            <Separator />
+            <div className="between">
+              <h2>Adjust photo</h2>
+              <button id="reset" onClick={() => edit(reset)}>
+                <RefreshCcw />
+                Reset
               </button>
-            ))}
-            <button title="Flip horizontally" onClick={() => edit({ x: -f.x, flip: -f.flip })}>
-              <FlipHorizontal2 />
-            </button>
+            </div>
+            <div className="between zoom">
+              <label htmlFor="zoom">Zoom</label>
+              <output>{f.zoom}%</output>
+            </div>
+            <input
+              type="range"
+              id="zoom"
+              min="100"
+              max="350"
+              value={f.zoom}
+              style={{ "--fill": (f.zoom - 100) / 2.5 + "%" }}
+              onChange={(e) => edit({ zoom: +e.target.value })}
+            />
+            <div className="tools">
+              {[-1, 1].map((d) => (
+                <button
+                  key={d}
+                  title={d < 0 ? "Rotate left" : "Rotate right"}
+                  onClick={() => edit({ r: f.r + d * f.flip, x: -d * f.y, y: d * f.x })}
+                >
+                  {d < 0 ? <RotateCcw /> : <RotateCw />}
+                </button>
+              ))}
+              <button title="Flip horizontally" onClick={() => edit({ x: -f.x, flip: -f.flip })}>
+                <FlipHorizontal2 />
+              </button>
+            </div>
           </div>
           <div className="private">
             <LockKeyhole />
             Saved on this device
           </div>
         </aside>
-        <section id="stage">
+        <section id="stage" data-edit={mode === 0}>
           <nav>
             {[Pencil, Box, Layers].map((Icon, i) => (
               <button key={i} className={mode === i ? "active" : ""} onClick={() => go(i)}>

@@ -725,3 +725,72 @@ form input {
     padding-inline: 6px;
   }
 }
+.adjust {
+  display: contents;
+}
+#diagram {
+  aspect-ratio: auto;
+}
+#diagram canvas {
+  margin: 0;
+}
+dialog {
+  margin: auto;
+}
+@media (max-width: 680px) {
+  aside {
+    padding-top: 14px;
+  }
+  .adjust {
+    display: none;
+  }
+  main:has([data-edit="true"]) .adjust {
+    order: -1;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: 16px;
+    row-gap: 7px;
+    padding-bottom: 14px;
+    margin-bottom: 15px;
+    border-bottom: 1px solid var(--line);
+  }
+  .adjust [data-slot="separator"],
+  .adjust h2 {
+    display: none;
+  }
+  .adjust > .between:first-of-type {
+    grid-column: 2;
+  }
+  .adjust > .between:has(#reset) {
+    grid-area: 1/2/3/3;
+  }
+  .adjust .zoom {
+    grid-area: 1/1;
+    margin: 0;
+  }
+  .adjust #zoom {
+    grid-area: 2/1;
+    margin: 5px 0 8px;
+    touch-action: none;
+  }
+  .adjust .tools {
+    grid-area: 3/1/4/3;
+    margin: 3px 0 0;
+  }
+  #reset {
+    padding: 10px;
+  }
+  .private {
+    margin-top: 16px;
+  }
+  #diagram {
+    overflow: auto;
+  }
+  #diagram canvas {
+    min-width: 540px;
+  }
+  dialog {
+    padding: 18px;
+  }
+}
