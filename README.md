@@ -4,9 +4,11 @@
 
 Create 3-, 4- and 6-face photo hexaflexagons. Select photos, arrange them by dragging the rows or using Alt + arrow keys, and adjust crops. Select the project name to create or rename a project. Switching to fewer faces preserves inactive slots.
 
+Open the … menu for a face to choose Whole face or Triangles. The first split preserves the existing crop. Tap any wedge to edit it or load up to six photos clockwise from the top. Drag a thumbnail onto another thumbnail or wedge to swap them. Alternatively, select Swap and choose a destination, including on another triangle face. A half turn keeps the exact cutout when swapping up- and down-pointing wedges. Undo and redo apply to the current editing session.
+
 The preview supports the standard pinch flex and its inverse from either available set of alternating corners. Drag to tilt and flip to inspect the underside. Different paths can reveal the same wedges in a different arrangement. The preview represents ideal paper hinges and does not model thickness or collision.
 
-For A4 or Letter, print the template and guide single-sided at 100%. For 4×6 or 5×7, export A, B and C as three uncropped JPEG prints. Use thin paper. Glue each front to the matching back and follow the numbered diagram. Print a paper proof before ordering expensive prints.
+All variants export a single image-only sheet. The default photo size is 4×6 inches. Other options include 5×7, A4 and US Letter. Print uncropped at actual size on thin, flexible paper. Keep the online Assembly guide open to match each front to its back, crease and tape the sections.
 
 Projects and settings use localStorage. Imported images are copied into IndexedDB. No images are uploaded. Projects belong to this browser and origin. Clearing site data removes them.
 

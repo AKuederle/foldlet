@@ -794,3 +794,536 @@ dialog {
     padding: 18px;
   }
 }
+.history,
+.layoutSwitch,
+.tiles,
+.floating,
+.cropArea,
+.editor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.history {
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+}
+.history button,
+.mobileMore {
+  padding: 0;
+  width: 44px;
+  height: 44px;
+}
+.history button:disabled {
+  opacity: 0.3;
+}
+.faceHeading {
+  margin: 2px 0 12px;
+}
+.mobileMore {
+  display: none;
+}
+.row .faceLabel {
+  display: inline;
+}
+.row .replace {
+  width: 40px;
+  height: 42px;
+  justify-content: center;
+}
+#stage .space {
+  min-height: 0;
+}
+.editor {
+  position: absolute;
+  inset: 0;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 14px;
+  padding-top: 18px;
+}
+.layoutSwitch {
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #eaeae6;
+}
+.layoutSwitch button {
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 7px;
+  background: transparent;
+  color: #575752;
+}
+.layoutSwitch [aria-pressed="true"] {
+  color: #252522;
+  background: white;
+  box-shadow: 0 1px 4px #27231621;
+}
+.layoutSwitch svg {
+  width: 16px;
+}
+.cropArea {
+  width: 100%;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+}
+.cropArea #object {
+  width: min(90cqw, 102cqh, 730px);
+  min-width: 0;
+}
+.glass {
+  background: rgba(255, 255, 255, 0.89);
+  backdrop-filter: blur(16px);
+  border: 1px solid #fff9;
+  box-shadow:
+    0 2px 12px #2426221a,
+    0 1px 2px #24262210;
+}
+button.glass {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  padding: 0;
+  position: absolute;
+  z-index: 1;
+}
+button.glass:hover,
+.floating button:hover {
+  background: white;
+}
+.previous {
+  left: max(3%, calc(50% - 51cqh - 48px));
+}
+.next {
+  right: max(3%, calc(50% - 51cqh - 48px));
+}
+.previous svg,
+.next svg {
+  width: 23px;
+  height: 23px;
+}
+.floating {
+  position: absolute;
+  bottom: 1%;
+  border-radius: 24px;
+  font-size: 13px;
+  gap: 12px;
+  padding-left: 17px;
+}
+.floating button {
+  border-radius: 0 24px 24px 0;
+  color: #363631;
+  min-height: 44px;
+  background: transparent;
+  padding: 0 16px 0 0;
+  gap: 7px;
+}
+.floating button:before {
+  content: "";
+  height: 18px;
+  border-left: 1px solid #24242233;
+  margin-right: 5px;
+}
+.tiles {
+  gap: 8px;
+  max-width: 100%;
+}
+.tiles button,
+.tiles canvas {
+  width: 54px;
+  height: 54px;
+  border-radius: 10px;
+}
+.tiles button {
+  padding: 0;
+  position: relative;
+  overflow: hidden;
+}
+.tiles button[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tiles span {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  border-radius: 50%;
+  background: #000a;
+  color: white;
+  font-size: 11px;
+  width: 19px;
+  height: 19px;
+  line-height: 19px;
+}
+#footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#footer select,
+#footer > button {
+  height: 46px;
+  border: 1px solid var(--line);
+}
+#footer select {
+  flex: none;
+}
+#footer > button {
+  background: white;
+}
+.recenter {
+  right: 4%;
+  top: 105px;
+}
+#zoom {
+  height: 30px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), #deded9 var(--fill, 0%))
+    center/100% 5px no-repeat;
+}
+.zoom {
+  margin-bottom: 4px;
+}
+.tools {
+  margin-top: 12px;
+}
+@media (min-width: 681px) and (max-width: 960px) {
+  header {
+    gap: 5px;
+    padding: 0 12px;
+  }
+  .project {
+    max-width: 124px;
+    padding-left: 9px;
+  }
+  .history {
+    padding-left: 4px;
+  }
+  #help {
+    padding: 0;
+    width: 44px;
+    height: 44px;
+    font-size: 0;
+    gap: 0;
+  }
+  #footer {
+    gap: 4px;
+  }
+  #footer > button,
+  #footer select {
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 680px) {
+  header {
+    gap: 0;
+    padding: 0 10px;
+  }
+  .history {
+    border: 0;
+    padding: 0;
+  }
+  .history button,
+  #help,
+  .project {
+    width: 40px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  #print {
+    font-size: 0;
+    gap: 0;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  #print:after {
+    content: "Print";
+    font-size: 13px;
+    margin-left: 7px;
+  }
+  #stage[data-edit="true"] {
+    height: clamp(380px, 55svh, 570px);
+    padding: 10px 0;
+  }
+  #stage[data-edit="true"]:has(.tiles) {
+    height: clamp(430px, 62svh, 620px);
+  }
+  nav {
+    padding: 3px;
+  }
+  nav button {
+    min-height: 41px;
+    padding: 9px 11px;
+  }
+  .editor {
+    gap: 6px;
+    padding-top: 8px;
+  }
+  .layoutSwitch {
+    padding: 2px;
+  }
+  .layoutSwitch button {
+    min-height: 40px;
+    padding: 7px 12px;
+  }
+  .cropArea #object {
+    width: min(88cqw, 100cqh);
+  }
+  .previous {
+    left: 10px;
+  }
+  .next {
+    right: 10px;
+  }
+  .floating {
+    bottom: 0;
+  }
+  .editor #hint {
+    display: none;
+  }
+  .tiles {
+    gap: 7px;
+    margin: 6px 0 3px;
+  }
+  .tiles button,
+  .tiles canvas {
+    width: clamp(43px, 13vw, 56px);
+    height: clamp(43px, 13vw, 56px);
+  }
+  .tiles span {
+    font-size: 10px;
+    width: 17px;
+    height: 17px;
+    line-height: 17px;
+  }
+  main:has([data-edit="true"]) .adjust {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 2px 12px;
+    padding: 0 0 8px;
+    margin: 0 0 6px;
+  }
+  .adjust > .between:has(#reset) {
+    grid-area: 2/2;
+  }
+  .adjust .tools {
+    grid-area: 2/1;
+    margin: 0;
+    gap: 5px;
+  }
+  .adjust .tools button {
+    padding: 0;
+    height: 44px;
+  }
+  .adjust .zoom {
+    display: contents;
+  }
+  .adjust label {
+    display: none;
+  }
+  .adjust output {
+    grid-area: 1/2;
+    text-align: center;
+  }
+  .adjust #zoom {
+    grid-area: 1/1;
+    margin: 0;
+    height: 38px;
+  }
+  #zoom::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+  }
+  aside {
+    padding: 4px 14px 14px;
+  }
+  .faceHeading {
+    height: 38px;
+    margin: 0 0 4px;
+  }
+  .mobileMore {
+    display: flex;
+  }
+  .faceHeading h2 {
+    font-size: 16px;
+  }
+  #rows {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 4px 3px 6px;
+  }
+  .row,
+  .row:last-child {
+    padding: 2px;
+    border: 0;
+    position: relative;
+    flex: none;
+    margin: 0;
+    border-radius: 11px;
+  }
+  .row.selected {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  .row > .lucide,
+  .row .replace,
+  .row small,
+  .row .faceLabel {
+    display: none;
+  }
+  .row button:first-of-type {
+    padding: 0;
+  }
+  .row canvas {
+    width: clamp(45px, 13vw, 65px);
+    height: clamp(45px, 13vw, 65px);
+    border-radius: 9px;
+  }
+  .row button > span {
+    position: absolute;
+    bottom: 4px;
+    left: 4px;
+    background: #171815c9;
+    color: white;
+    font-size: 11px;
+    width: 19px;
+    line-height: 19px;
+    text-align: center;
+    border-radius: 50%;
+  }
+  .row.inactive button {
+    opacity: 0.8;
+  }
+  .uploads {
+    margin-top: 6px;
+  }
+  aside > select {
+    order: 2;
+    margin: 14px 0 0;
+  }
+  .private {
+    order: 3;
+  }
+  #footer {
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  #footer select,
+  #footer > button {
+    padding: 9px;
+    height: 42px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  #pager {
+    gap: 1px;
+    padding: 4px 0;
+  }
+  #pager button {
+    padding: 7px;
+  }
+  #counter {
+    font-size: 12px;
+  }
+  .options button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 365px) {
+  #print:after {
+    display: none;
+  }
+  header {
+    padding: 0 4px;
+  }
+  .tiles {
+    gap: 5px;
+  }
+  #footer > button {
+    font-size: 0;
+    gap: 0;
+  }
+}
+dialog:has(.options) {
+  width: min(410px, 94%);
+}
+.options {
+  overflow-wrap: anywhere;
+}
+#body .layoutSwitch button {
+  margin: 0;
+  border: 0;
+  flex: 1;
+  min-height: 44px;
+  padding: 8px 4px;
+}
+#body .layoutSwitch button[aria-pressed="false"]:hover {
+  background: #ffffff80;
+}
+#body .options > button {
+  width: 100%;
+  margin: 2px 0;
+  justify-content: start;
+  padding: 12px;
+  border: 0;
+}
+#body .options > button:first-of-type {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+@media (max-width: 680px) {
+  #stage[data-edit="true"] {
+    height: clamp(335px, 50svh, 540px);
+  }
+  #stage[data-edit="true"]:has(.tiles) {
+    height: clamp(398px, 57svh, 590px);
+  }
+  #rows {
+    scrollbar-width: thin;
+  }
+  .adjust #zoom {
+    height: 42px;
+  }
+  .editor {
+    padding-top: 2px;
+  }
+  .mobileMore {
+    width: 48px;
+    height: 44px;
+  }
+}
+.tiles button {
+  touch-action: none;
+  cursor: grab;
+}
+.tiles button:active {
+  cursor: grabbing;
+}
+.tiles canvas {
+  pointer-events: none;
+}
+.tiles button:focus-visible {
+  box-shadow: 0 0 0 5px #36332e;
+}
+.editor:has([role="status"]) #hex {
+  cursor: crosshair;
+}
+.floating:has(button + button) button:first-of-type {
+  padding-right: 0;
+}
+@media (max-width: 365px) {
+  .floating {
+    padding-left: 12px;
+    gap: 7px;
+  }
+  .floating button {
+    padding-right: 10px;
+    gap: 4px;
+  }
+}

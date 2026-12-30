@@ -21,7 +21,6 @@ import {
   LockKeyhole,
   Pencil,
   Box,
-  Layers,
   ChevronLeft,
   ChevronRight,
   Move,
@@ -30,16 +29,27 @@ import {
   X,
   Plus,
   Folder,
-  ArrowUp,
-  ArrowDown,
+  ImageUp,
+  Undo2,
+  Redo2,
+  Hexagon,
+  Triangle,
+  ArrowLeftRight,
+  ArrowLeft,
+  ArrowRight,
+  Ellipsis,
+  FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
-import { create, decode, initial, reset, save } from "./projects";
-import { crop, draw } from "./render";
-import { formats, count, sheet, instructions } from "./print";
+import { create, decode, initial, reset, save, restoreFaces } from "./projects";
+import { layout, exchange } from "./triangles";
+import { useHistory } from "./useHistory";
+import { useCrop } from "./useCrop";
+import { crop, draw, centerOf, wedgeAt } from "./render";
+import { formats, sheet, instructions } from "./print";
 import { design } from "./model";
 import { Preview } from "./Preview";
 import "./style.css";
@@ -61,20 +71,12 @@ function Photo({ face, thumb = false, ...props }) {
   }, [face, thumb]);
   return <canvas ref={ref} width={thumb ? 144 : 1600} height={thumb ? 144 : 1386} {...props} />;
 }
-function Page({ p, model, page, guide = false }) {
+function Page({ p, model, guide = false }) {
   const ref = useRef();
   useLayoutEffect(() => {
-    const canvas = sheet(p, model, page, 140);
-    if (guide) {
-      const strip = document.createElement("canvas");
-      strip.width = canvas.width;
-      strip.height = canvas.height * 0.31;
-      strip.getContext("2d").drawImage(canvas, 0, -canvas.height * 0.105);
-      ref.current.replaceChildren(strip);
-      return;
-    }
+    const canvas = sheet(p, model, 140, guide);
     ref.current.replaceChildren(canvas);
-  }, [p, page, model, guide]);
+  }, [p, model, guide]);
   return <div ref={ref} id={guide ? "diagram" : "layout"} />;
 }
 function App() {
@@ -82,26 +84,118 @@ function App() {
     mode = Math.max(0, paths.indexOf(useLocation().pathname));
   const [projects, store] = useState(initial),
     [modal, show] = useState(""),
-    [page, setPage] = useState(0),
+    [pending, setPending] = useState(null),
+    [hover, setHover] = useState(null),
     [folder, setFolder] = useState([]);
   const files = useRef(),
     directory = useRef(),
     slot = useRef(),
-    drag = useRef(),
+    slider = useRef(),
+    dragTile = useRef(),
     source = useRef(),
     dialog = useRef(),
     paper = useRef();
   const p = projects[0],
     { faces, n, index, format } = p,
-    f = faces[index],
+    face = faces[index],
+    tile = face.split ? face.selected : null,
+    f = face.split ? face.tiles[tile] : face,
     model = useMemo(() => design(n), [n]),
     ready = faces.every((x) => x.img);
   const change = (patch) => store((all) => [{ ...all[0], ...patch }, ...all.slice(1)]);
-  function edit(patch) {
-    const next = { ...f, ...patch },
-      { x, y } = crop(next);
-    change({ faces: faces.map((a, i) => (i === index ? { ...next, x, y } : a)) });
+  const { record, undo, redo, canUndo, canRedo } = useHistory(p, change, mode === 0 && !modal);
+  function updateFace(updated, group, remember = true) {
+    const patch = { faces: faces.with(index, updated) };
+    if (remember) record(patch, group);
+    else change(patch);
   }
+  const swapFrom =
+    pending && mode === 0 && pending.id === p.id && pending.index < n && faces[pending.index].split
+      ? pending
+      : null;
+  useEffect(() => {
+    if (!pending) return;
+    function cancel(e) {
+      if (e.key === "Escape") setPending(null);
+    }
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [pending]);
+  useEffect(() => {
+    setPending(null);
+    setHover(null);
+  }, [mode, n, p.id, modal]);
+  function swapTiles(from, i) {
+    setPending(null);
+    if (from.index === index && from.tile === i) return;
+    record({ faces: exchange(faces, from, { index, tile: i }) });
+  }
+  function selectTile(i) {
+    if (swapFrom && face.split) {
+      swapTiles(swapFrom, i);
+      return;
+    }
+    if (face.split && i !== tile) updateFace({ ...face, selected: i }, null, false);
+  }
+  function edit(patch, group) {
+    setPending(null);
+    const next = { ...f, ...patch };
+    const { x, y } = crop(next, tile);
+    const updated = { ...next, x, y };
+    updateFace(face.split ? { ...face, tiles: face.tiles.with(tile, updated) } : updated, group);
+  }
+  const maxZoom = face.split ? 700 : 350;
+  const handlers = useCrop(
+    f,
+    edit,
+    ready && mode === 0 && !swapFrom,
+    centerOf(tile),
+    (pos) => selectTile(wedgeAt(pos)),
+    maxZoom,
+  );
+  function tileAt(e) {
+    const target = document.elementFromPoint(e.clientX, e.clientY);
+    const button = target?.closest("[data-tile]");
+    if (button) return +button.dataset.tile;
+    if (target?.id === "hex") {
+      const rect = target.getBoundingClientRect();
+      return wedgeAt({
+        x: e.clientX - rect.x - rect.width / 2,
+        y: e.clientY - rect.y - rect.height / 2,
+      });
+    }
+    return null;
+  }
+  function tileEvents(i) {
+    return {
+      onPointerDown(e) {
+        if (e.button !== 0) return;
+        dragTile.current = { x: e.clientX, y: e.clientY, moved: false };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      },
+      onPointerMove(e) {
+        const drag = dragTile.current;
+        if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) drag.moved = true;
+        if (drag.moved) setHover(tileAt(e));
+      },
+      onPointerUp(e) {
+        setHover(null);
+        const target = tileAt(e);
+        if (dragTile.current?.moved && target != null) swapTiles({ index, tile: i }, target);
+      },
+      onPointerCancel() {
+        setHover(null);
+        dragTile.current = null;
+      },
+      onClick(e) {
+        if (!e.detail || !dragTile.current?.moved) selectTile(i);
+        dragTile.current = null;
+      },
+    };
+  }
+  const latest = useRef();
+  latest.current = { p, record };
   useEffect(() => {
     try {
       save(projects);
@@ -112,16 +206,7 @@ function App() {
   useEffect(() => {
     let alive = true;
     if (!ready)
-      Promise.all(
-        faces.map(async (a) => {
-          try {
-            return await decode(a);
-          } catch {
-            toast.error("Could not load " + a.name);
-            return { ...a, img: (await decode(create("").faces[0])).img };
-          }
-        }),
-      ).then((list) => {
+      restoreFaces(faces, (name) => toast.error("Could not load " + name)).then((list) => {
         if (alive) change({ faces: list });
       });
     return () => {
@@ -145,10 +230,7 @@ function App() {
         "mm;margin:0} @media print{#paper canvas{height:" +
         (h - 0.6) +
         "mm}}";
-      paper.current.replaceChildren(
-        style,
-        ...Array.from({ length: count(format) }, (_, i) => sheet(p, model, i)),
-      );
+      paper.current.replaceChildren(style, sheet(p, model));
     }
     function clear() {
       paper.current.replaceChildren();
@@ -164,31 +246,57 @@ function App() {
   function go(i) {
     navigate({ to: paths[i] });
     if (matchMedia("(max-width:680px)").matches) window.scrollTo(0, 0);
-    setPage(0);
   }
   function pick(i) {
+    setPending(null);
     slot.current = i;
     files.current.multiple = i == null;
     files.current.click();
   }
   async function add(list, target) {
     if (!list.length) return;
-    const start = target ?? (list.length >= n ? 0 : index);
+    const start =
+      target ?? (face.split ? index : list.length >= n ? faces.findIndex((a) => !a.split) : index);
+    const destination = faces[start];
+    const slots = Array.from({ length: n }, (_, i) => (start + i) % n).filter(
+      (i) => !faces[i].split,
+    );
+    const limit = destination.split ? 6 : slots.length;
+    const firstTile = list.length >= 6 ? 0 : destination.selected;
     try {
       const result = await Promise.all(
         [...list]
-          .slice(0, n)
+          .slice(0, limit)
           .map((file) => decode({ ...reset, id: crypto.randomUUID(), name: file.name }, file)),
       );
-      store((all) =>
-        all.map((a) => {
-          if (a.id !== p.id) return a;
-          const copy = a.faces.slice();
-          result.forEach((v, i) => (copy[(start + i) % n] = v));
-          return { ...a, faces: copy, index: Math.min(start, a.n - 1) };
-        }),
+      const current = latest.current.p;
+      if (
+        current.id !== p.id ||
+        current.n !== n ||
+        current.faces[start].split !== destination.split
+      ) {
+        toast.error("The layout changed. Select photos again.");
+        return;
+      }
+      const copy = current.faces.slice();
+      if (destination.split) {
+        const tiles = copy[start].tiles.slice();
+        result.forEach((v, i) => (tiles[(firstTile + i) % 6] = v));
+        copy[start] = { ...copy[start], tiles, selected: firstTile };
+      } else {
+        result.forEach((v, i) => {
+          const j = slots[i];
+          copy[j] = { ...copy[j], ...v, split: false };
+        });
+      }
+      latest.current.record({ faces: copy, index: start });
+      toast.success(
+        "Updated " +
+          result.length +
+          " photo" +
+          (result.length > 1 ? "s" : "") +
+          (list.length > limit ? " · first " + limit + " files used" : ""),
       );
-      toast.success("Updated " + result.length + " photo" + (result.length > 1 ? "s" : ""));
       go(0);
     } catch {
       toast.error("Could not save the image. Check the file format and browser storage.");
@@ -220,18 +328,19 @@ function App() {
     if (i == null || j < 0 || j >= n) return;
     const copy = faces.slice();
     [copy[i], copy[j]] = [copy[j], copy[i]];
-    change({ faces: copy, index: j });
+    record({ faces: copy, index: j });
   }
   function step(d) {
-    if (mode === 2) setPage((page + d + count(format)) % count(format));
-    else change({ index: (index + d + n) % n });
+    let next = (index + d + n) % n;
+    if (swapFrom) while (!faces[next].split) next = (next + d + n) % n;
+    change({ index: next });
   }
-  function download(i) {
-    sheet(p, model, i).toBlob(
+  function download() {
+    sheet(p, model).toBlob(
       (blob) => {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = p.name + "-" + formats[format][0] + "-" + (i + 1) + ".jpg";
+        a.download = p.name + "-" + formats[format][0] + ".jpg";
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
       },
@@ -261,6 +370,16 @@ function App() {
           <Folder />
           {p.name}
         </button>
+        {mode === 0 && (
+          <div className="history">
+            <button title="Undo" aria-label="Undo" disabled={!canUndo} onClick={undo}>
+              <Undo2 />
+            </button>
+            <button title="Redo" aria-label="Redo" disabled={!canRedo} onClick={redo}>
+              <Redo2 />
+            </button>
+          </div>
+        )}
         <button id="help" aria-label="Assembly guide" onClick={() => show("Assembly guide")}>
           <BookOpen />
           Assembly guide
@@ -288,7 +407,6 @@ function App() {
                 max: Math.max(p.max || 3, value),
                 index: Math.min(index, value - 1),
               });
-              setPage(0);
             }}
           >
             {[3, 4, 6].map((k, i) => (
@@ -297,8 +415,16 @@ function App() {
               </option>
             ))}
           </select>
-          <h2>Faces</h2>
-          <p>Select a face to edit its photo.</p>
+          <div className="faceHeading between">
+            <h2>Faces</h2>
+            <button
+              className="mobileMore"
+              aria-label="Face options"
+              onClick={() => show("Face options")}
+            >
+              <Ellipsis />
+            </button>
+          </div>
           <div id="rows" className={p.max > 3 ? "expanded" : ""}>
             {faces.map((a, i) => {
               const disabled = i >= n;
@@ -328,6 +454,7 @@ function App() {
                 >
                   <GripVertical />
                   <button
+                    aria-pressed={i === index}
                     disabled={disabled}
                     onClick={() => {
                       change({ index: i });
@@ -336,28 +463,25 @@ function App() {
                   >
                     <Photo face={a} thumb />
                     <span>
-                      Face {i + 1}
-                      <small>{a.name}</small>
+                      <span className="faceLabel">Face </span>
+                      {i + 1}
+                      <small>{a.split ? "6 triangles" : a.name}</small>
                     </span>
                   </button>
                   {disabled ? (
                     <LockKeyhole />
                   ) : (
                     <>
-                      <div className="reorder">
-                        <button disabled={!i} aria-label="Move up" onClick={() => swap(i, i - 1)}>
-                          <ArrowUp />
-                        </button>
-                        <button
-                          disabled={i === n - 1}
-                          aria-label="Move down"
-                          onClick={() => swap(i, i + 1)}
-                        >
-                          <ArrowDown />
-                        </button>
-                      </div>
-                      <button title={"Replace photo " + (i + 1)} onClick={() => pick(i)}>
-                        <RefreshCcw />
+                      <button
+                        className="replace"
+                        aria-label={"Face " + (i + 1) + " options"}
+                        title={"Face " + (i + 1) + " options"}
+                        onClick={() => {
+                          change({ index: i });
+                          show("Face options");
+                        }}
+                      >
+                        <Ellipsis />
                       </button>
                     </>
                   )}
@@ -368,7 +492,7 @@ function App() {
           <div className="uploads">
             <button id="add" onClick={() => pick()}>
               <ImagePlus />
-              Add photos
+              {face.split ? "Add triangle photos" : "Add photos"}
             </button>
             <button title="Open photo folder" aria-label="Open photo folder" onClick={browse}>
               <FolderOpen />
@@ -396,43 +520,47 @@ function App() {
               e.target.value = "";
             }}
           />
-          <div className="adjust">
-            <Separator />
-            <div className="between">
-              <h2>Adjust photo</h2>
-              <button id="reset" onClick={() => edit(reset)}>
-                <RefreshCcw />
-                Reset
-              </button>
-            </div>
-            <div className="between zoom">
-              <label htmlFor="zoom">Zoom</label>
-              <output>{f.zoom}%</output>
-            </div>
-            <input
-              type="range"
-              id="zoom"
-              min="100"
-              max="350"
-              value={f.zoom}
-              style={{ "--fill": (f.zoom - 100) / 2.5 + "%" }}
-              onChange={(e) => edit({ zoom: +e.target.value })}
-            />
-            <div className="tools">
-              {[-1, 1].map((d) => (
-                <button
-                  key={d}
-                  title={d < 0 ? "Rotate left" : "Rotate right"}
-                  onClick={() => edit({ r: f.r + d * f.flip, x: -d * f.y, y: d * f.x })}
-                >
-                  {d < 0 ? <RotateCcw /> : <RotateCw />}
+          {mode === 0 && (
+            <div className="adjust">
+              <Separator />
+              <div className="between">
+                <h2>{face.split ? "Triangle " + (tile + 1) : "Adjust photo"}</h2>
+                <button id="reset" onClick={() => edit(reset)}>
+                  <RefreshCcw />
+                  Reset
                 </button>
-              ))}
-              <button title="Flip horizontally" onClick={() => edit({ x: -f.x, flip: -f.flip })}>
-                <FlipHorizontal2 />
-              </button>
+              </div>
+              <div className="between zoom">
+                <label htmlFor="zoom">Zoom</label>
+                <output>{f.zoom}%</output>
+              </div>
+              <input
+                type="range"
+                id="zoom"
+                min="100"
+                max={maxZoom}
+                value={f.zoom}
+                style={{ "--fill": ((f.zoom - 100) * 100) / (maxZoom - 100) + "%" }}
+                onPointerDown={() => (slider.current = {})}
+                onPointerUp={() => (slider.current = null)}
+                onChange={(e) => edit({ zoom: +e.target.value }, slider.current)}
+              />
+              <div className="tools">
+                {[-1, 1].map((d) => (
+                  <button
+                    key={d}
+                    title={d < 0 ? "Rotate left" : "Rotate right"}
+                    onClick={() => edit({ r: f.r + d * f.flip, x: -d * f.y, y: d * f.x })}
+                  >
+                    {d < 0 ? <RotateCcw /> : <RotateCw />}
+                  </button>
+                ))}
+                <button title="Flip horizontally" onClick={() => edit({ x: -f.x, flip: -f.flip })}>
+                  <FlipHorizontal2 />
+                </button>
+              </div>
             </div>
-          </div>
+          )}
           <div className="private">
             <LockKeyhole />
             Saved on this device
@@ -440,82 +568,135 @@ function App() {
         </aside>
         <section id="stage" data-edit={mode === 0}>
           <nav>
-            {[Pencil, Box, Layers].map((Icon, i) => (
-              <button key={i} className={mode === i ? "active" : ""} onClick={() => go(i)}>
+            {[Pencil, Box, FileText].map((Icon, i) => (
+              <button
+                key={i}
+                aria-pressed={mode === i}
+                className={mode === i ? "active" : ""}
+                onClick={() => go(i)}
+              >
                 <Icon />
                 {["Edit", "3D preview", "Print layout"][i]}
               </button>
             ))}
           </nav>
           {mode === 1 ? (
-            <Preview key={p.id + n} model={model} faces={faces} index={index} />
+            <Preview key={p.id + n + ":" + index} model={model} faces={faces} index={index} />
           ) : (
             <>
               <div className="space">
                 {mode === 2 ? (
-                  <Page p={p} model={model} page={page} />
+                  <Page p={p} model={model} />
                 ) : (
-                  <div id="object">
-                    <Photo
-                      id="hex"
-                      face={f}
-                      tabIndex={0}
-                      aria-label="Drag or use arrow keys to reposition"
-                      onPointerDown={(e) => {
-                        e.currentTarget.setPointerCapture(e.pointerId);
-                        drag.current = [e.clientX, e.clientY, f.x, f.y];
-                      }}
-                      onLostPointerCapture={() => (drag.current = null)}
-                      onPointerMove={(e) => {
-                        if (!drag.current) return;
-                        const [x, y, a, b] = drag.current,
-                          s = 2 / e.currentTarget.clientWidth;
-                        edit({ x: a + s * (e.clientX - x), y: b + s * (e.clientY - y) });
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key.startsWith("Arrow")) {
-                          e.preventDefault();
-                          edit({
-                            x: f.x + 0.04 * ((e.key === "ArrowRight") - (e.key === "ArrowLeft")),
-                            y: f.y + 0.04 * ((e.key === "ArrowDown") - (e.key === "ArrowUp")),
-                          });
-                        }
-                      }}
-                    />
+                  <div className="editor">
+                    <div className="cropArea">
+                      <button
+                        className="glass previous"
+                        title="Previous face"
+                        onClick={() => step(-1)}
+                      >
+                        <ChevronLeft />
+                      </button>
+                      <div id="object">
+                        <Photo
+                          id="hex"
+                          face={hover == null ? face : { ...face, selected: hover }}
+                          tabIndex={0}
+                          aria-label="Drag to reposition. Pinch or scroll to zoom. Arrow keys move the photo."
+                          {...(swapFrom
+                            ? {
+                                onClick: (e) => {
+                                  const target = tileAt(e);
+                                  if (face.split && target != null) swapTiles(swapFrom, target);
+                                },
+                              }
+                            : handlers)}
+                        />
+                      </div>
+                      <button className="glass next" title="Next face" onClick={() => step(1)}>
+                        <ChevronRight />
+                      </button>
+                      <div className="floating glass">
+                        {swapFrom ? (
+                          <>
+                            <strong role="status">
+                              {face.split ? "Tap a destination triangle" : "Choose a triangle face"}
+                            </strong>
+                            <button onClick={() => setPending(null)}>
+                              <X />
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <strong aria-live="polite">
+                              Face {index + 1}
+                              {face.split ? " · T" + (tile + 1) : " of " + n}
+                            </strong>
+                            {face.split && (
+                              <button
+                                onClick={() => setPending({ index, tile, id: p.id })}
+                                title="Swap selected triangle"
+                              >
+                                <ArrowLeftRight />
+                                Swap
+                              </button>
+                            )}
+                            <button onClick={() => pick(index)} title="Replace selected photo">
+                              <ImageUp />
+                              Replace
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    {face.split && (
+                      <div className="tiles" aria-label="Triangles" role="group">
+                        {face.tiles.map((t, i) => (
+                          <button
+                            key={i}
+                            title={"Triangle " + (i + 1) + " · " + t.name}
+                            aria-label={"Triangle " + (i + 1)}
+                            aria-pressed={tile === i}
+                            data-tile={i}
+                            {...tileEvents(i)}
+                          >
+                            <Photo face={t} thumb />
+                            <span>{i + 1}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <span id="hint">
+                      <Move />
+                      {face.split
+                        ? "Drag thumbnails to swap · Drag the photo to reposition"
+                        : "Drag to move · Pinch or scroll to zoom"}
+                    </span>
                   </div>
                 )}
               </div>
-              <div id="footer">
-                <div id="pager">
-                  <button title="Previous" onClick={() => step(-1)}>
-                    <ChevronLeft />
-                  </button>
-                  <strong id="counter">
-                    {mode === 2
-                      ? "Page " + (page + 1) + " of " + count(format)
-                      : "Face " + (index + 1) + " of " + n}
-                  </strong>
-                  <button title="Next" onClick={() => step(1)}>
-                    <ChevronRight />
+              {mode === 2 && (
+                <div id="footer">
+                  <select
+                    aria-label="Print layout size"
+                    value={format}
+                    onChange={(e) => {
+                      change({ format: +e.target.value });
+                    }}
+                  >
+                    {formats.map(([name], i) => (
+                      <option key={i} value={i}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                  <button title="Download current JPEG" onClick={download}>
+                    <Download />
+                    JPEG
                   </button>
                 </div>
-                <span id="hint">
-                  {mode === 2 ? (
-                    formats[format][0] +
-                    " · " +
-                    (page === count(format) - 1
-                      ? "Assembly guide"
-                      : format >= 2
-                        ? "Section " + "ABC"[page]
-                        : "Cut template")
-                  ) : (
-                    <>
-                      <Move />
-                      Drag photo to reposition
-                    </>
-                  )}
-                </span>
-              </div>
+              )}
             </>
           )}
         </section>
@@ -528,6 +709,60 @@ function App() {
           </button>
         </div>
         <div id="body">
+          {modal === "Face options" && (
+            <div className="options">
+              <p>Layout for Face {index + 1}</p>
+              <div className="layoutSwitch" role="group" aria-label="Face layout">
+                {[false, true].map((split) => (
+                  <button
+                    key={String(split)}
+                    aria-pressed={!!face.split === split}
+                    onClick={() => {
+                      if (!!face.split !== split) updateFace(layout(face, split));
+                      show("");
+                      go(0);
+                    }}
+                  >
+                    {split ? <Triangle /> : <Hexagon />}
+                    {split ? "Triangles" : "Whole face"}
+                  </button>
+                ))}
+              </div>
+              <p>
+                Use one photo across the face or a separate photo in each triangle. Both layouts
+                keep their edits.
+              </p>
+              <button
+                onClick={() => {
+                  show("");
+                  pick(index);
+                }}
+              >
+                <ImageUp />
+                Replace photo
+              </button>
+              <button
+                disabled={!index}
+                onClick={() => {
+                  swap(index, index - 1);
+                  show("");
+                }}
+              >
+                <ArrowLeft />
+                Move earlier
+              </button>
+              <button
+                disabled={index === n - 1}
+                onClick={() => {
+                  swap(index, index + 1);
+                  show("");
+                }}
+              >
+                <ArrowRight />
+                Move later
+              </button>
+            </div>
+          )}
           {modal === "Projects" && (
             <>
               <p>Saved automatically in this browser.</p>
@@ -566,7 +801,10 @@ function App() {
           )}
           {modal === "Folder photos" && (
             <>
-              <p>Choose a photo for Face {index + 1}.</p>
+              <p>
+                Choose a photo for Face {index + 1}
+                {face.split ? ", triangle " + (tile + 1) : ""}.
+              </p>
               <div className="gallery">
                 {folder.map((file, i) => (
                   <Tile
@@ -583,7 +821,11 @@ function App() {
           )}
           {modal === "Assembly guide" && (
             <>
-              <Page p={p} model={model} page={count(format) - 1} guide />
+              <p>
+                Use this map to match the pieces on your print. Orange dots mark the corners that
+                meet at the center.
+              </p>
+              <Page p={p} model={model} guide />
               {instructions(n).map(([title, text], i) => (
                 <div key={i}>
                   <strong>
@@ -607,19 +849,17 @@ function App() {
                 value={format}
                 onChange={(e) => {
                   change({ format: +e.target.value });
-                  setPage(0);
                 }}
               >
                 {formats.map(([name], i) => (
                   <option key={name} value={i}>
-                    {name} · {i < 2 ? "1 sheet" : "3 prints"} + guide
+                    {name} · One print
                   </option>
                 ))}
               </select>
               <p>
-                {format < 2
-                  ? "All three sections fit on one sheet."
-                  : "Order three uncropped photo prints, one for each section. Choose thin matte stock."}
+                All six pieces fit on one print. Choose thin matte paper and turn off automatic
+                cropping. The assembly guide stays here in Foldlet.
               </p>
               <Button
                 variant="outline"
@@ -641,15 +881,10 @@ function App() {
                 <Printer />
                 Print / Save PDF
               </Button>
-              <p>Download individual JPEGs</p>
-              <div id="downloads">
-                {Array.from({ length: count(format) }, (_, i) => (
-                  <Button variant="outline" key={i} onClick={() => download(i)}>
-                    <Download />
-                    {i === count(format) - 1 ? "Guide" : format < 2 ? "Template" : "ABC"[i]}
-                  </Button>
-                ))}
-              </div>
+              <Button variant="outline" id="download" onClick={download}>
+                <Download />
+                Download JPEG
+              </Button>
             </>
           )}
         </div>

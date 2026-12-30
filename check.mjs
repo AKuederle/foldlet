@@ -1,4 +1,4 @@
-import { start, unroll, pinch, choices, flip, design, signature } from "./src/model.js";
+import { unroll, pinch, choices, flip, design, signature } from "./src/model.js";
 import assert from "node:assert/strict";
 function edges(s) {
   const seq = s.flatMap((x, i) =>
@@ -37,3 +37,46 @@ for (let n of [3, 4, 6]) {
   }
   console.log(n, vis.size);
 }
+
+import { geometry, packing } from "./src/print.js";
+import { centerOf, wedgeAt } from "./src/render.js";
+import { layout, exchange } from "./src/triangles.js";
+
+function separate(a, b) {
+  return [a, b].some((points) =>
+    points.some(([x, y], i) => {
+      const [u, v] = points[(i + 1) % 3];
+      const projection = ([px, py]) => (u - x) * py - (v - y) * px;
+      const l = a.map(projection),
+        r = b.map(projection);
+      return Math.max(...l) <= Math.min(...r) + 1e-8 || Math.max(...r) <= Math.min(...l) + 1e-8;
+    }),
+  );
+}
+for (const n of [3, 4, 6]) {
+  const m = design(n);
+  const pieces = geometry(m, n).flat();
+  const { width, height } = packing(n);
+  assert.equal(new Set(pieces.map((p) => p.pic)).size, n * 6);
+  for (let i = 0; i < pieces.length; i++) {
+    const { pts, pic } = pieces[i];
+    assert(pts.every(([x, y]) => x >= 0 && x <= width && y >= 0 && y <= height));
+    for (let j = 0; j < i; j++)
+      assert(separate(pts, pieces[j].pts), "overlap " + n + " " + i + " " + j);
+    const center = pic.uv.reduce(([x, y], [a, b]) => [x + a / 3, y + b / 3], [0, 0]);
+    assert.equal(wedgeAt({ x: center[0], y: center[1] }), (pic.sector + 2) % 6);
+  }
+}
+const original = { x: 0.24, y: -0.39, zoom: 261, r: 1, flip: -1 };
+const split = layout(original, true);
+split.tiles.forEach((t, i) => {
+  const c = centerOf(i);
+  assert.equal(wedgeAt(c), i);
+  assert(Math.abs(t.x + c.x - original.x) < 1e-8 && Math.abs(t.y + c.y - original.y) < 1e-8);
+  assert.equal(t.zoom, 2 * original.zoom);
+});
+const a = { index: 0, tile: 1 },
+  b = { index: 0, tile: 4 };
+const moved = exchange([split], a, b);
+assert.equal(moved[0].tiles[4].x, -split.tiles[1].x);
+assert.deepEqual(exchange(moved, b, a)[0].tiles, split.tiles);

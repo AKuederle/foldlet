@@ -58,7 +58,7 @@ export function design(n) {
         const l = top(t),
           uv = [];
         l.v.forEach((v, j) => (uv[v] = [[0, 0], point(i), point(i + 1)][j]));
-        pictures[key(l)] = { face, uv };
+        pictures[key(l)] = { face, uv, sector: i };
       });
     }
     for (const k of choices(state)) queue.push(pinch(state, k), pinch(state, k, true));

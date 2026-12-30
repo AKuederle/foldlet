@@ -2,7 +2,7 @@ import { useRef, useState, useEffect, useLayoutEffect } from "react";
 import { flip, signature, pinch, choices } from "./model";
 import { render3d } from "./render";
 import { Button } from "@/components/ui/button";
-import { FlipVertical2, Undo2 } from "lucide-react";
+import { FlipVertical2, RefreshCcw, Scan } from "lucide-react";
 export function Preview({ model, faces, index }) {
   const ref = useRef(),
     drag = useRef(),
@@ -67,6 +67,13 @@ export function Preview({ model, faces, index }) {
         onLostPointerCapture={() => (drag.current = null)}
       />
       <div className="controls">
+        <button
+          className="glass recenter"
+          title="Recenter view"
+          onClick={() => rotate([-0.24, 0.12])}
+        >
+          <Scan />
+        </button>
         {choices(state).map((k) => (
           <div key={k} className="foldrow">
             {[false, true].map((b) => (
@@ -90,7 +97,7 @@ export function Preview({ model, faces, index }) {
               rotate([-0.24, 0.12]);
             }}
           >
-            <Undo2 />
+            <RefreshCcw />
             Reset
           </Button>
         </div>

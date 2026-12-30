@@ -21,7 +21,7 @@ export function create(name) {
     id: crypto.randomUUID(),
     n: 3,
     index: 0,
-    format: 0,
+    format: 2,
     faces: ["Dolomites", "Desert", "Coast", "Alpine", "Forest", "Peak"].map((n) => ({
       ...reset,
       name: n + ".jpg",
@@ -47,3 +47,28 @@ export const save = (projects) =>
     "foldlet.projects",
     JSON.stringify(projects, (k, v) => (k === "img" ? undefined : v)),
   );
+
+// A photo can appear in both layouts and multiple triangles. Decode it once.
+export async function restoreFaces(faces, onError) {
+  const images = new Map();
+  async function restore(data) {
+    const key = data.id || data.name;
+    if (!images.has(key))
+      images.set(
+        key,
+        decode(data)
+          .then((r) => r.img)
+          .catch(async () => {
+            onError(data.name);
+            return (await decode(create("").faces[0])).img;
+          }),
+      );
+    return { ...data, img: await images.get(key) };
+  }
+  return Promise.all(
+    faces.map(async (face) => ({
+      ...(await restore(face)),
+      tiles: face.tiles && (await Promise.all(face.tiles.map(restore))),
+    })),
+  );
+}

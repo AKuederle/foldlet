@@ -1,12 +1,27 @@
 import { Vector3, Euler } from "three";
-import { point, top, flip, key } from "./model";
+import { point, top, flip, key } from "./model.js";
 export const H = Math.sqrt(3) / 2;
-export function crop(f) {
+// Number the top wedge first and continue clockwise.
+export const sectorFor = (tile) => (tile + 4) % 6;
+export const tileFor = (sector) => (sector + 2) % 6;
+export function wedgeAt({ x, y }) {
+  return tileFor((Math.floor((Math.atan2(y, x) * 3) / Math.PI) + 6) % 6);
+}
+export function centerOf(tile) {
+  if (tile == null) return { x: 0, y: 0 };
+  const s = sectorFor(tile),
+    a = point(s),
+    b = point(s + 1);
+  return { x: Math.round((a[0] + b[0]) / 1.5) / 2, y: (Math.sign(a[1] + b[1]) * H) / 2 };
+}
+export function crop(f, tile) {
+  const size = tile == null ? 1 : 0.5;
   const { img, r, zoom } = f;
   const scale =
-    (Math.max(2 / (r % 2 ? img.height : img.width), (2 * H) / (r % 2 ? img.width : img.height)) *
+    ((Math.max(2 / (r % 2 ? img.height : img.width), (2 * H) / (r % 2 ? img.width : img.height)) *
       zoom) /
-    100;
+      100) *
+    size;
   const w = img.width * scale,
     h = img.height * scale;
   function bound(x, max) {
@@ -15,14 +30,17 @@ export function crop(f) {
   return {
     w,
     h,
-    x: bound(f.x, Math.max(0, (r % 2 ? h : w) / 2 - 1)),
-    y: bound(f.y, Math.max(0, (r % 2 ? w : h) / 2 - H)),
+    x: bound(f.x, Math.max(0, (r % 2 ? h : w) / 2 - size)),
+    y: bound(f.y, Math.max(0, (r % 2 ? w : h) / 2 - H * size)),
   };
 }
-export function paint(c, f) {
-  const { w, h, x, y } = crop(f);
+function paint(c, face, sector) {
+  const tile = face.split ? tileFor(sector) : null;
+  const f = tile == null ? face : face.tiles[tile];
+  const center = centerOf(tile);
+  const { w, h, x, y } = crop(f, tile);
   c.save();
-  c.translate(x, y);
+  c.translate(center.x + x, center.y + y);
   c.scale(f.flip, 1);
   c.rotate((f.r * Math.PI) / 2);
   c.drawImage(f.img, -w / 2, -h / 2, w, h);
@@ -45,7 +63,7 @@ export function triangle(c, pts, pic, faces) {
   c.translate(...A);
   c.transform(col(0, 1, 1), col(1, 1, 1), col(0, 0, -1), col(1, 0, -1), 0, 0);
   c.translate(-a[0], -a[1]);
-  paint(c, faces[pic.face]);
+  paint(c, faces[pic.face], pic.sector);
   c.restore();
 }
 export function draw(canvas, f, thumb = false) {
@@ -53,7 +71,15 @@ export function draw(canvas, f, thumb = false) {
     s = canvas.width / (thumb ? 1.66 : 2);
   c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
   c.clearRect(-2, -2, 4, 4);
-  paint(c, f);
+  if (!f.split) paint(c, f);
+  else
+    for (let i = 0; i < 6; i++) {
+      c.save();
+      path(c, [[0, 0], point(i), point(i + 1)]);
+      c.clip();
+      paint(c, f, i);
+      c.restore();
+    }
   if (thumb) return;
   for (let n = 0; n < 6; n++) {
     c.save();
@@ -68,6 +94,21 @@ export function draw(canvas, f, thumb = false) {
     c.strokeStyle = "#ffffffb0";
     c.lineWidth = 0.0026;
     c.stroke();
+    c.restore();
+  }
+  if (f.split) {
+    const i = sectorFor(f.selected);
+    path(c, [[0, 0], point(i), point(i + 1)]);
+    c.save();
+    c.clip();
+    for (const [color, width] of [
+      ["white", 0.038],
+      ["#f55328", 0.024],
+    ]) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.stroke();
+    }
     c.restore();
   }
 }

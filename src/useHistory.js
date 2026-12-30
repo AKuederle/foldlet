@@ -1,0 +1,46 @@
+import { useEffect, useRef } from "react";
+
+// Keep full-resolution images by reference only, in memory for this session.
+// A pointer gesture or slider drag is one undo step.
+export function useHistory(project, change, enabled) {
+  const history = useRef();
+  if (history.current?.id !== project.id)
+    history.current = { id: project.id, past: [], future: [] };
+  const h = history.current;
+  function record(patch, group) {
+    if (!group || h.group !== group) {
+      h.past.push({ faces: project.faces, index: project.index });
+      if (h.past.length > 25) h.past.shift();
+      h.future = [];
+    }
+    h.group = group;
+    change(patch);
+  }
+  function move(from, to) {
+    if (!from.length) return;
+    h.group = null;
+    to.push({ faces: project.faces, index: project.index });
+    const previous = from.pop();
+    change({ faces: previous.faces, index: Math.min(project.n - 1, previous.index) });
+  }
+  const undo = () => move(h.past, h.future),
+    redo = () => move(h.future, h.past);
+  useEffect(() => {
+    if (!enabled) return;
+    function key(e) {
+      if (
+        !(e.ctrlKey || e.metaKey) ||
+        e.altKey ||
+        e.key.toLowerCase() !== "z" ||
+        e.target.isContentEditable
+      )
+        return;
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  return { record, undo, redo, canUndo: !!h.past.length, canRedo: !!h.future.length };
+}
