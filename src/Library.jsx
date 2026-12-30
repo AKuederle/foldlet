@@ -32,7 +32,7 @@ export function Thumbnail({ item }) {
 function LocalThumbnail({ item }) {
   const placeholder = useRef();
   const [visible, setVisible] = useState(false);
-  const enabled = !item.file || !window.IntersectionObserver || visible;
+  const enabled = !item.file || visible;
   const src = usePreview(item, false, enabled);
   useEffect(() => {
     if (enabled || src) return;

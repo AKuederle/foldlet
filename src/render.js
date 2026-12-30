@@ -134,14 +134,12 @@ export function triangle(c, pts, pic, faces, previewScale = 0) {
   paint(c, faces[pic.face], pic.sector, previewScale > 0 ? thumbSource : null, previewScale);
   c.restore();
 }
-const faceThumbCache = new WeakMap();
-const wedgeThumbCache = new WeakMap();
+const thumbnailCache = new WeakMap();
 const thumbSourceCache = new WeakMap();
 const THUMB_SOURCE_MAX = 768;
 let hexBaseCache = null;
 
 function thumbSource(img) {
-  if (!img || typeof document === "undefined") return img;
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
   if (!(w > THUMB_SOURCE_MAX || h > THUMB_SOURCE_MAX)) return img;
@@ -160,12 +158,12 @@ function thumbSource(img) {
   return cached;
 }
 
-function drawWedgeThumb(canvas, f, wedge, useThumbSource = false) {
+function drawWedgeThumb(canvas, f, wedge) {
   const c = canvas.getContext("2d"),
     s = canvas.width;
   c.setTransform(s, 0, 0, s, s / 2, s / 2);
   c.clearRect(-0.5, -0.5, 1, 1);
-  drawPhoto(c, f, wedge, useThumbSource ? thumbSource(f.img) : f.img);
+  drawPhoto(c, f, wedge, thumbSource(f.img));
   path(c, outline(wedge));
   c.rect(-1, -1, 2, 2);
   c.fillStyle = "#10101288";
@@ -196,76 +194,45 @@ function drawFaceHex(canvas, f, useThumbSource = false, sizeAware = false) {
   }
 }
 
+function drawThumbnail(canvas, face, wedge) {
+  const identity = wedge == null ? face.tiles : face;
+  let sizes = thumbnailCache.get(identity);
+  if (!sizes) {
+    sizes = new Map();
+    thumbnailCache.set(identity, sizes);
+  }
+  const { width, height } = canvas;
+  const key = `${wedge ?? "face"}:${width}x${height}`;
+  if (!sizes.has(key)) {
+    const source = document.createElement("canvas");
+    source.width = width;
+    source.height = height;
+    if (wedge == null) drawFaceHex(source, face, width <= 256 && height <= 256);
+    else drawWedgeThumb(source, face, wedge);
+    sizes.set(key, source);
+  }
+  return sizes.get(key);
+}
+
 export function draw(canvas, f, thumb = false, wedge) {
-  if (wedge != null) {
-    if (thumb && typeof document !== "undefined" && f && typeof f === "object") {
-      let byWedge = wedgeThumbCache.get(f);
-      if (!byWedge) {
-        byWedge = new Map();
-        wedgeThumbCache.set(f, byWedge);
-      }
-      const cacheKey = `${wedge}:${canvas.width}x${canvas.height}`;
-      let cached = byWedge.get(cacheKey);
-      if (!cached) {
-        cached = document.createElement("canvas");
-        cached.width = canvas.width;
-        cached.height = canvas.height;
-        drawWedgeThumb(cached, f, wedge, true);
-        byWedge.set(cacheKey, cached);
-      }
-      const c = canvas.getContext("2d");
-      c.setTransform(1, 0, 0, 1, 0, 0);
-      c.clearRect(0, 0, canvas.width, canvas.height);
-      c.drawImage(cached, 0, 0);
-      return;
+  const { width, height } = canvas;
+  let source;
+  if (thumb) source = drawThumbnail(canvas, f, wedge);
+  else {
+    source = hexBaseCache?.canvas ?? document.createElement("canvas");
+    if (hexBaseCache?.tiles !== f.tiles || source.width !== width || source.height !== height) {
+      source.width = width;
+      source.height = height;
+      drawFaceHex(source, f, false, true);
+      hexBaseCache = { tiles: f.tiles, canvas: source };
     }
-    drawWedgeThumb(canvas, f, wedge, thumb);
-    return;
   }
-  if (thumb && typeof document !== "undefined" && f?.tiles) {
-    const cacheKey = `${canvas.width}x${canvas.height}`;
-    let bySize = faceThumbCache.get(f.tiles);
-    if (!bySize) {
-      bySize = new Map();
-      faceThumbCache.set(f.tiles, bySize);
-    }
-    let cached = bySize.get(cacheKey);
-    if (!cached) {
-      cached = document.createElement("canvas");
-      cached.width = canvas.width;
-      cached.height = canvas.height;
-      drawFaceHex(cached, f, canvas.width <= 256 && canvas.height <= 256);
-      bySize.set(cacheKey, cached);
-    }
-    const c = canvas.getContext("2d");
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, canvas.width, canvas.height);
-    c.drawImage(cached, 0, 0);
-    return;
-  }
-  if (!thumb && typeof document !== "undefined" && f?.tiles) {
-    if (
-      !hexBaseCache ||
-      hexBaseCache.tiles !== f.tiles ||
-      hexBaseCache.width !== canvas.width ||
-      hexBaseCache.height !== canvas.height
-    ) {
-      const base = hexBaseCache?.canvas ?? document.createElement("canvas");
-      base.width = canvas.width;
-      base.height = canvas.height;
-      drawFaceHex(base, f, false, true);
-      hexBaseCache = { tiles: f.tiles, width: canvas.width, height: canvas.height, canvas: base };
-    }
-    const c = canvas.getContext("2d");
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, canvas.width, canvas.height);
-    c.drawImage(hexBaseCache.canvas, 0, 0);
-  } else {
-    drawFaceHex(canvas, f, false);
-  }
+  const c = canvas.getContext("2d");
+  c.resetTransform();
+  c.clearRect(0, 0, width, height);
+  c.drawImage(source, 0, 0);
   if (thumb) return;
-  const c = canvas.getContext("2d"),
-    s = Math.min(canvas.width / 2, canvas.height / (2 * H));
+  const s = Math.min(canvas.width / 2, canvas.height / (2 * H));
   c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
   for (let n = 0; n < 6; n++) {
     c.save();

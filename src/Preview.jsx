@@ -62,16 +62,11 @@ export function Preview({ model, faces, index }) {
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    let observer;
-    if (typeof ResizeObserver === "function") {
-      observer = new ResizeObserver((entries) => {
-        const entry = entries[0];
-        if (!entry) return;
-        const { width, height } = entry.contentRect;
-        if (syncCanvasSize(width, height)) drawNow();
-      });
-      observer.observe(canvas);
-    }
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (syncCanvasSize(width, height)) drawNow();
+    });
+    observer.observe(canvas);
     function onResize() {
       const rect = canvas.getBoundingClientRect();
       if (syncCanvasSize(rect.width, rect.height)) drawNow();
@@ -79,7 +74,7 @@ export function Preview({ model, faces, index }) {
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
-      observer?.disconnect();
+      observer.disconnect();
       cancelAnimationFrame(frame.current);
       cancelAnimationFrame(dragFrame.current);
       clearTimeout(warmTimer.current);
