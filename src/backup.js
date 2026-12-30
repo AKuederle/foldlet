@@ -35,7 +35,8 @@ async function original(item) {
   if (item.id) return photo(item.id);
   if (!samples.some((sample) => sample.name === item.name)) return null;
   const response = await fetch(import.meta.env.BASE_URL + item.name);
-  return response.ok ? response.blob() : null;
+  if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) return null;
+  return response.blob();
 }
 
 export async function makeBackup(project, signal) {

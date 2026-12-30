@@ -57,6 +57,12 @@ try {
   const [before] = await projects(page);
   await page.click(".project");
   await button(page, "Save a copy").click();
+  await page.route("**/Coast.jpg", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<html>Missing</html>" }),
+  );
+  await button(page, "Device").click();
+  await page.getByText(/Missing original for Coast/).waitFor();
+  await page.unroute("**/Coast.jpg");
   const download = page.waitForEvent("download");
   await button(page, "Device").click();
   const bytes = readFileSync(await (await download).path());
