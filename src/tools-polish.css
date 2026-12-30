@@ -315,6 +315,6 @@ dialog:has(#stripMap) > .between {
   text-align: left;
 }
 .faceKey thead {
-  color: var(--muted-foreground);
+  color: var(--gray);
   border-bottom: 1px solid var(--line);
 }

@@ -546,8 +546,10 @@ for (const n of [3, 4, 6] as const) {
           2 * geometry(model, n, page).reduce((sum, run) => sum + run.length - 1, 0),
         );
     }
+    const mappedPieces: string[] = [];
     for (const [i, page] of plan.pages.entries()) {
       sheet(settings, model, 140, true, i);
+      mappedPieces.push(...labels.filter((label) => !label.startsWith("Face ")));
       assert.deepEqual(
         labels.splice(0),
         geometry(model, n, page).flatMap((strip) =>
@@ -555,6 +557,7 @@ for (const n of [3, 4, 6] as const) {
         ),
       );
     }
+    assert.deepEqual(mappedPieces.sort(), [...expected].sort());
     sheet(settings, model, 140, "strips");
     assert.deepEqual(
       labels.splice(0).sort(),
