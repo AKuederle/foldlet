@@ -1,0 +1,127 @@
+import { Vector3, Euler } from "three";
+import { point, top, flip, key } from "./model";
+export const H = Math.sqrt(3) / 2;
+export function crop(f) {
+  const { img, r, zoom } = f;
+  const scale =
+    (Math.max(2 / (r % 2 ? img.height : img.width), (2 * H) / (r % 2 ? img.width : img.height)) *
+      zoom) /
+    100;
+  const w = img.width * scale,
+    h = img.height * scale;
+  function bound(x, max) {
+    return Math.min(max, Math.max(-max, x));
+  }
+  return {
+    w,
+    h,
+    x: bound(f.x, Math.max(0, (r % 2 ? h : w) / 2 - 1)),
+    y: bound(f.y, Math.max(0, (r % 2 ? w : h) / 2 - H)),
+  };
+}
+export function paint(c, f) {
+  const { w, h, x, y } = crop(f);
+  c.save();
+  c.translate(x, y);
+  c.scale(f.flip, 1);
+  c.rotate((f.r * Math.PI) / 2);
+  c.drawImage(f.img, -w / 2, -h / 2, w, h);
+  c.restore();
+}
+export function path(c, pts) {
+  c.beginPath();
+  for (const [x, y] of pts) c.lineTo(x, y);
+  c.closePath();
+}
+export function triangle(c, pts, pic, faces) {
+  const [a, b, d] = pic.uv,
+    [A, B, D] = pts;
+  const cross = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
+  const col = (i, j, sign) =>
+    (((B[i] - A[i]) * (d[j] - a[j]) - (D[i] - A[i]) * (b[j] - a[j])) * sign) / cross;
+  c.save();
+  path(c, pts);
+  c.clip();
+  c.translate(...A);
+  c.transform(col(0, 1, 1), col(1, 1, 1), col(0, 0, -1), col(1, 0, -1), 0, 0);
+  c.translate(-a[0], -a[1]);
+  paint(c, faces[pic.face]);
+  c.restore();
+}
+export function draw(canvas, f, thumb = false) {
+  const c = canvas.getContext("2d"),
+    s = canvas.width / (thumb ? 1.66 : 2);
+  c.setTransform(s, 0, 0, s, canvas.width / 2, canvas.height / 2);
+  c.clearRect(-2, -2, 4, 4);
+  paint(c, f);
+  if (thumb) return;
+  for (let n = 0; n < 6; n++) {
+    c.save();
+    c.rotate((n * Math.PI) / 3);
+    path(c, [
+      [0, 0],
+      [1, 0],
+      [0.5, H],
+    ]);
+    c.fillStyle = ["#ffffff0d", "#00000014", "#ffffff08", "#00000012", "#ffffff0a", "#00000005"][n];
+    c.fill();
+    c.strokeStyle = "#ffffffb0";
+    c.lineWidth = 0.0026;
+    c.stroke();
+    c.restore();
+  }
+}
+// Orthographic projection. Adjacent unit spokes keep a dot product of 1/2
+// throughout a pinch, so every panel remains an equilateral triangle.
+export function render3d(canvas, model, faces, state, tilt, fold) {
+  const c = canvas.getContext("2d"),
+    scale = canvas.width * 0.46;
+  c.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
+  c.clearRect(-2, -2, 4, 4);
+  const { amount = 0, k = 0, back = false, spin = 0 } = fold;
+  const a = (amount * Math.PI) / 2,
+    s = Math.sin(a),
+    q = Math.cos(a);
+  const b = Math.atan2(2 * s, q) - Math.acos(Math.min(1, 1 / Math.hypot(q, 2 * s)));
+  const direction = back ? 1 : -1;
+  const rotation = new Euler(tilt[0] + spin, tilt[1], 0, "YXZ");
+  function vertex(i) {
+    if (i < 0) return new Vector3(0, 0, (-direction * s) / 2).applyEuler(rotation);
+    const angle = i % 2 === k ? b : a,
+      [x, y] = point(i);
+    return new Vector3(
+      x * Math.cos(angle),
+      y * Math.cos(angle),
+      direction * (Math.sin(angle) - s / 2),
+    ).applyEuler(rotation);
+  }
+  const underside = flip(state);
+  state
+    .map((t, i) => {
+      const p = [vertex(-1), vertex(i), vertex(i + 1)];
+      const normal = p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0])).normalize();
+      const front = normal.z >= 0,
+        l = front ? top(t) : top(underside[5 - i]);
+      const pts = [];
+      l.v.forEach((v, j) => {
+        const u = p[front || !j ? j : 3 - j];
+        pts[v] = [u.x, u.y];
+      });
+      return {
+        pts,
+        z: p[1].z + p[2].z,
+        pic: model.pictures[key(l)],
+        shade: 1 - Math.abs(normal.z),
+      };
+    })
+    .sort((a, b) => a.z - b.z)
+    .forEach(({ pts, pic, shade }) => {
+      triangle(c, pts, pic, faces);
+      path(c, pts);
+      c.fillStyle = "rgba(20,15,12," + shade * 0.36 + ")";
+      c.fill();
+      c.lineWidth = 0.004;
+      c.strokeStyle = "#ffffffae";
+      c.stroke();
+    });
+}
