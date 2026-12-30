@@ -166,7 +166,7 @@ export function PhotoEditor({ photo, tile, index, save, close, max, grouping }) 
             style={{ "--fill": (100 * (f.zoom - 100)) / (max - 100) + "%" }}
             onChange={(e) => adjust(f.r, +e.target.value)}
           />
-          <output>{f.zoom}%</output>
+          <output>{Math.round(f.zoom)}%</output>
         </label>
       </div>
     </dialog>

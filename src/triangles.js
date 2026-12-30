@@ -65,7 +65,10 @@ export function regroup(face, indices) {
       expected = crop(reframe(frame, indices, i), i);
     return Math.hypot(actual.x - expected.x, actual.y - expected.y, actual.w - expected.w) < 1e-8;
   });
-  if (!aligned) return { preview: frame };
+  if (!aligned) {
+    const { x, y } = crop(frame, indices);
+    return { preview: { ...frame, x, y } };
+  }
   const group = crypto.randomUUID();
   const tiles = face.tiles.slice();
   for (const i of indices) tiles[i] = { ...tiles[i], group };

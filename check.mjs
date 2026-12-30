@@ -196,7 +196,9 @@ for (let mask = 1; mask < 64; mask++) {
   );
   const changed = structuredClone(grouped);
   changed.tiles[ids[0]].zoom += 20;
-  assert(regroup(changed, ids).preview);
+  const { preview } = regroup(changed, ids);
+  const clamped = crop(preview, ids);
+  assert(Math.hypot(preview.x - clamped.x, preview.y - clamped.y) < 1e-8);
   const frame = crop(photo, ids);
   for (const i of ids) {
     assert.deepEqual(members(grouped, i), ids);
