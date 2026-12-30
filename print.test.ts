@@ -27,10 +27,10 @@ try {
       draw.call(this, text, x, y, ...rest);
     };
   });
-  async function checkDiagram(pair: string[]) {
+  async function checkDiagram(n: number) {
     const canvas = page.locator(".joinDiagram canvas");
     await canvas.waitFor();
-    const ids = ["A", "B", "C"].flatMap((letter) => pair.map((id) => letter + id));
+    const ids = ["A3", "A4", "A5", "A6", "A1", "A2"];
     const data = await canvas.evaluate((canvas) => {
       const c = (canvas as HTMLCanvasElement).getContext("2d")!;
       const joins = Array.from({ length: 6 }, (_, i) => {
@@ -51,7 +51,7 @@ try {
         .filter((t) => t.length > 1),
       ids,
     );
-    assert.equal(data.backs?.trim() ?? "", ids.filter((id) => id.includes("′")).join(" "));
+    assert.equal(data.backs?.trim() ?? "", n === 3 ? ids.join(" ") : n === 4 ? "A3 A5 A1" : "");
     assert.equal(data.pinch?.trim(), "2 4 6");
     assert.deepEqual(data.joins, [true, false, true, false, true, false]);
   }
@@ -89,21 +89,25 @@ try {
       );
       if (i === 1) {
         const copy = text.join(" ");
-        assert(copy.includes("Turn B over"));
-        assert(copy.includes("A2 on top of A1"));
-        assert(copy.includes("B2 on top of B1"));
-        assert(copy.includes("C2 on top of C1"));
+        assert(!copy.includes("section A"));
+        assert(copy.includes("C3 onto C2"));
+        assert(copy.includes("C5 onto C4"));
+        assert(copy.includes("C1 onto C6"));
         continue;
       }
       if (i < 3) {
         const copy = text.join(" ");
-        if (i === 0) assert(copy.includes("Face 1 C’2 C’3 A’2 A’3 B’2 B’3"));
+        if (i === 0) assert(copy.includes("Front C2 C3 B1 B6 A5 A6"));
         assert(
           copy.includes(
-            i === 0 ? (name === "Taping" ? "Cut the triangles" : "Cut the strips") : "Open Face 3",
+            i === 0
+              ? name === "Taping"
+                ? "Cut the triangles"
+                : "Cut around the outside"
+              : "Open Face C",
           ),
         );
-        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "C’3 to A1"));
+        assert(copy.includes(i === 0 ? (prints === 9 ? "7.5 cm" : "10 cm") : "A2 to C2"));
         continue;
       }
       const labels = text.filter((t) => t.startsWith("Print "));
@@ -118,7 +122,7 @@ try {
       await file.saveAs(process.env.GUIDE_DIR + "/" + name + prints + ".pdf");
     await page.click("#help");
     await page.waitForSelector("#diagram canvas");
-    assert.equal(await page.locator("#stripMap canvas").count(), 1);
+
     assert.equal(await page.locator(".chainDiagram canvas").count(), 3);
     assert.deepEqual(
       await page
@@ -130,24 +134,24 @@ try {
       ],
     );
     const rows = page.locator(".faceKey tbody tr");
-    assert.equal(await rows.count(), 3);
+    assert.equal(await rows.count(), 4);
     assert.deepEqual(await rows.first().locator("th,td").allTextContents(), [
-      "Face 1",
-      "C′2",
-      "C′3",
-      "A′2",
-      "A′3",
-      "B′2",
-      "B′3",
+      "Front",
+      "C2",
+      "C3",
+      "B1",
+      "B6",
+      "A5",
+      "A6",
     ]);
-    await checkDiagram(["′2", "′3"]);
+    await checkDiagram(3);
     const guide = (await page.locator(".guideSteps").allInnerTexts()).join(" ");
-    assert(guide.includes("A3 to B′1"));
+    assert(guide.includes("Fold C3 onto C2"));
     if (name === "Folding") {
-      assert(guide.includes("flap on A1"));
-      assert(guide.includes("flap between the two photos at C′3"));
+      assert(guide.includes("flap attached to C2"));
+      assert(guide.includes("flap between the two photos at A2"));
       assert(guide.includes("Check both sides before gluing"));
-    } else assert(guide.includes("Tape only C′3 and A1"));
+    } else assert(guide.includes("Tape only A2 and C2"));
     await page.keyboard.press("Escape");
   }
   for (const n of [4, 6]) {
@@ -159,7 +163,7 @@ try {
     }, n);
     await page.reload();
     await page.click("#help");
-    await checkDiagram(n === 4 ? ["′2", "4"] : ["3", "6"]);
+    await checkDiagram(n);
     await page.keyboard.press("Escape");
     for (const name of ["Taping", "Folding"]) {
       await page.getByRole("radio", { name }).click();
@@ -173,11 +177,11 @@ try {
       const text = Array.from(content.matchAll(/<([A-F0-9]+)> Tj/g), (m) =>
         new TextDecoder("windows-1252").decode(Buffer.from(m[1], "hex")),
       ).join(" ");
-      assert(text.includes(n === 4 ? "A’4 on top of A’3" : "A2 underneath A1"));
-      assert(text.includes("Hold A1 still"));
+      assert(text.includes(n === 4 ? "D4 onto D3" : "B2 under C2"));
+      assert(text.includes("Start at C2"));
       if (name === "Folding") {
-        assert(text.includes(n === 6 ? "Tape B6 to C1" : "already connected"));
-        assert(!text.includes("Tape A6"));
+        assert(text.includes(n === 6 ? "Tape A6 to C6" : "Check the chain"));
+        assert(!text.includes("Tape A4"));
       }
       if (process.env.GUIDE_DIR)
         await file.saveAs(process.env.GUIDE_DIR + "/" + name + "-" + n + "faces.pdf");

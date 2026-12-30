@@ -1,4 +1,4 @@
-import { faceName, variant, type Face, type Variant } from "./domain";
+import { faceLetter, faceName, variant, type Face, type Variant } from "./domain";
 import type { UniqueIdentifier, Announcements } from "@dnd-kit/core";
 import { useRef, useState, useLayoutEffect } from "react";
 import {
@@ -160,7 +160,7 @@ function SortableFace({
           ref={setActivatorNodeRef}
           {...attributes}
           {...listeners}
-          aria-label={"Reorder face " + (i + 1)}
+          aria-label={"Reorder face " + faceLetter(i)}
           tabIndex={expanded ? -1 : 0}
           className="grip"
         >
@@ -169,7 +169,7 @@ function SortableFace({
         <button
           className="faceEdit"
           aria-current={current ? "true" : undefined}
-          aria-label={"Edit face " + (i + 1)}
+          aria-label={"Edit face " + faceLetter(i)}
           onPointerDown={swipeStart}
           onPointerMove={swipeMove}
           onPointerUp={swipeEnd}
@@ -189,7 +189,7 @@ function SortableFace({
         </button>
         <button
           className="faceMore"
-          aria-label={"Actions for face " + (i + 1)}
+          aria-label={"Actions for face " + faceLetter(i)}
           title={expanded ? "Hide delete action" : "Show delete action"}
           aria-expanded={expanded}
           onClick={() => reveal(!expanded)}
@@ -199,7 +199,7 @@ function SortableFace({
       </div>
       <button
         className="removeFace"
-        aria-label={"Delete face " + (i + 1)}
+        aria-label={"Delete face " + faceLetter(i)}
         hidden={!expanded && !offset}
         disabled={!expanded}
         ref={trash}
@@ -256,7 +256,7 @@ export function FaceOrder({
     return "position " + (i + 1) + (i < n ? ", active" : ", inactive");
   };
   const announcements: Announcements = {
-    onDragStart: ({ active }) => "Picked up face " + (ids.indexOf(active.id) + 1),
+    onDragStart: ({ active }) => "Picked up face " + faceLetter(ids.indexOf(active.id)),
     onDragOver: ({ over }) => (over ? "Over " + position(over) : "Outside the face list"),
     onDragEnd: ({ over }) => (over ? "Dropped at " + position(over) : "Move canceled"),
     onDragCancel: () => "Move canceled",

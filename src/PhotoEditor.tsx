@@ -1,3 +1,4 @@
+import { faceName } from "./domain";
 import type { Photo, Region, Crop } from "./domain";
 import { useLayoutEffect, useEffectEvent, useRef, useState } from "react";
 import { RotateCcw, RotateCw, FlipHorizontal2, RefreshCcw, Check } from "lucide-react";
@@ -129,7 +130,7 @@ export function PhotoEditor({
       <div className="editHeader">
         <button onClick={close}>Cancel</button>
         <strong>
-          Face {index + 1}
+          {faceName(index)}
           <span>
             {Array.isArray(tile)
               ? tile.length === 6

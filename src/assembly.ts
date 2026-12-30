@@ -9,7 +9,7 @@ import {
   references,
   adaptation,
 } from "./guide";
-import { finishedSize, faceKey, formats, sheet } from "./print";
+import { finishedSize, formats, sheet } from "./print";
 
 export async function assemblyPdf(project: Project, model: Model) {
   const pdf = await PDFDocument.create();
@@ -51,7 +51,7 @@ export async function assemblyPdf(project: Project, model: Model) {
     );
     text(String(pdf.getPageCount()), width - margin - 10, height - 34, 10, bold);
     async function map(
-      index: number | "strips" | "join" | HTMLCanvasElement,
+      index: number | "join" | HTMLCanvasElement,
       x: number,
       top: number,
       w: number,
@@ -62,15 +62,9 @@ export async function assemblyPdf(project: Project, model: Model) {
           ? index
           : index === "join"
             ? joinDiagram(project, model)
-            : sheet(
-                project,
-                model,
-                120,
-                index === "strips" ? "strips" : true,
-                typeof index === "number" ? index : 0,
-              );
+            : sheet(project, model, 120, true, index);
       const image = await pdf.embedJpg(canvas.toDataURL("image/jpeg", 0.92));
-      canvas.width = 0;
+      if (canvas !== views[0]) canvas.width = 0;
       const fit = image.scaleToFit(w, h);
       page.drawImage(image, {
         ...fit,
@@ -80,17 +74,18 @@ export async function assemblyPdf(project: Project, model: Model) {
     }
     return { text, map, page };
   }
-  const { prep, chain, folds } = instructions(project);
+  const { prep, chain, folds, rows } = instructions(project, model);
+  const views = chainDiagrams(project, model);
   for (const [heading, caption, diagram, steps] of [
     [
-      "Prepare the strips",
-      "Use the maps from page 4 to cut your prints. This picture shows which photos go together.",
-      "strips",
+      "Match the photos",
+      "Use the maps from page 4 to cut your prints. This is the chain you’ll make, front side up.",
+      "pairs",
       prep,
     ],
     [
-      "Fold the continuous strip",
-      "Start on the left at A1. The blue lines show where each section starts and ends.",
+      "Fold the chain",
+      "Start on the left. The two blue edges will meet when you close the loop.",
       "chain",
       chain,
     ],
@@ -104,21 +99,20 @@ export async function assemblyPdf(project: Project, model: Model) {
     const { text, map, page } = addPage(heading);
     text(caption, margin, 106, 10, body, muted);
     if (diagram === "chain") {
-      const views = chainDiagrams(project, model);
       for (const [i, view] of views.entries()) {
         const x = margin + (i === 2 ? inner / 2 : 0),
           top = i === 0 ? 135 : 318;
         text(chainCaptions[i], x, top, 11, bold);
         await map(view, x, top + 7, i ? inner / 2 - 8 : inner, 148);
       }
-    } else await map(diagram, margin, 116, inner, 180);
+    } else await map(diagram === "pairs" ? views[0] : diagram, margin, 116, inner, 180);
     let y = diagram === "join" ? 320 : diagram === "chain" ? 510 : 320;
     for (const [i, [step, copy]] of steps.entries()) {
       text(String(i + 1).padStart(2, "0"), margin, y, 12, bold, accent);
       text(step, margin + 27, y, 12, bold);
       y += 16;
       let line = "";
-      for (const word of copy.replaceAll("′", "’").split(" ")) {
+      for (const word of copy.split(" ")) {
         const next = line ? line + " " + word : word;
         if (body.widthOfTextAtSize(next, 10.5) > inner - 27) {
           text(line, margin + 27, y, 10.5);
@@ -129,16 +123,13 @@ export async function assemblyPdf(project: Project, model: Model) {
       text(line, margin + 27, y, 10.5);
       y += 23;
     }
-    if (diagram === "strips") {
-      const top = height - margin - 20 - 16 * n;
-      text("Find a triangle from the editor", margin, top - 21, 12, bold);
-      const column = (i: number) => margin + 104 + 70 * i;
-      text("Triangle", margin, top, 10, bold, muted);
-      for (let i = 0; i < 6; i++) text(String(i + 1), column(i), top, 10, bold, muted);
-      faceKey(model, n).forEach(({ face, triangles }, row) => {
-        const baseline = top + 16 * (row + 1);
-        text(face, margin, baseline, 10, bold);
-        triangles.forEach((id, i) => text(id.replace("′", "’"), column(i), baseline, 10));
+    if (diagram === "pairs") {
+      const top = height - margin - 14 - 18 * rows.length;
+      text("Glue each top photo to the one directly below it", margin, top - 5, 12, bold);
+      rows.forEach((row, i) => {
+        const baseline = top + 16 * (i + 1) + 5 * Math.floor(i / 2);
+        text(i % 2 ? "Back" : "Front", margin, baseline, 10, bold);
+        row.forEach((id, j) => text(id, margin + 100 + j * 72, baseline, 11));
       });
     }
     if (diagram === "join") {

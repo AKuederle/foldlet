@@ -507,13 +507,11 @@ stub("document", { createElement: () => ({ getContext: () => ctx }) });
 for (const n of [3, 4, 6] as const) {
   const model = design(n);
   const project = create("Marks", n);
-  const expected = ["A", "B", "C"]
-    .flatMap((letter) =>
-      [letter, letter + "′"].flatMap((prefix) =>
-        Array.from({ length: n }, (_, i) => prefix + (i + 1)),
-      ),
-    )
-    .sort();
+  const expected = Array.from(
+    { length: 6 * n },
+    (_, i) => "ABCDEF"[Math.floor(i / 6)] + ((i % 6) + 1),
+  ).sort();
+
   for (const printStyle of ["folding", "taping"] as const) {
     const settings = { ...project, printStyle, diameter: 150 };
     const plan = finishedSize(settings);
@@ -549,23 +547,15 @@ for (const n of [3, 4, 6] as const) {
     const mappedPieces: string[] = [];
     for (const [i, page] of plan.pages.entries()) {
       sheet(settings, model, 140, true, i);
-      mappedPieces.push(...labels.filter((label) => !label.startsWith("Face ")));
+      mappedPieces.push(...labels);
       assert.deepEqual(
         labels.splice(0),
         geometry(model, n, page).flatMap((strip) =>
-          strip.flatMap(({ name, pic }) => [name, "Face " + (pic.face + 1)]),
+          strip.map(({ pic }) => "ABCDEF"[pic.face] + (((pic.sector + 2) % 6) + 1)),
         ),
       );
     }
     assert.deepEqual(mappedPieces.sort(), [...expected].sort());
-    sheet(settings, model, 140, "strips");
-    assert.deepEqual(
-      labels.splice(0).sort(),
-      [
-        ...expected,
-        ...Array.from({ length: 6 * n }, (_, i) => "Face " + (Math.floor(i / 6) + 1)),
-      ].sort(),
-    );
   }
 }
 {

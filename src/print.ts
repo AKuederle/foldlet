@@ -1,7 +1,7 @@
-import { faceName } from "./domain.ts";
+import { faceLetter } from "./domain.ts";
 import type { Face, Point, Variant, PrintStyle } from "./domain.ts";
 import { tapeLimit, tapePages, type TapePage } from "./taping.ts";
-import type { Model } from "./model.ts";
+import type { Picture, Model } from "./model.ts";
 type Format = [label: string, width: number, height: number, group: string, note?: string];
 type Size = { n: Variant; format: number; diameter?: number | null; printStyle: PrintStyle };
 type Slot = [strip: number, back: boolean, turns: number, x: number, y: number];
@@ -596,18 +596,11 @@ export function geometry(model: Model, n: Variant, board: Board = packing(n)): P
 export function panelColor(back: boolean) {
   return back ? "#ffe5cf" : "white";
 }
-export function faceKey(model: Model, n: Variant) {
-  const rows = Array.from({ length: n }, (_, i) => ({
-    face: faceName(i),
-    triangles: Array<string>(6),
-  }));
-  for (const { pic, name } of geometry(model, n).flat()) {
-    rows[pic.face].triangles[tileFor(pic.sector)] = name;
-  }
-  return rows;
+export function triangleName(pic: Picture) {
+  return faceLetter(pic.face) + (tileFor(pic.sector) + 1);
 }
 function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
-  strip.forEach(({ order, pts, name, back, pic }, i) => {
+  strip.forEach(({ order, pts, back, pic }, i) => {
     const [o, l, r] = order.map((v) => pts[v]);
     for (const [a, b, crease] of [
       [l, r, false],
@@ -649,8 +642,7 @@ function drawKey(c: CanvasRenderingContext2D, strip: Piece[], loose: boolean) {
     c.arc(x, y, 0.205, 0, 2 * Math.PI);
     c.fillStyle = panelColor(back);
     c.fill();
-    label(c, name, x, y - 0.002, 0.139, true, true);
-    label(c, faceName(pic.face), x, y + 0.108, 0.09, true, true);
+    label(c, triangleName(pic), x, y + 0.064, 0.18, true, true);
   });
 }
 function drawFinish(c: CanvasRenderingContext2D, board: Board, strips: Piece[][], scale: number) {
@@ -685,7 +677,7 @@ export function sheet(
   project: Size & { faces: Face[] },
   model: Model,
   dpi = 300,
-  guide: boolean | "strips" = false,
+  guide: boolean = false,
   page = 0,
 ) {
   const { faces, n, format } = project,
@@ -697,7 +689,7 @@ export function sheet(
   c.fillStyle = "white";
   c.fillRect(0, 0, canvas.width, canvas.height);
   const size = finishedSize(project);
-  const board = guide === "strips" ? packing(n) : (size.pages[page] ?? packing(n));
+  const board = size.pages[page] ?? packing(n);
   const { width, height, left, top } = paperBounds(board);
   if (!guide && !size.fits) throw new RangeError("Diameter does not fit the selected paper");
   const scale = guide

@@ -255,8 +255,7 @@ dialog:has(#stripMap) > .between {
     padding-left: 22px;
   }
 }
-.joinDiagram canvas,
-#stripMap canvas {
+.joinDiagram canvas {
   display: block;
   width: 100%;
   max-height: 44dvh;
@@ -314,7 +313,6 @@ dialog:has(#stripMap) > .between {
 .faceKey th:first-child {
   text-align: left;
 }
-.faceKey thead {
-  color: var(--gray);
+.faceKey tr:nth-child(even) {
   border-bottom: 1px solid var(--line);
 }

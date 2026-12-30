@@ -1,5 +1,5 @@
 import { downloadFile } from "./download";
-import { six, faceName } from "./domain";
+import { six, faceLetter, faceName } from "./domain";
 import type {
   WorkspaceProject,
   Project,
@@ -105,7 +105,7 @@ import {
   references,
   adaptation,
 } from "./guide";
-import { faceKey, formats, sheet, finishedSize } from "./print";
+import { formats, sheet, finishedSize } from "./print";
 import { design } from "./model";
 import { FaceOrder } from "./FaceOrder";
 import { arrayMove } from "@dnd-kit/sortable";
@@ -236,16 +236,8 @@ const Photo = React.memo(function Photo({
   }, [face, thumb, wedge, highlightKey, selecting, canvasWidth, canvasHeight]);
   return <canvas ref={ref} width={canvasWidth} height={canvasHeight} {...props} />;
 });
-function Page({
-  p,
-  model,
-  guide = false,
-}: {
-  p: Project;
-  model: Model;
-  guide?: boolean | "strips";
-}) {
-  const count = guide === "strips" ? 1 : finishedSize(p).pages.length;
+function Page({ p, model, guide = false }: { p: Project; model: Model; guide?: boolean }) {
+  const count = finishedSize(p).pages.length;
   const [selected, select] = useState(0);
   const page = Math.max(0, Math.min(selected, count - 1));
   const ref = useRef<HTMLDivElement>(null);
@@ -255,7 +247,7 @@ function Page({
   }, [p.faces, p.n, p.format, p.diameter, p.printStyle, model, guide, page]);
   return (
     <>
-      <div ref={ref} id={guide === "strips" ? "stripMap" : guide ? "diagram" : "layout"} />
+      <div ref={ref} id={guide ? "diagram" : "layout"} />
       {count > 1 && (
         <div className="pagePicker">
           <button aria-label="Previous print" disabled={!page} onClick={() => select(page - 1)}>
@@ -1026,7 +1018,7 @@ function Editor({
                       <Photo face={a} thumb />
                       <span>
                         <span className="faceLabel">Face </span>
-                        {i + 1}
+                        {faceLetter(i)}
                         <small>
                           {!a.tiles[0].empty && members(a, 0).length === 6
                             ? a.tiles[0].name
@@ -1243,7 +1235,7 @@ function Editor({
                         t.empty ? null : (
                           <button
                             key={k}
-                            aria-label={`Copy face ${j + 1} triangle ${k + 1}`}
+                            aria-label={`Copy face ${faceLetter(j)} triangle ${k + 1}`}
                             onClick={() => {
                               const source = transfer(t, k, targets[0]);
                               setDraft({
@@ -1547,7 +1539,7 @@ function PreviewView() {
   );
 }
 function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boolean }) {
-  const { prep, chain, folds } = instructions(p);
+  const { prep, chain, folds, rows } = instructions(p, model);
   const diagram = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -1576,37 +1568,26 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
         </>
       ) : (
         <p>
-          Strip map only. Select a compatible diameter and paper size in Print to see the individual
-          print maps.
+          Select a compatible diameter and paper size in Print to see the individual print maps.
         </p>
       )}
-      <table className="faceKey">
-        <caption>Find a triangle from the editor</caption>
-        <thead>
-          <tr>
-            <th scope="col">Triangle</th>
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <th key={i} scope="col">
-                {i}
-              </th>
-            ))}
-          </tr>
-        </thead>
+      <h3>Match the photos</h3>
+
+      {steps(prep)}
+      <table id="stripMap" className="faceKey">
+        <caption>Glue each top photo to the one directly below it</caption>
         <tbody>
-          {faceKey(model, p.n).map(({ face, triangles }) => (
-            <tr key={face}>
-              <th scope="row">{face}</th>
-              {triangles.map((id) => (
+          {rows.map((row, i) => (
+            <tr key={row[0]}>
+              <th scope="row">{i % 2 ? "Back" : "Front"}</th>
+              {row.map((id) => (
                 <td key={id}>{id}</td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
-      <h3>Prepare the strips</h3>
-      <Page p={p} model={model} guide="strips" />
-      {steps(prep)}
-      <h3>Fold the continuous strip</h3>
+      <h3>Fold the chain</h3>
       <div className="chainDiagram" ref={band}>
         {chainCaptions.map((label) => (
           <figure key={label}>
