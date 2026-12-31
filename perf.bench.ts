@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import type { PhotoRef, TileCrop } from "./src/domain.ts";
-import { savedProjects } from "./test-workspace.ts";
+import { savedProjects, updateWorkspace, waitForWorkspace } from "./test-workspace.ts";
 import type { Browser } from "playwright";
 import { sampleFace } from "./src/triangles.ts";
 import { reset, snapshotOf } from "./src/projects.ts";
@@ -159,10 +159,7 @@ async function seedProjects(page: Page, photoFiles: string[]) {
             return copy;
           });
     await page.setInputFiles("#files", batch);
-    await page.waitForFunction(
-      (count) => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === count,
-      count,
-    );
+    await waitForWorkspace(page, (list) => list[0]?.library?.length === count, 30_000);
   }
   const [base] = await savedProjects(page);
   function fixture(name: string, library: PhotoRef[], count: number, splitEvery: number) {
@@ -179,13 +176,10 @@ async function seedProjects(page: Page, photoFiles: string[]) {
     );
     return snapshotOf({ ...base, diameter: 80, id: crypto.randomUUID(), name, library, faces });
   }
-  await page.evaluate(
-    (projects) => localStorage.setItem("fotoflex.workspace", JSON.stringify(projects)),
-    [
-      fixture("Large Alpha", base.library.slice(0, PHOTO_COUNT), FACE_COUNT, 3),
-      fixture("Large Beta", base.library.slice(PHOTO_COUNT), 6, 2),
-    ],
-  );
+  await updateWorkspace(page, () => [
+    fixture("Large Alpha", base.library.slice(0, PHOTO_COUNT), FACE_COUNT, 3),
+    fixture("Large Beta", base.library.slice(PHOTO_COUNT), 6, 2),
+  ]);
 
   // Reload so all faces decode cleanly through the normal app startup path.
   await page.reload();

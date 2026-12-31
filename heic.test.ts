@@ -4,7 +4,12 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { seedSixFaces, savedProjects } from "./test-workspace.ts";
+import {
+  seedSixFaces,
+  savedProjects,
+  updateWorkspace,
+  waitForWorkspace,
+} from "./test-workspace.ts";
 
 const url = process.argv[2] ?? "http://localhost:4173/";
 const tmp = mkdtempSync(join(tmpdir(), "fotoflex-heic-"));
@@ -22,7 +27,7 @@ try {
   const readStoredPhoto = (target: typeof page, id: string) =>
     target.evaluate(async (photoId) => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open("fotoflex", 2);
+        const req = indexedDB.open("fotoflex");
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       });
@@ -51,6 +56,7 @@ try {
     .setInputFiles(["fixtures/sample-opaque.heic", "fixtures/sample-alpha.heic"]);
   await page.getByText("2 photos added to project").waitFor();
 
+  await waitForWorkspace(page, (p) => p[0]?.library.length === 8);
   const afterUpload = await library();
   assert.equal(afterUpload.length, 8);
   const opaqueRef = afterUpload.find((item) => item.name === "sample-opaque.heic");
@@ -64,7 +70,10 @@ try {
   assert.equal(opaqueStored.width, 64);
   assert.equal(opaqueStored.height, 48);
   assert.ok(opaqueStored.left[0] > 170 && opaqueStored.left[2] < 90, `left=${opaqueStored.left}`);
-  assert.ok(opaqueStored.right[2] > 170 && opaqueStored.right[0] < 90, `right=${opaqueStored.right}`);
+  assert.ok(
+    opaqueStored.right[2] > 170 && opaqueStored.right[0] < 90,
+    `right=${opaqueStored.right}`,
+  );
 
   const alphaStored = await readStoredPhoto(page, alphaRef.id);
   assert.ok(alphaStored);
@@ -102,13 +111,16 @@ try {
   await page.evaluate(
     async ({ photoId, bytes }) => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open("fotoflex", 2);
+        const req = indexedDB.open("fotoflex");
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       });
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction("photos", "readwrite");
-        tx.objectStore("photos").put(new Blob([new Uint8Array(bytes)], { type: "image/heic" }), photoId);
+        tx.objectStore("photos").put(
+          new Blob([new Uint8Array(bytes)], { type: "image/heic" }),
+          photoId,
+        );
         tx.oncomplete = () => resolve();
         tx.onabort = () => reject(tx.error);
       });
@@ -148,35 +160,33 @@ try {
   assert.equal((await readStoredPhoto(fresh, restoredAlpha.id))?.type, "image/png");
 
   // 5. Re-uploading an original HEIC repairs a missing photo saved with its raw HEIC hash.
-  await fresh.evaluate(
-    async ({ photoId, rawHash }) => {
-      const projects = JSON.parse(localStorage["fotoflex.workspace"]);
-      const entry = projects[0].library.find((item: { id?: string }) => item.id === photoId);
-      entry.hash = rawHash;
-      localStorage["fotoflex.workspace"] = JSON.stringify(projects);
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open("fotoflex", 2);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(["photos", "thumbnails"], "readwrite");
-        tx.objectStore("photos").delete(photoId);
-        tx.objectStore("thumbnails").delete(photoId);
-        tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(tx.error);
-      });
-      db.close();
-    },
-    { photoId: restoredOpaque.id, rawHash: rawOpaqueHash },
-  );
+  await updateWorkspace(fresh, (projects) => {
+    projects[0].library.find((item: { id?: string }) => item.id === restoredOpaque.id).hash =
+      rawOpaqueHash;
+    return projects;
+  });
+  await fresh.evaluate(async (photoId) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open("fotoflex");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["photos", "thumbnails"], "readwrite");
+      tx.objectStore("photos").delete(photoId);
+      tx.objectStore("thumbnails").delete(photoId);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+  }, restoredOpaque.id);
   await fresh.reload();
   await fresh.waitForSelector("#hex");
   await fresh.locator("input#files").setInputFiles(["fixtures/sample-opaque.heic"]);
   await fresh.getByText("Restored missing photos").waitFor();
   const repairedInfo = await fresh.evaluate(async (photoId) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open("fotoflex", 2);
+      const req = indexedDB.open("fotoflex");
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
@@ -187,18 +197,23 @@ try {
     });
     db.close();
     const digest = blob
-      ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())), (b) =>
-          b.toString(16).padStart(2, "0"),
+      ? Array.from(
+          new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())),
+          (b) => b.toString(16).padStart(2, "0"),
         ).join("")
       : null;
-    const saved = JSON.parse(localStorage["fotoflex.workspace"])[0].library.find(
-      (item: { id?: string }) => item.id === photoId,
-    );
-    return { type: blob?.type, digest, hash: saved?.hash, sourceHash: saved?.sourceHash };
+    return { type: blob?.type, digest };
   }, restoredOpaque.id);
+  const [repaired] = await waitForWorkspace(fresh, (p) =>
+    p[0]?.library.some(
+      (item: { id: string; hash: string }) =>
+        item.id === restoredOpaque.id && item.hash === repairedInfo.digest,
+    ),
+  );
+  const saved = repaired.library.find((item: { id: string }) => item.id === restoredOpaque.id);
   assert.equal(repairedInfo.type, "image/jpeg");
-  assert.equal(repairedInfo.hash, repairedInfo.digest);
-  assert.equal(repairedInfo.sourceHash, rawOpaqueHash);
+  assert.equal(saved.hash, repairedInfo.digest);
+  assert.equal(saved.sourceHash, rawOpaqueHash);
   await freshContext.close();
 
   // 6. Native fast path: stub createImageBitmap for HEIC to verify JPEG (opaque) / PNG (alpha).

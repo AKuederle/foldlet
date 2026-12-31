@@ -1,5 +1,5 @@
 declare const self: ServiceWorkerGlobalScope & { assets: string[]; version: string };
-// The production build supplies only the static shell. Never intercept provider traffic.
+// The production build supplies only the static shell.
 const shell = self.assets.map((path) => new URL(path, self.registration.scope).href);
 const cacheName = "fotoflex-shell-" + self.version;
 self.addEventListener("install", (event) => {

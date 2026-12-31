@@ -5,6 +5,7 @@ declare global {
 }
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { rawWorkspace } from "./test-workspace.ts";
 const browser = await chromium.launch();
 const url = process.argv[2] ?? "http://localhost:4173/";
 try {
@@ -26,34 +27,57 @@ try {
     await page.reload();
     await page.waitForSelector("#hex");
     console.log("slow startup passed");
-    const tab = await context.newPage();
+    const sampleWorkspace = await rawWorkspace(page);
+    await context.close();
+
+    // Simulate upgrading from a v1 IDB + localStorage tab while another tab holds v1 open.
+    const upgradeContext = await browser.newContext({
+      viewport: { width: placed ? 390 : 1280, height: 844 },
+    });
+    const tab = await upgradeContext.newPage();
+    await tab.route("**/*", (route) => {
+      if (route.request().url() === url) {
+        return route.fulfill({
+          contentType: "text/html",
+          body: "<!doctype html><body>old tab</body>",
+        });
+      }
+      return route.continue();
+    });
     await tab.goto(url);
-    await tab.evaluate(async (placed) => {
-      const image = await (await fetch("Coast.jpg")).blob();
-      window.hold = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open("fotoflex", 1);
-        req.onupgradeneeded = () => req.result.createObjectStore("photos").put(image, "test-photo");
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-      const projects = JSON.parse(localStorage["fotoflex.workspace"]);
-      if (placed)
-        projects[0].faces[0].placements[0].photo = { id: "test-photo", name: "saved.jpg" };
-      else projects[0].library = [{ id: "test-photo", name: "saved.jpg" }];
-      localStorage["fotoflex.workspace"] = JSON.stringify(projects);
-    }, placed);
-    await page.reload();
-    await page.getByText(/Close other fotoflex tabs/).waitFor();
+    await tab.evaluate(
+      async ({ placed, projects }) => {
+        const image = await (await fetch("Coast.jpg")).blob();
+        window.hold = await new Promise<IDBDatabase>((resolve, reject) => {
+          const req = indexedDB.open("fotoflex", 1);
+          req.onupgradeneeded = () =>
+            req.result.createObjectStore("photos").put(image, "test-photo");
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        if (placed)
+          projects[0].faces[0].placements[0].photo = { id: "test-photo", name: "saved.jpg" };
+        else projects[0].library = [{ id: "test-photo", name: "saved.jpg" }];
+        localStorage["fotoflex.workspace"] = JSON.stringify(projects);
+      },
+      { placed, projects: sampleWorkspace },
+    );
+
+    const upgraded = await upgradeContext.newPage();
+    upgraded.setDefaultTimeout(5000);
+    upgraded.on("pageerror", (error) => errors.push(error));
+    await upgraded.goto(url);
+    await upgraded.getByText(/Close other fotoflex tabs/).waitFor();
     await tab.close();
-    await page.waitForSelector("#hex");
-    await page.getByText(/Close other fotoflex tabs/).waitFor({ state: "hidden" });
-    if (!placed) await page.locator('[aria-label="Place saved.jpg"] img').waitFor();
-    assert.equal(await page.locator('[data-tile="0"] canvas').count(), 1);
+    await upgraded.waitForSelector("#hex");
+    await upgraded.getByText(/Close other fotoflex tabs/).waitFor({ state: "hidden" });
+    if (!placed) await upgraded.locator('[aria-label="Place saved.jpg"] img').waitFor();
+    assert.equal(await upgraded.locator('[data-tile="0"] canvas').count(), 1);
     // This version must release its own connection for the next update.
-    await page.evaluate(
+    await upgraded.evaluate(
       () =>
         new Promise<void>((resolve, reject) => {
-          const req = indexedDB.open("fotoflex", 3);
+          const req = indexedDB.open("fotoflex", 4);
           req.onblocked = () => reject(new Error("The current tab blocked an update"));
           req.onerror = () => reject(req.error);
           req.onsuccess = () => {
@@ -64,7 +88,7 @@ try {
     );
     assert.deepEqual(errors, []);
     console.log("Blocked photo storage resumed after the other tab closed");
-    await context.close();
+    await upgradeContext.close();
   }
 } finally {
   await browser.close();

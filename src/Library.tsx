@@ -1,4 +1,3 @@
-import { original } from "./sources";
 import type { PhotoRef, Photo, Tile, Project, WorkspaceProject, Store } from "./domain";
 import type { PhotoFolder, Connect, Listed } from "./sources";
 import type { PreviewRef } from "./thumbnails";
@@ -129,45 +128,75 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
     if (!target) return;
     setUploads((n) => n + 1);
     const added: PhotoRef[] = [];
+    let batch: PhotoRef[] = [];
+    let lastInsertedKey: string | null = null;
     const links = new Map<Listed, PhotoRef>();
     let restored = false;
     let rejected = 0;
+    const publishBatch = async (includeLinks: boolean) => {
+      if (!batch.length && (!includeLinks || !links.size)) return;
+      const pending = batch;
+      batch = [];
+      const superseded: PhotoRef[] = [];
+      store((all) =>
+        all.map((p) => {
+          if (p.id !== target.id) return p;
+          const byHash = new Map(p.library.filter((t) => t.hash).map((t) => [t.hash, t]));
+          const byKey = new Set(p.library.map(key));
+          if (includeLinks) {
+            for (const [entry, photo] of links)
+              entry.savedId = key(byHash.get(photo.hash) ?? photo);
+          }
+          const fresh = pending.filter((item) => {
+            if (byKey.has(key(item))) return false;
+            const existing = item.hash ? byHash.get(item.hash) : undefined;
+            if (!existing) return true;
+            if (key(existing) !== key(item)) superseded.push(item);
+            return false;
+          });
+          if (!fresh.length) return p;
+          const anchorIndex = lastInsertedKey
+            ? p.library.findIndex((item) => key(item) === lastInsertedKey)
+            : -1;
+          const nextLibrary =
+            anchorIndex >= 0
+              ? [
+                  ...p.library.slice(0, anchorIndex + 1),
+                  ...fresh,
+                  ...p.library.slice(anchorIndex + 1),
+                ]
+              : [...fresh, ...p.library];
+          lastInsertedKey = key(fresh[fresh.length - 1]);
+          return { ...p, library: nextLibrary };
+        }),
+      );
+      if (superseded.length) await discardImports(superseded);
+    };
     try {
       if (!images.length) return toast.error("Choose image files to add.");
       for (const image of images) {
         try {
-          const file = image instanceof File ? image : await original(image, image.source.signal);
+          const file = image instanceof File ? image : image.file;
           const { photo, created, repaired } = await load(
             [...target.library, ...added],
             image.name,
             file,
+            target.id,
           );
           if (!(image instanceof File)) links.set(image, photo);
-          if (created) added.push(referenceOf(photo));
+          if (created) {
+            const ref = referenceOf(photo);
+            added.push(ref);
+            batch.push(ref);
+            if (batch.length >= 5) await publishBatch(false);
+          }
           if (repaired) restored = true;
         } catch {
           rejected++;
         }
       }
-      // Another placement can finish during a folder download.
-      const superseded: PhotoRef[] = [];
-      if (added.length || links.size) {
-        store((all) =>
-          all.map((p) => {
-            if (p.id !== target.id) return p;
-            const byHash = new Map(p.library.filter((t) => t.hash).map((t) => [t.hash, t]));
-            for (const [entry, photo] of links)
-              entry.savedId = key(byHash.get(photo.hash) ?? photo);
-            const fresh = added.filter((item) => {
-              if (!byHash.has(item.hash)) return true;
-              superseded.push(item);
-              return false;
-            });
-            return { ...p, library: [...fresh, ...p.library] };
-          }),
-        );
-        if (superseded.length) await discardImports(superseded);
-      }
+      // Another placement can finish during a folder import.
+      await publishBatch(true);
       if (restored) toast.success("Restored missing photos");
       else if (!added.length && !rejected) toast("Already in this project");
       if (rejected && !added.length)

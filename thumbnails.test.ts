@@ -15,6 +15,7 @@ declare global {
 import type { Browser } from "playwright";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { waitForWorkspace } from "./test-workspace.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -153,10 +154,7 @@ try {
 
   // 1. Upload 4 large 3200x2400 photos and verify both IDB stores (photos + downsized thumbnails).
   await page.setInputFiles("#files", uploadFiles);
-  await page.waitForFunction(
-    () => JSON.parse(localStorage.getItem("fotoflex.workspace") || "[]")[0]?.library?.length === 4,
-  );
-  await page.evaluate(() => navigator.locks.request("fotoflex.workspace", () => true));
+  await waitForWorkspace(page, (list) => list[0]?.library?.length === 4);
 
   const idbState = await page.evaluate(
     () =>
