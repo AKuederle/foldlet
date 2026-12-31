@@ -195,7 +195,8 @@ try {
   await click("Delete from project");
   assert.deepEqual(await tiles(), batch);
   await p.click('[aria-label="Preview Forest.jpg"]');
-  await click("Used on faces A, F");
+  await click("Active · A");
+  await click("Inactive · F");
   await click("Delete photo");
   await p.locator(".photoView").getByText("Cancel").click();
   assert.deepEqual(await tiles(), batch);
@@ -230,6 +231,131 @@ try {
     ),
   );
   assert((await tiles()).every((t) => t.id !== imported[0].id));
+  const gallery = await browser.newPage({ viewport: { width: 320, height: 640 }, hasTouch: true });
+  gallery.setDefaultTimeout(5000);
+  gallery.on("pageerror", (error) => errors.push(error));
+  await gallery.goto(process.argv[2] ?? "http://localhost:4173/");
+  const button = (name: string) => gallery.getByRole("button", { name, exact: true });
+  await button("Open example").click();
+  await gallery.waitForSelector("#hex");
+  await savedProjects(gallery);
+  await gallery.evaluate(() => {
+    const [project] = JSON.parse(localStorage["fotoflex.workspace"]);
+    project.faces[1].tiles[3] = { empty: true };
+    localStorage["fotoflex.workspace"] = JSON.stringify([project]);
+  });
+  await gallery.reload();
+  await button("Project photos").click();
+  const alpine = button("Preview Alpine.jpg");
+  assert.equal(await alpine.getAttribute("aria-description"), "Used on inactive faces");
+  assert.equal(
+    await button("Preview Desert.jpg").getAttribute("aria-description"),
+    "Used on active faces",
+  );
+  assert.equal(await button("Preview Dolomites.jpg").locator(".usageBadge svg").count(), 2);
+  const rect = (await alpine.boundingBox())!;
+  const touch = await gallery.context().newCDPSession(gallery);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }],
+  });
+  await gallery.getByText("1 selected", { exact: true }).waitFor();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await button("Select Desert.jpg").tap();
+  await gallery.getByText("2 selected", { exact: true }).waitFor();
+  await button("Delete selected photos").click();
+  await gallery.getByText(/clears tiles on faces B, C, D/).waitFor();
+  await button("Cancel").click();
+  await button("Delete selected photos").click();
+  await button("Delete from project").click();
+  await gallery.getByText("4 photos", { exact: true }).waitFor();
+  await gallery.reload();
+  await gallery.waitForSelector("#hex");
+  const [remaining] = await savedProjects(gallery);
+  assert.equal(remaining.library.length, 4);
+  assert(remaining.faces[3].tiles[0].empty && remaining.faces[2].tiles[3].empty);
+  assert(!remaining.faces[0].tiles[0].empty);
+  await gallery.setInputFiles("#files", [
+    "public/Peak.jpg",
+    "public/Desert.jpg",
+    "public/Alpine.jpg",
+  ]);
+  await gallery.waitForFunction(
+    () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 7,
+  );
+  const control = (await savedProjects(gallery))[0].library.find(
+    (t) => t.id && t.name === "Peak.jpg",
+  )!;
+  await button("Project photos").click();
+  await button("Select").click();
+  await button("Select Desert.jpg").click();
+  await button("Select Alpine.jpg").click();
+  await button("Delete selected photos").click();
+  await button("Delete from project").click();
+  await gallery.getByText("5 photos", { exact: true }).waitFor();
+  await gallery.waitForFunction(async (id) => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const req = indexedDB.open("fotoflex");
+      req.onsuccess = () => resolve(req.result);
+    });
+    const stores = await Promise.all(
+      ["photos", "thumbnails"].map(
+        (name) =>
+          new Promise<IDBValidKey[]>((resolve) => {
+            const req = db.transaction(name).objectStore(name).getAllKeys();
+            req.onsuccess = () => resolve(req.result);
+          }),
+      ),
+    );
+    db.close();
+    return stores.every((keys) => keys.length === 1 && keys[0] === id);
+  }, control.id);
+  // The guide turns independently of the photo and is remembered across reloads.
+  await gallery.locator('dialog [title="Close"]').click();
+  await gallery.addInitScript(() => {
+    const proto = CanvasRenderingContext2D.prototype;
+    const arc = proto.arc;
+    proto.arc = function (...args) {
+      if (this.canvas.id === "detailPhoto") this.canvas.dataset.corner = String(args[1]);
+      return arc.apply(this, args);
+    };
+    const draw = proto.drawImage;
+    proto.drawImage = new Proxy(draw, {
+      apply(fn, ctx, args) {
+        if (ctx.canvas.id === "detailPhoto")
+          ctx.canvas.dataset.transform = ctx.getTransform().toFloat32Array().toString();
+        return Reflect.apply(fn, ctx, args);
+      },
+    });
+  });
+  await gallery.reload();
+  await gallery.locator(".row button:first-of-type").nth(1).click();
+  await button("Edit photo").click();
+  const detail = gallery.locator("#detailPhoto");
+  const matrix = await detail.getAttribute("data-transform");
+  assert(matrix && Number(await detail.getAttribute("data-corner")) > 0);
+  await button("Center up").tap();
+  assert(Number(await detail.getAttribute("data-corner")) < 0);
+  assert.equal(await detail.getAttribute("data-transform"), matrix);
+  await button("Done").click();
+  await gallery.waitForSelector("#detailPhoto", { state: "detached" });
+  await savedProjects(gallery);
+  await gallery.reload();
+  await button("Edit photo").click();
+  assert.equal(await button("Center up").getAttribute("aria-pressed"), "true");
+  assert.equal(await detail.getAttribute("data-transform"), matrix);
+  await button("Cancel").click();
+  await gallery.locator(".row button:first-of-type").nth(3).click();
+  await gallery.click('[data-tile="0"]');
+  await button("Copy face B triangle 1").click();
+  assert.equal(await detail.getAttribute("data-transform"), matrix);
+  await button("Done").click();
+  await gallery.waitForSelector("#detailPhoto", { state: "detached" });
+  const [copied] = await savedProjects(gallery);
+  const source = copied.faces[1].tiles[0],
+    dest = copied.faces[3].tiles[0];
+  assert(!source.empty && !dest.empty);
+  assert.equal(dest.r, source.r);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

@@ -103,8 +103,49 @@ for (let n of [3, 4, 6] as const) {
 import { sheet, geometry, packing, finishedSize, formats, formatGroups } from "./src/print.ts";
 import { create, example, initial, save, decode, restoreFaces } from "./src/projects.ts";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.ts";
-import { allTiles, exchange, assign, members, reframe, regroup } from "./src/triangles.ts";
+import {
+  orientCrop,
+  centerUpTile,
+  allTiles,
+  exchange,
+  assign,
+  members,
+  reframe,
+  regroup,
+} from "./src/triangles.ts";
 
+// Every printed corner must sample the same photo point in either editor orientation.
+for (const tile of allTiles)
+  for (const flip of [1, -1] as const) {
+    const photo = {
+      ...reset,
+      name: "Test",
+      id: "test",
+      img: image(1200, 850),
+      flip,
+      r: 0.31,
+      zoom: 175,
+      x: 0.14,
+      y: -0.07,
+    };
+    const placed = orientCrop(photo, centerUpTile, tile);
+    function pixels(f: typeof photo | typeof placed, i: number) {
+      const { x, y, w, h } = crop(f, i);
+      const c = Math.cos((f.r * Math.PI) / 2),
+        s = Math.sin((f.r * Math.PI) / 2);
+      return outline(i).flatMap(([u, v]) => [
+        ((u - x) * f.flip * c + (v - y) * s) / w,
+        ((v - y) * c - (u - x) * f.flip * s) / h,
+      ]);
+    }
+    const expected = pixels(photo, centerUpTile);
+    for (const actual of [
+      pixels(placed, tile),
+      pixels(orientCrop(placed, tile, centerUpTile), centerUpTile),
+    ]) {
+      actual.forEach((v, i) => assert(Math.abs(v - expected[i]) < 1e-8));
+    }
+  }
 function separate(a: Point[], b: Point[]) {
   return [a, b].some((points) =>
     points.some(([x, y], i) => {
@@ -611,6 +652,7 @@ for (const n of [3, 4, 6] as const) {
 Reflect.deleteProperty(globalThis, "document");
 
 // Local files with identical metadata still need independent previews.
+import { scanFolder, source, type PhotoEntry } from "./src/sources.ts";
 import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
 {
   const a = new File(["a"], "same.jpg"),
@@ -644,6 +686,45 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
     const expired = await photoQueries.fetchQuery({ ...previewOptions({ file: a }), gcTime: 0 });
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.deepEqual(revoked, [first, other, expired]);
+    // Reject oversized trees before previews. Slow cloud previews must not stall device files.
+    const gate = Promise.withResolvers<Blob>();
+    let previews = 0;
+    const tree = (count: number) =>
+      source<PhotoEntry>("Test", { key: "", name: "Photos" }, ({ key }) => {
+        if (key === "private") throw Error("Access denied");
+        const entries = Array.from({ length: key ? count - 50 : 50 }, (_, i) => ({
+          key: key + "/" + i,
+          name: i + ".jpg",
+          type: "image/jpeg",
+          thumbnail: async () => {
+            previews++;
+            return gate.promise;
+          },
+          download: async () => {
+            throw Error("Unexpected original download");
+          },
+        }));
+        return key
+          ? entries
+          : [
+              ...entries,
+              { folder: true, key: "private", name: "Private" },
+              { folder: true, key: "child", name: "Trip" },
+            ];
+      });
+    const signal = new AbortController().signal;
+    await assert.rejects(scanFolder(tree(101), signal), /dedicated folder/);
+    assert.equal(previews, 0);
+    const folder = await scanFolder(tree(100), signal);
+    assert.equal(folder.photos.length, 100);
+    assert(folder.unreadable);
+    assert.equal(folder.photos[50].label, "Trip/0.jpg");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(previews, 4);
+    await load(a);
+    evictFiles([a]);
+    folder.disconnect();
+    gate.resolve(new Blob(["mock"], { type: "image/jpeg" }));
     const pending = load(b);
     evictFiles([b]);
     await assert.rejects(pending, /CancelledError/);

@@ -1,8 +1,4 @@
-declare global {
-  interface Window {
-    releaseDecode: () => void;
-  }
-}
+import { unzipSync } from "fflate";
 import { mockGoogle } from "./google-mock.ts";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -79,55 +75,49 @@ try {
   await page.goto(url);
   await click("Start blank");
   await click("Continue");
+  const preview = page.waitForResponse((r) => r.url().includes("publicpreview"));
   await connect("privateToken");
-  await click("Create project");
-  await click("Project photos");
-  await page.getByText("Trip", { exact: true }).waitFor();
-  assert.deepEqual(requests, [["PROPFIND", "/root/public.php/dav/files/privateToken/"]]);
-  await click("Trip");
-  await page.locator(".folderBrowser img").waitFor();
+  await preview;
   assert.equal(requests.length, 3);
   assert.match(requests[2][1], /publicpreview/);
-  await click("Import Cloud peak.jpg");
-  await page.getByLabel("Preview Cloud peak.jpg").waitFor();
+  await click("Create project");
+  const openTile = () => page.click('[data-tile="0"]');
+  async function exported() {
+    await page.click(".project");
+    await click("Save a copy");
+    const download = page.waitForEvent("download");
+    await click("Device");
+    const files = unzipSync(readFileSync(await (await download).path()));
+    await page.locator("dialog [title=Close]").click();
+    return Object.keys(files).filter((k) => k.startsWith("photos/")).length;
+  }
+  await openTile();
+  await page.locator('[aria-label="Use Cloud peak.jpg"] img').waitFor();
+  assert.equal(requests.length, 3);
+  await click("Use Cloud peak.jpg");
+  await click("Cancel");
+  await page.locator("dialog [title=Close]").click();
+  assert.equal(await exported(), 0);
+  await openTile();
+  await click("Use Cloud peak.jpg");
+  await click("Done");
+  await page.waitForFunction(
+    () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 1,
+  );
   assert.equal(
     requests.at(-1)![1],
     "/root/public.php/dav/files/privateToken/Trip/Cloud%20peak.jpg",
   );
-  await click("Disconnect folder");
-  await connect("cancel");
-  await click("Trip");
-  const pending = Promise.withResolvers<import("playwright").Route>();
-  await page.route("**/cancel/Trip/*.jpg", (route) => pending.resolve(route));
-  await click("Import Cloud peak.jpg");
-  const held = await pending.promise;
-  await page.getByText("Adding photo…").waitFor();
-  await page.locator("dialog [title=Close]").click();
-  await page.click(".project");
-  assert(await page.getByRole("button", { name: "Save a copy" }).isDisabled());
-  await page.locator("dialog [title=Close]").click();
+  assert.equal(await exported(), 1);
   await click("Project photos");
+  await page.getByLabel("Preview Cloud peak.jpg").waitFor();
   await click("Disconnect folder");
-  await held.fulfill(jpeg);
-  await connect("decode");
-  await click("Trip");
-  await page.locator(".folderBrowser img").waitFor();
-  await page.evaluate(() => {
-    const decode = Image.prototype.decode;
-    Image.prototype.decode = async function () {
-      Image.prototype.decode = decode;
-      await new Promise<void>((resolve) => (window.releaseDecode = resolve));
-      await decode.call(this);
-    };
-  });
-  await click("Import Cloud peak.jpg");
-  await page.waitForFunction(() => !!window.releaseDecode);
-  await click("Disconnect folder");
-  await page.evaluate(() => window.releaseDecode());
-  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#add")!.disabled);
   await connect("blocked");
   await page.getByText(/allow CORS/).waitFor();
-  await click("Disconnect folder");
+  await click("Preview Cloud peak.jpg");
+  await click("All photos");
+  assert.match(await page.getByLabel("Public folder link").inputValue(), /\/blocked$/);
+  await click("Cancel connection");
   assert.doesNotMatch(
     await page.evaluate(() => JSON.stringify(localStorage)),
     /privateToken|nc.example/,
@@ -165,13 +155,16 @@ try {
     await click("Continue with Google");
     await page.locator(".folderBrowser img").waitFor();
     assert.equal(await page.getByLabel("Place Hidden.jpg").count(), 0);
-    await click("Inside");
-    await page.getByText(/No accessible files/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Inside" }).count(), 0);
     await click("Choose files in Drive");
-    await click("Place Selected.jpg");
-    await page.waitForFunction(
+    const previous = await page.evaluate(
       () => JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].tiles[0].id,
     );
+    await click("Place Selected.jpg");
+    await page.waitForFunction((id) => {
+      const tile = JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].tiles[0];
+      return tile.name === "Selected.jpg" && tile.id && tile.id !== id;
+    }, previous);
     assert.doesNotMatch(
       await page.evaluate(() => JSON.stringify(localStorage)),
       /mock-token|mock-file/,

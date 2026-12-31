@@ -12,12 +12,12 @@ import type {
   Restore,
 } from "./domain";
 import type { Model } from "./model";
-import type { Source, Connect } from "./sources";
+import type { PhotoFolder, Connect } from "./sources";
 import type { LibraryItem } from "./Library";
 import type { Start } from "./Setup";
 import { zipSync } from "fflate";
 import { ProjectCopies } from "./ProjectCopies";
-import { ConnectFolder, FolderBrowser } from "./Folder";
+import { ConnectFolder, ConnectedFolder } from "./Folder";
 import { original } from "./sources";
 import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -72,7 +72,7 @@ import {
   referenceOf,
   projectPhotos,
   photoKey,
-  clearPhoto,
+  clearPhotos,
   decode,
   discardImports,
   initial,
@@ -302,13 +302,13 @@ function App() {
   useEffect(() => {
     missing.forEach(reportMissing);
   }, [missing]);
-  const [folder, setFolderState] = useState<Source | null>(null);
+  const [folder, setFolderState] = useState<PhotoFolder | null>(null);
   const uploads = usePhotoUpload(projects[0], store);
-  function setFolder(next: Source | null) {
+  function setFolder(next: PhotoFolder | null) {
     folder?.disconnect();
     setFolderState(next);
   }
-  function start(project: WorkspaceProject, files: File[], folder: Source | null) {
+  function start(project: WorkspaceProject, files: File[], folder: PhotoFolder | null) {
     setFolder(folder);
     store((all) => [project, ...all]);
     if (files.length) uploads.upload(files, project);
@@ -368,7 +368,7 @@ function Editor({
   p: Project;
   projects: WorkspaceProject[];
   store: Store;
-  folder: Source | null;
+  folder: PhotoFolder | null;
   setFolder: Connect;
   uploads: ReturnType<typeof usePhotoUpload>;
   start: Start;
@@ -389,7 +389,11 @@ function Editor({
     >(""),
     [pending, setPending] = useState<Swap | null>(null),
     [selection, setSelection] = useState<number[] | null>(null),
-    [draft, setDraft] = useState<{ photo: DecodedPhoto; grouping?: boolean } | null>(null),
+    [draft, setDraft] = useState<{
+      photo: DecodedPhoto;
+      grouping?: boolean;
+      copied?: boolean;
+    } | null>(null),
     [targets, setTargets] = useState<number[]>([]),
     [hover, setHover] = useState<number | null>(null);
   const [wide, setWide] = useState(() => matchMedia("(min-width: 961px)").matches);
@@ -469,15 +473,16 @@ function Editor({
   );
   const actions = { ...uploads, manage: () => show("Project photos") };
   const [deleting, setDeleting] = useState(false);
-  async function removePhoto(item: PhotoRef) {
+  async function removePhotos(items: PhotoRef[]) {
+    const keys = new Set(items.map(photoKey));
     setDeleting(true);
     const withoutPhoto = (all: WorkspaceProject[]) =>
       all.map((project) =>
         project.id === p.id && editable(project)
           ? {
               ...project,
-              faces: clearPhoto(project.faces, item),
-              library: project.library.filter((t) => photoKey(t) !== photoKey(item)),
+              faces: clearPhotos(project.faces, keys),
+              library: project.library.filter((t) => !keys.has(photoKey(t))),
             }
           : project,
       );
@@ -489,10 +494,9 @@ function Editor({
     } finally {
       setDeleting(false);
     }
-    forget(item);
+    forget(keys);
     store(withoutPhoto);
-    if (item.id)
-      discardImports([item]).catch(() => toast.error("Could not remove the stored copy."));
+    discardImports(items).catch(() => toast.error("Could not remove the stored copy."));
     return true;
   }
   function updateFace(updated: Face, remember = true) {
@@ -793,6 +797,50 @@ function Editor({
       if (latest.current.view === view) showDesign();
     } catch {
       toast.error("Could not save the image. Check the file format and browser storage.");
+    }
+  }
+  const [opening, setOpening] = useState(false);
+  const requestPhoto = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    if (modal !== "Select photo") return;
+    setOpening(false);
+    return () => requestPhoto.current?.abort();
+  }, [modal]);
+  async function pickPhoto(item: File | LibraryItem) {
+    const request = new AbortController();
+    requestPhoto.current?.abort();
+    requestPhoto.current = request;
+    setOpening(true);
+    try {
+      const file =
+        item instanceof File
+          ? item
+          : "source" in item
+            ? await original(item, request.signal)
+            : undefined;
+      if (request.signal.aborted) return;
+      const data =
+        item instanceof File || "source" in item
+          ? { ...reset, id: crypto.randomUUID(), name: item.name }
+          : { ...referenceOf(item), ...reset };
+      const photo =
+        "img" in item && item.img ? { ...data, img: item.img } : await decode(data, file);
+      if (
+        request.signal.aborted ||
+        !dialog.current?.open ||
+        latest.current.modal !== "Select photo" ||
+        draftImport.current
+      ) {
+        if (file) await discardImports([photo]);
+        return;
+      }
+      if (file) draftImport.current = photo;
+      setDraft({ photo });
+      show("photo");
+    } catch {
+      if (!request.signal.aborted) toast.error("Could not open " + item.name);
+    } finally {
+      if (!request.signal.aborted) setOpening(false);
     }
   }
   async function place(item: LibraryItem | { file: File; name: string }, target?: number | null) {
@@ -1111,6 +1159,7 @@ function Editor({
       {modal === "photo" && editing && (
         <PhotoEditor
           dialog={photoDialog}
+          existing={!draft || !!draft.copied}
           photo={editing}
           grouping={draft?.grouping}
           tile={draft ? (targets.length > 1 ? targets : targets[0]) : region}
@@ -1158,7 +1207,8 @@ function Editor({
             </button>
           </div>
         )}
-        <div id="body">
+        {modal === "Select photo" && opening && <p role="status">Opening photo…</p>}
+        <div id="body" inert={modal === "Select photo" && opening}>
           {modal === "Select photo" && (
             <>
               <p>
@@ -1179,52 +1229,34 @@ function Editor({
                     if (!file) return;
                     const input = e.target;
                     input.value = "";
-                    input.disabled = true;
-                    try {
-                      const photo = await decode(
-                        { ...reset, id: crypto.randomUUID(), name: file.name },
-                        file,
-                      );
-                      if (
-                        !input.isConnected ||
-                        !dialog.current?.open ||
-                        latest.current.modal !== "Select photo"
-                      ) {
-                        await discardImports([photo]);
-                        return;
-                      }
-                      draftImport.current = photo;
-                      setDraft({ photo });
-                      show("photo");
-                    } catch {
-                      toast.error("Could not open this photo. Try another image.");
-                    } finally {
-                      input.disabled = false;
-                    }
+                    await pickPhoto(file);
                   }}
                 />
               </label>
+              {folder && folder.photos.length > 0 && (
+                <>
+                  <h3>{folder.root.name}</h3>
+                  <div className="reuse">
+                    {folder.photos.map((item) => (
+                      <button
+                        key={item.key}
+                        aria-label={"Use " + item.label}
+                        title={item.label}
+                        onClick={() => pickPhoto(item)}
+                      >
+                        <Thumbnail item={item} />
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               <h3>Project photos</h3>
               <div className="reuse">
                 {projectPhotos(p).map((item) => (
                   <button
                     key={photoKey(item)}
                     aria-label={"Use " + item.name}
-                    onClick={async (e) => {
-                      const button = e.currentTarget;
-                      const ref = referenceOf(item);
-                      const img = "img" in item ? item.img : undefined;
-                      try {
-                        const photo = img
-                          ? { ...ref, img, ...reset }
-                          : await decode({ ...ref, ...reset });
-                        if (!button.isConnected || latest.current.modal !== "Select photo") return;
-                        setDraft({ photo });
-                        show("photo");
-                      } catch {
-                        toast.error("Could not open " + item.name);
-                      }
-                    }}
+                    onClick={() => pickPhoto(item)}
                   >
                     <Thumbnail item={item} />
                   </button>
@@ -1244,6 +1276,7 @@ function Editor({
                             onClick={() => {
                               const source = transfer(t, k, targets[0]);
                               setDraft({
+                                copied: true,
                                 photo: targets.length === 1 ? source : { ...source, ...reset },
                               });
                               show("photo");
@@ -1326,31 +1359,16 @@ function Editor({
             </>
           )}
           {modal === "Project photos" && (
-            <ProjectPhotos busy={actions.busy || deleting} project={p} remove={removePhoto}>
+            <ProjectPhotos busy={actions.busy || deleting} project={p} remove={removePhotos}>
               {!folder ? (
                 <ConnectFolder connect={setFolder} />
               ) : (
-                <FolderBrowser key={folder.id} folder={folder} connect={setFolder}>
-                  {(items) => (
-                    <>
-                      <p role="status">
-                        {actions.busy ? "Adding photo…" : "Choose a photo to save to this project."}
-                      </p>
-                      <div className="gallery">
-                        {items.map((item) => (
-                          <button
-                            key={item.key}
-                            aria-label={"Import " + item.name}
-                            disabled={actions.busy}
-                            onClick={() => actions.importPhoto(item)}
-                          >
-                            <Thumbnail item={item} />
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </FolderBrowser>
+                <ConnectedFolder key={folder.id} folder={folder} connect={setFolder}>
+                  <p>
+                    Select a tile to use a folder photo. Only photos you place are saved with the
+                    project.
+                  </p>
+                </ConnectedFolder>
               )}
             </ProjectPhotos>
           )}

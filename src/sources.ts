@@ -13,7 +13,6 @@ export type RemotePhoto = FileEntry & {
 };
 export type PhotoEntry = RemotePhoto | (FileEntry & { file: File });
 type Capabilities<T extends FileEntry> = {
-  cleanup?: () => void;
   choose?: (signal: AbortSignal, key: string) => Promise<Source<T>>;
 };
 export type Source<T extends FileEntry = PhotoEntry> = Capabilities<T> & {
@@ -24,10 +23,11 @@ export type Source<T extends FileEntry = PhotoEntry> = Capabilities<T> & {
   disconnect: () => void;
   list: (directory: Directory, signal: AbortSignal) => Entry<T>[] | Promise<Entry<T>[]>;
 };
-export type Listed<T extends FileEntry = PhotoEntry> = T & { revision: number; source: Source<T> };
-export type Connect = (source: Source | null) => void;
+export type Listed = PhotoEntry & { source: Source; label: string };
+export type PhotoFolder = Source & { photos: Listed[]; unreadable: boolean };
+export type Connect = (source: PhotoFolder | null) => void;
 import { imageFiles } from "./projects.ts";
-import { evictFiles, photoQueries } from "./thumbnails.ts";
+import { photoQueries, folderPreviewOptions } from "./thumbnails.ts";
 
 // Only opaque session IDs and relative entry keys belong in the query cache.
 // Consumers pass just the resulting File to the project's local import path.
@@ -49,19 +49,67 @@ export function source<T extends FileEntry = PhotoEntry>(
     disconnect() {
       controller.abort();
       photoQueries.removeQueries({ queryKey: ["folder", id] });
-      extra.cleanup?.();
     },
   };
 }
 
+const limitError =
+  "This folder contains more than 100 images, including subfolders. Move up to 100 images into a dedicated folder and connect that folder instead.";
+
+export async function scanFolder(folder: Source, signal: AbortSignal): Promise<PhotoFolder> {
+  const photos: Listed[] = [];
+  const directories = new Map([[folder.root.key, { directory: folder.root, path: "" }]]);
+  let unreadable = false;
+  try {
+    for (const { directory, path } of directories.values()) {
+      signal.throwIfAborted();
+      let entries;
+      try {
+        entries = await folder.list(directory, signal);
+      } catch (error) {
+        if (directory === folder.root || signal.aborted) throw error;
+        unreadable = true;
+        continue;
+      }
+      signal.throwIfAborted();
+      for (const item of entries) {
+        if (item.folder)
+          directories.set(item.key, { directory: item, path: path + item.name + "/" });
+        else if (item.unreadable) unreadable = true;
+        else {
+          if (photos.length === 100) throw Error(limitError);
+          photos.push({
+            ...item,
+            source: folder,
+            label:
+              "file" in item && item.file.webkitRelativePath
+                ? item.file.webkitRelativePath.slice(folder.root.name.length + 1)
+                : path + item.name,
+          });
+        }
+      }
+    }
+    // Validate the entire selection before requesting any thumbnails.
+    for (const item of photos) {
+      if (!photos.some((other) => other !== item && other.name === item.name))
+        item.label = item.name;
+      void photoQueries.prefetchQuery(folderPreviewOptions(item));
+    }
+    return { ...folder, photos, unreadable };
+  } catch (error) {
+    folder.disconnect();
+    throw error;
+  }
+}
+
 export async function pickDirectory() {
   const handle = await window.showDirectoryPicker({ mode: "read" });
-  const listings = new Map<string, File[]>();
   return source(
     "Device folder",
     { key: "", name: handle.name, handle },
     async ({ key, handle }, signal) => {
       if (!handle) throw Error("Missing directory handle");
+      let count = 0;
       const children: Entry<PhotoEntry>[] = [];
       for await (const entry of handle.values()) {
         signal.throwIfAborted();
@@ -77,42 +125,21 @@ export async function pickDirectory() {
           }
           if (!file.type.startsWith("image/")) continue;
           children.push({ key: key + name, name, file });
+          if (++count > 100) break;
         }
       }
-      evictFiles(listings.get(key) ?? []);
-      listings.set(
-        key,
-        children.flatMap((item) => ("file" in item ? [item.file] : [])),
-      );
       return children;
     },
-    { cleanup: () => listings.forEach(evictFiles) },
   );
 }
 
 export function deviceFolder(selection: FileList | null) {
   const files = imageFiles(selection);
+  if (files.length > 100) throw Error(limitError);
   if (!files.length) throw Error("No images found. Try another folder.");
   const root = { key: "", name: files[0].webkitRelativePath.split("/")[0] };
-  return source(
-    "Device folder",
-    root,
-    ({ key }) => {
-      const children = new Map<string, Entry<PhotoEntry>>();
-      for (const file of files) {
-        const path = file.webkitRelativePath.slice(root.name.length + 1);
-        if (!path.startsWith(key)) continue;
-        const [name, child] = path.slice(key.length).split("/");
-        const folder = child !== undefined;
-        const entry = key + name + (folder ? "/" : "");
-        children.set(
-          entry,
-          folder ? { key: entry, name, folder: true } : { key: entry, name, file },
-        );
-      }
-      return [...children.values()];
-    },
-    { cleanup: () => evictFiles(files) },
+  return source("Device folder", root, () =>
+    files.map((file) => ({ key: file.webkitRelativePath, name: file.name, file })),
   );
 }
 
@@ -139,7 +166,7 @@ export async function original(item: PhotoEntry, signal: AbortSignal) {
   });
 }
 
-const corsHelp =
+const corsHelp = () =>
   "Cannot reach Nextcloud. Check the link and connection. Ask the administrator to allow CORS for " +
   location.origin +
   " (OPTIONS, PROPFIND, GET, PUT, Depth, Content-Type, If-None-Match and X-Requested-With), or download the folder and use Device folder.";
@@ -161,7 +188,7 @@ function davSource<T extends FileEntry>(
     try {
       return await request(url, signal, options);
     } catch (error) {
-      if (error instanceof TypeError) throw Error(corsHelp);
+      if (error instanceof TypeError) throw Error(corsHelp());
       throw error;
     }
   }

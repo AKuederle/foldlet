@@ -3,6 +3,8 @@ import type { Photo, Region, Crop } from "./domain";
 import { useLayoutEffect, useEffectEvent, useRef, useState } from "react";
 import { RotateCcw, RotateCw, FlipHorizontal2, RefreshCcw, Check } from "lucide-react";
 import { crop, outline, drawPhoto } from "./render";
+import { faceArc } from "./print";
+import { centerUpTile, orientCrop } from "./triangles";
 import { useCrop } from "./useCrop";
 import { reset } from "./projects";
 
@@ -50,11 +52,17 @@ function preview(canvas: HTMLCanvasElement, f: Photo, tile: Region) {
   c.lineWidth = (2 * dpr) / s;
   c.strokeStyle = "white";
   c.stroke(border);
+  if (typeof tile === "number") {
+    const [[x, y], [a, b], [u, v]] = points;
+    faceArc(c, x, y, Math.atan2(b + v - 2 * y, a + u - 2 * x));
+  }
 }
+const orientationKey = "fotoflex.centerUp";
 export function PhotoEditor({
   dialog,
   photo,
-  tile,
+  tile: target,
+  existing,
   index,
   save,
   close,
@@ -64,13 +72,31 @@ export function PhotoEditor({
   dialog: React.RefObject<HTMLDialogElement | null>;
   photo: Photo;
   tile: Region;
+  existing: boolean;
   index: number;
   save: (photo: Photo) => void;
   close: () => void;
   max: number;
   grouping?: boolean;
 }) {
-  const [f, set] = useState(photo);
+  const single = typeof target === "number";
+  const [up, setUp] = useState(() => single && localStorage.getItem(orientationKey) === "true");
+  const tile = single && up ? centerUpTile : target;
+  const [f, set] = useState(() =>
+    existing && single && up ? orientCrop(photo, target, centerUpTile) : photo,
+  );
+  function turnGuide(next: boolean) {
+    if (next === up) return;
+    try {
+      localStorage.setItem(orientationKey, String(next));
+    } catch {
+      // A full storage quota should not prevent editing.
+    }
+    setUp(next);
+    // Keep the photo in screen coordinates. Clamp only if the new mask exposes an edge.
+    const { x, y } = crop(f, next ? centerUpTile : target);
+    set({ ...f, x, y });
+  }
   const canvas = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     dialog.current!.showModal();
@@ -132,18 +158,31 @@ export function PhotoEditor({
         <strong>
           {faceName(index)}
           <span>
-            {Array.isArray(tile)
-              ? tile.length === 6
+            {Array.isArray(target)
+              ? target.length === 6
                 ? "Whole face"
-                : tile.length + " triangles"
-              : "Triangle " + (tile + 1)}
+                : target.length + " triangles"
+              : "Triangle " + (target + 1)}
           </span>
         </strong>
-        <button className="primary" onClick={() => save(f)}>
+        <button
+          className="primary"
+          onClick={() => save(single && up ? orientCrop(f, centerUpTile, target) : f)}
+        >
           <Check />
           {grouping ? "Group" : "Done"}
         </button>
       </div>
+      {single && (
+        <div className="guideOrientation" role="group" aria-label="Triangle guide orientation">
+          <button aria-pressed={!up} onClick={() => turnGuide(false)}>
+            As placed
+          </button>
+          <button aria-pressed={up} onClick={() => turnGuide(true)}>
+            Center up
+          </button>
+        </div>
+      )}
       <canvas
         ref={canvas}
         id="detailPhoto"

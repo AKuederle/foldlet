@@ -359,3 +359,27 @@ dialog:has(.chainDiagram) > .between {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+.photoEditor[open]:has(.guideOrientation) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.guideOrientation {
+  display: flex;
+  justify-self: center;
+  gap: 2px;
+  padding: 3px;
+  margin: 0 0 8px;
+  border-radius: 24px;
+  background: #303135;
+}
+.photoEditor .guideOrientation button[aria-pressed] {
+  color: #e4e4e7;
+  font-size: 13px;
+  padding: 6px 16px;
+  min-height: 36px;
+  border-radius: 20px;
+}
+.photoEditor .guideOrientation button[aria-pressed="true"] {
+  background: white;
+  color: #18191b;
+}

@@ -1,6 +1,6 @@
 import { faceLetter } from "./domain";
 import type { PhotoRef, Photo, Tile, Project, WorkspaceProject, Store } from "./domain";
-import type { Source, Connect, Listed } from "./sources";
+import type { PhotoFolder, Connect, Listed } from "./sources";
 import type { PreviewRef } from "./thumbnails";
 export type LibraryItem = PhotoRef | Photo | Listed;
 type Local = PreviewRef & { name: string };
@@ -8,20 +8,23 @@ function local(item: PhotoRef | { file: File; name: string }): item is Local {
   return "file" in item || !!item.id;
 }
 type Actions = ReturnType<typeof usePhotoUpload> & { manage: () => void };
-import { original } from "./sources";
-import { ConnectFolder, FolderBrowser } from "./Folder";
-import { useEffect, useRef, useState } from "react";
-import { FolderOpen, ImagePlus, Check, Trash2, ArrowLeft } from "lucide-react";
+
+import { ConnectFolder, ConnectedFolder } from "./Folder";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  decode,
-  discardImports,
-  imageFiles,
-  projectPhotos,
-  photoKey as key,
-  usesPhoto,
-} from "./projects";
+  FolderOpen,
+  ImagePlus,
+  Check,
+  Trash2,
+  ArrowLeft,
+  Eye,
+  EyeOff,
+  Circle,
+  CircleCheck,
+} from "lucide-react";
+import { decode, imageFiles, projectPhotos, photoKey as key } from "./projects";
 import { useQuery } from "@tanstack/react-query";
-import { previewId, previewOptions } from "./thumbnails";
+import { previewId, previewOptions, folderPreviewOptions } from "./thumbnails";
 import { toast } from "sonner";
 
 export function reportMissing({ name, id }: { name: string; id?: string }) {
@@ -39,7 +42,7 @@ function usePreview(item: PreviewRef & { name: string }, full: boolean, enabled 
 }
 
 export function Thumbnail({ item }: { item: LibraryItem | { file: File; name: string } }) {
-  if ("download" in item) return <CloudThumbnail key={item.revision} item={item} />;
+  if ("source" in item) return <FolderThumbnail key={item.source.id} item={item} />;
   if (!local(item))
     return (
       <img
@@ -73,32 +76,13 @@ function useVisible(enabled = false) {
   return [placeholder, visible] as const;
 }
 
-function CloudThumbnail({ item }: { item: Extract<Listed, { download: unknown }> }) {
-  const [ref, visible] = useVisible();
-  const { data } = useQuery({
-    queryKey: ["folder", item.source.id, item.key, "thumbnail", item.revision],
-    enabled: visible && !!item.thumbnail,
-    retry: false,
-    staleTime: Infinity,
-    queryFn: async ({ signal }) => {
-      const blob = await item.thumbnail(signal);
-      if (!blob.type.startsWith("image/")) throw Error("No preview");
-      return blob;
-    },
-  });
-  const [src, set] = useState("");
-  useEffect(() => {
-    if (!data) return;
-    const url = URL.createObjectURL(data);
-    set(url);
-    return () => URL.revokeObjectURL(url);
-  }, [data]);
-  return src ? (
-    <img draggable={false} src={src} alt={item.name} onError={() => set("")} />
+function FolderThumbnail({ item }: { item: Listed }) {
+  const { data: src } = useQuery(folderPreviewOptions(item));
+  const [failed, fail] = useState(false);
+  return src && !failed ? (
+    <img draggable={false} src={src} alt={item.label} onError={() => fail(true)} />
   ) : (
-    <b ref={ref} className="fileLabel">
-      {item.name}
-    </b>
+    <b className="fileLabel">{item.label}</b>
   );
 }
 
@@ -126,15 +110,12 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
   function upload(list: FileList | File[] | null, target = project) {
     return add(imageFiles(list), target);
   }
-  async function add(images: File[], target: WorkspaceProject | undefined, entry?: Listed) {
-    const signal = entry?.source.signal;
-    setUploads((n) => n + 1);
+  async function add(images: File[], target: WorkspaceProject | undefined) {
     if (!target) return;
+    setUploads((n) => n + 1);
     const added: PhotoRef[] = [];
     let rejected = 0;
     try {
-      if (entry) images = [await original(entry, entry.source.signal)];
-      signal?.throwIfAborted();
       if (!images.length) return toast.error("Choose image files to add.");
       for (const file of images) {
         const item = { id: crypto.randomUUID(), name: file.name };
@@ -144,10 +125,6 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
         } catch {
           rejected++;
         }
-      }
-      if (signal?.aborted) {
-        await discardImports(added);
-        return;
       }
       if (rejected && !added.length)
         toast.error(
@@ -173,13 +150,13 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
           );
       }
     } catch (error) {
-      if (!signal?.aborted) toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setUploads((n) => n - 1);
     }
   }
 
-  return { busy: uploads > 0, upload, importPhoto: (entry: Listed) => add([], project, entry) };
+  return { busy: uploads > 0, upload };
 }
 
 export function PhotoActions({
@@ -227,85 +204,207 @@ export function ProjectPhotos({
 }: {
   project: Project;
   children: React.ReactNode;
-  remove: (item: PhotoRef) => Promise<boolean>;
+  remove: (items: PhotoRef[]) => Promise<boolean>;
   busy: boolean;
 }) {
   const [selected, select] = useState<string | null>(null);
   const [confirm, ask] = useState(false);
   const items = projectPhotos(project);
   const item = items.find((t) => key(t) === selected);
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  const hold = useRef<number>(undefined);
+  const held = useRef(false);
+  const stop = () => window.clearTimeout(hold.current);
+  useEffect(() => () => window.clearTimeout(hold.current), []);
+  const origin = useRef({ x: 0, y: 0 });
+  const byPhoto = useMemo(() => {
+    const map = new Map<string, number[]>();
+    project.faces.forEach((face, index) => {
+      for (const tile of face.tiles) {
+        const ref = tile.empty ? tile.unavailable : tile;
+        if (!ref) continue;
+        const id = key(ref);
+        const indices = map.get(id);
+        if (!indices) map.set(id, [index]);
+        else if (indices.at(-1) !== index) indices.push(index);
+      }
+    });
+    return map;
+  }, [project.faces]);
+  const usage = (photo: PhotoRef) => byPhoto.get(key(photo)) ?? [];
+  const chosen = item ? [item] : items.filter((t) => selection?.has(key(t)));
+  const affected = new Set(confirm ? chosen.flatMap(usage) : []);
+  const confirmation = confirm && (
+    <div className="photoConfirm">
+      <p role="alert">
+        Delete {chosen.length === 1 ? "this photo" : chosen.length + " photos"} from the project?{" "}
+        {affected.size > 0 &&
+          `This clears tiles on ${affected.size === 1 ? "face" : "faces"} ${[...affected]
+            .sort((a, b) => a - b)
+            .map(faceLetter)
+            .join(", ")}. `}
+        This can’t be undone. Original files stay where they are.
+      </p>
+      <div className="deleteActions">
+        <button autoFocus disabled={busy} onClick={() => ask(false)}>
+          Cancel
+        </button>
+        <button
+          className="danger"
+          disabled={busy}
+          onClick={async () => {
+            if (!(await remove(chosen))) return;
+            select(null);
+            setSelection(null);
+            ask(false);
+          }}
+        >
+          Delete from project
+        </button>
+      </div>
+    </div>
+  );
+  // Keep the connection alive when switching between grid and detail.
+  const connection = <div hidden={!!item}>{children}</div>;
   if (!item)
     return (
       <>
-        <div className="between galleryTools">
-          <span>
-            {items.length} {items.length === 1 ? "photo" : "photos"}
-          </span>
+        <div className="galleryBar">
+          <div className="between galleryTools">
+            <span aria-live="polite">
+              {selection
+                ? selection.size + " selected"
+                : items.length + (items.length === 1 ? " photo" : " photos")}
+            </span>
+            {selection && !confirm && (
+              <button
+                className="danger"
+                aria-label="Delete selected photos"
+                disabled={busy || !chosen.length}
+                onClick={() => ask(true)}
+              >
+                <Trash2 />
+              </button>
+            )}
+            {!!items.length && !confirm && (
+              <button onClick={() => setSelection(selection ? null : new Set())}>
+                {selection ? "Cancel" : "Select"}
+              </button>
+            )}
+          </div>
+          {confirmation}
         </div>
-        {children}
-        {items.length === 0 && <p>Add photos or open a folder to get started.</p>}
+        {connection}
+        {!items.length && <p>Photos you add or place on a tile appear here.</p>}
         <div className="projectGrid">
-          {items.map((t) => (
-            <button
-              key={key(t)}
-              aria-label={"Preview " + t.name}
-              onClick={() => {
-                select(key(t));
-                ask(false);
-              }}
-            >
-              <Thumbnail item={t} />
-            </button>
-          ))}
+          {items.map((t) => {
+            const id = key(t);
+            const used = usage(t);
+            const active = used.some((i) => i < project.n),
+              inactive = used.some((i) => i >= project.n);
+            const checked = selection?.has(id);
+            const status = [active && "Used on active faces", inactive && "Used on inactive faces"]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <button
+                key={id}
+                disabled={confirm}
+                aria-label={(selection ? "Select " : "Preview ") + t.name}
+                aria-description={status || "Not placed"}
+                aria-pressed={checked}
+                title={status || t.name}
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  held.current = false;
+                  if (selection || e.button !== 0 || !e.isPrimary) return;
+                  stop();
+                  origin.current = { x: e.clientX, y: e.clientY };
+                  hold.current = window.setTimeout(() => {
+                    held.current = true;
+                    setSelection(new Set([id]));
+                  }, 450);
+                }}
+                onPointerMove={(e) => {
+                  if (Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > 10)
+                    stop();
+                }}
+                onPointerUp={stop}
+                onPointerCancel={stop}
+                onPointerLeave={stop}
+                onClick={(e) => {
+                  if (held.current && e.detail) {
+                    held.current = false;
+                    return;
+                  }
+                  if (!selection) {
+                    select(id);
+                    return;
+                  }
+                  const next = new Set(selection);
+                  if (checked) next.delete(id);
+                  else next.add(id);
+                  setSelection(next);
+                }}
+              >
+                <Thumbnail item={t} />
+                {!!used.length && (
+                  <span className="usageBadge" aria-hidden="true">
+                    {active && <Eye />}
+                    {inactive && <EyeOff />}
+                  </span>
+                )}
+                {selection && (
+                  <span className="selectionBadge" aria-hidden="true">
+                    {checked ? <CircleCheck /> : <Circle />}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </>
     );
-  const used = project.faces.flatMap((f, i) =>
-    f.tiles.some((t) => usesPhoto(t, item)) ? [faceLetter(i)] : [],
-  );
+  const used = usage(item);
+  const active = used.filter((i) => i < project.n),
+    inactive = used.filter((i) => i >= project.n);
   return (
-    <div className="photoView">
-      <button className="allPhotos" onClick={() => select(null)}>
-        <ArrowLeft />
-        All photos
-      </button>
-      <PhotoPreview item={item} />
-      <strong>{item.name}</strong>
-      <p className="photoUsage">
-        {used.length
-          ? "Used on " + (used.length === 1 ? "face " : "faces ") + used.join(", ")
-          : "Not placed on any face"}
-      </p>
-      {confirm ? (
-        <>
-          <p role="alert">
-            {used.length > 0 && "Deleting this photo clears its triangles. "}
-            This can’t be undone. The original stays on your device.
-          </p>
-          <div className="deleteActions">
-            <button autoFocus onClick={() => ask(false)}>
-              Cancel
-            </button>
-            <button
-              className="danger"
-              disabled={busy}
-              onClick={async () => {
-                if (!(await remove(item))) return;
-                select(null);
-                ask(false);
-              }}
-            >
-              Delete from project
-            </button>
-          </div>
-        </>
-      ) : (
-        <button className="danger" onClick={() => ask(true)}>
-          <Trash2 />
-          Delete photo
+    <>
+      <div className="photoView">
+        <button
+          className="allPhotos"
+          onClick={() => {
+            select(null);
+            ask(false);
+          }}
+        >
+          <ArrowLeft />
+          All photos
         </button>
-      )}
-    </div>
+        <PhotoPreview item={item} />
+        <strong>{item.name}</strong>
+        <p className="photoUsage">
+          {!used.length && "Not placed on any face"}
+          {!!active.length && (
+            <span>
+              <Eye /> Active · {active.map(faceLetter).join(", ")}
+            </span>
+          )}
+          {!!inactive.length && (
+            <span>
+              <EyeOff /> Inactive · {inactive.map(faceLetter).join(", ")}
+            </span>
+          )}
+        </p>
+        {confirmation || (
+          <button className="danger" onClick={() => ask(true)}>
+            <Trash2 />
+            Delete photo
+          </button>
+        )}
+      </div>
+      {connection}
+    </>
   );
 }
 
@@ -320,7 +419,7 @@ export function Library({
 }: {
   project: Project;
   actions: Actions;
-  folder: Source | null;
+  folder: PhotoFolder | null;
   connect: Connect;
   drag: React.RefObject<LibraryItem | null>;
   apply: (item: LibraryItem) => void;
@@ -341,8 +440,8 @@ export function Library({
           return (
             <button
               key={"source" in item ? item.key : key(item)}
-              title={item.name}
-              aria-label={"Place " + item.name}
+              title={"source" in item ? item.label : item.name}
+              aria-label={"Place " + ("source" in item ? item.label : item.name)}
               aria-pressed={chosen}
               draggable
               onDragStart={(e) => {
@@ -396,9 +495,9 @@ export function Library({
       <div className="libraryScroll">
         {folder ? (
           <>
-            <FolderBrowser key={folder.id} folder={folder} connect={connect}>
-              {grid}
-            </FolderBrowser>
+            <ConnectedFolder key={folder.id} folder={folder} connect={connect}>
+              {grid(folder.photos)}
+            </ConnectedFolder>
             <h3>Project photos</h3>
           </>
         ) : (

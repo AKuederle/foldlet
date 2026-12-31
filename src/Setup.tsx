@@ -1,6 +1,6 @@
 import type { WorkspaceProject, Project, Variant, Restore } from "./domain";
-import type { Source } from "./sources";
-export type Start = (project: WorkspaceProject, files: File[], folder: Source | null) => void;
+import type { PhotoFolder } from "./sources";
+export type Start = (project: WorkspaceProject, files: File[], folder: PhotoFolder | null) => void;
 import { ProjectCopies } from "./ProjectCopies";
 import { ConnectFolder, FolderHeader } from "./Folder";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -61,9 +61,15 @@ export function Setup({
   const [name, setName] = useState("");
   const [n, setN] = useState<Variant>(3);
   const [files, setFiles] = useState<File[]>([]);
-  const releaseFiles = useEffectEvent(() => evictFiles(files));
+
+  const [connecting, setConnecting] = useState(false);
+  const [folder, setFolder] = useState<PhotoFolder | null>(null);
+  const transferred = useRef(false);
+  const releaseFiles = useEffectEvent(() => {
+    evictFiles(files);
+    if (!transferred.current) folder?.disconnect();
+  });
   useEffect(() => () => releaseFiles(), []);
-  const [folder, setFolder] = useState<Source | null>(null);
   const [error, setError] = useState("");
   const picker = useRef<HTMLInputElement>(null),
     title = useRef<HTMLHeadingElement>(null);
@@ -84,7 +90,13 @@ export function Setup({
           (brand ?? <strong>New project</strong>)
         ) : (
           <>
-            <button aria-label="Back" onClick={() => go(step - 1)}>
+            <button
+              aria-label="Back"
+              onClick={() => {
+                setConnecting(false);
+                go(step - 1);
+              }}
+            >
               <ArrowLeft />
             </button>
             <span>Step {step} of 2</span>
@@ -191,19 +203,29 @@ export function Setup({
                         setFolder(null);
                       }}
                     />
-                    <strong>{folder.root.name}</strong>
+                    <strong>
+                      {folder.root.name} · {folder.photos.length}
+                    </strong>
+                    {folder.unreadable && (
+                      <p role="alert">Some files or folders could not be read.</p>
+                    )}
                   </>
                 ) : (
-                  <ConnectFolder connect={setFolder} />
+                  <ConnectFolder connect={setFolder} onBusy={setConnecting} />
                 )}
                 <small>
-                  Browse a folder for this session. Only photos you place or import are saved.
+                  Connect up to 100 photos, including subfolders. Only photos you place on a tile
+                  are saved.
                 </small>
               </div>
               {error && <p role="alert">{error}</p>}
               <button
                 className="setupPrimary"
-                onClick={() => start(create(name.trim() || "My flexagon", n), files, folder)}
+                disabled={connecting}
+                onClick={() => {
+                  transferred.current = true;
+                  start(create(name.trim() || "My flexagon", n), files, folder);
+                }}
               >
                 <Check />
                 Create project

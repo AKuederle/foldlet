@@ -1,12 +1,18 @@
-import type { Connect, Source, Listed, PhotoEntry, ArchiveEntry } from "./sources";
+import type { Connect, Source, PhotoFolder, ArchiveEntry } from "./sources";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Cloud, FolderOpen, HardDrive, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { configured, connectDrive, loadGoogle } from "./drive";
-import { deviceFolder, pickDirectory, nextcloud } from "./sources";
+import { deviceFolder, pickDirectory, nextcloud, scanFolder } from "./sources";
 
-export function ConnectFolder({ connect }: { connect: Connect }) {
+export function ConnectFolder({
+  connect,
+  onBusy,
+}: {
+  connect: Connect;
+  onBusy?: (busy: boolean) => void;
+}) {
   type Mode = "" | "sources" | "google" | "nextcloud" | "ready";
   const [mode, setMode] = useState<Mode>("");
   const [error, fail] = useState("");
@@ -18,22 +24,26 @@ export function ConnectFolder({ connect }: { connect: Connect }) {
     task.current?.abort();
     fail("");
     wait(false);
+    onBusy?.(false);
     setMode(mode);
   }
   async function run(action: (signal: AbortSignal) => Source | Promise<Source | void>) {
     const controller = new AbortController();
     task.current = controller;
     wait(true);
+    onBusy?.(true);
     fail("");
     try {
       const result = await action(controller.signal);
-      if (controller.signal.aborted) return;
-      if (result) connect(result);
-      else setMode("ready");
+      if (result) connect(await scanFolder(result, controller.signal));
+      else if (!controller.signal.aborted) setMode("ready");
     } catch (error) {
       if (!controller.signal.aborted) fail(error instanceof Error ? error.message : String(error));
     } finally {
-      if (!controller.signal.aborted) wait(false);
+      if (!controller.signal.aborted) {
+        wait(false);
+        onBusy?.(false);
+      }
     }
   }
   if (!mode)
@@ -51,8 +61,10 @@ export function ConnectFolder({ connect }: { connect: Connect }) {
           <X />
         </Button>
       </div>
-      {mode === "sources" ? (
+      {busy && <p role="status">Connecting…</p>}
+      {busy && mode !== "nextcloud" ? null : mode === "sources" ? (
         <>
+          <small>Up to 100 images, including subfolders.</small>
           <input
             hidden
             type="file"
@@ -106,6 +118,7 @@ export function ConnectFolder({ connect }: { connect: Connect }) {
                 Public folder link
                 <input
                   type="url"
+                  disabled={busy}
                   autoComplete="off"
                   spellCheck="false"
                   placeholder="https://cloud.example/s/…"
@@ -115,7 +128,10 @@ export function ConnectFolder({ connect }: { connect: Connect }) {
               <small>
                 Use a share without a password. The server must allow cross-origin access.
               </small>
-              <Button onClick={() => run(() => nextcloud(input.current!.value.trim()))}>
+              <Button
+                disabled={busy}
+                onClick={() => run(() => nextcloud(input.current!.value.trim()))}
+              >
                 Connect Nextcloud
               </Button>
             </>
@@ -125,7 +141,7 @@ export function ConnectFolder({ connect }: { connect: Connect }) {
             </p>
           ) : (
             <Button disabled={busy || mode !== "ready"} onClick={() => run(connectDrive)}>
-              {busy ? "Connecting…" : "Continue with Google"}
+              Continue with Google
             </Button>
           )}
           <Button variant="ghost" disabled={busy} onClick={() => change("sources")}>
@@ -150,17 +166,59 @@ export function FolderHeader({ folder, clear }: { folder: { label: string }; cle
   );
 }
 
-export function FolderBrowser<T extends PhotoEntry | ArchiveEntry>({
+export function ConnectedFolder({
   folder,
   connect,
   children,
 }: {
-  folder: Source<T>;
-  connect: (folder: Source<T> | null) => void;
-  children: (items: Listed<T>[]) => React.ReactNode;
+  folder: PhotoFolder;
+  connect: Connect;
+  children?: React.ReactNode;
+}) {
+  const [error, fail] = useState("");
+  return (
+    <div className="folderBrowser">
+      <FolderHeader folder={folder} clear={() => connect(null)} />
+      <strong>
+        {folder.root.name} · {folder.photos.length}{" "}
+        {folder.photos.length === 1 ? "photo" : "photos"}
+      </strong>
+      {folder.choose && (
+        <>
+          <small>Only photos shared with this app may appear.</small>
+          <Button
+            variant="outline"
+            onClick={async () => {
+              try {
+                const next = await folder.choose!(folder.signal, folder.root.key);
+                connect(await scanFolder(next, folder.signal));
+              } catch (e) {
+                fail(e instanceof Error ? e.message : String(e));
+              }
+            }}
+          >
+            Choose files in Drive
+          </Button>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {folder.unreadable && <p role="alert">Some files could not be read.</p>}
+      {!folder.photos.length && <p>No accessible photos found.</p>}
+      {children}
+    </div>
+  );
+}
+
+export function FolderBrowser({
+  folder,
+  connect,
+  children,
+}: {
+  folder: Source<ArchiveEntry>;
+  connect: (folder: Source<ArchiveEntry> | null) => void;
+  children: (items: ArchiveEntry[]) => React.ReactNode;
 }) {
   const [path, navigate] = useState([folder.root]);
-  const [error, fail] = useState("");
   const current = path.at(-1)!;
   const query = useQuery({
     queryKey: ["folder", folder.id, current.key],
@@ -179,25 +237,6 @@ export function FolderBrowser<T extends PhotoEntry | ArchiveEntry>({
         </Button>
       )}
       <strong>{current.name}</strong>
-      {folder.choose && (
-        <>
-          <small>Only photos shared with this app may appear.</small>
-          <Button
-            variant="outline"
-            onClick={async () => {
-              try {
-                const next = await folder.choose!(folder.signal, current.key);
-                if (!folder.signal.aborted) connect(next);
-              } catch (e) {
-                fail(e instanceof Error ? e.message : String(e));
-              }
-            }}
-          >
-            Choose files in Drive
-          </Button>
-        </>
-      )}
-      {error && <p role="alert">{error}</p>}
       {query.isPending && <p>Loading folder…</p>}
       {query.error && (
         <p role="alert">
@@ -226,9 +265,7 @@ export function FolderBrowser<T extends PhotoEntry | ArchiveEntry>({
         ))}
       {query.data &&
         children(
-          query.data
-            .filter((item): item is T => !item.folder && !item.unreadable)
-            .map((item) => ({ ...item, revision: query.dataUpdatedAt, source: folder })),
+          query.data.filter((item): item is ArchiveEntry => !item.folder && !item.unreadable),
         )}
     </div>
   );
