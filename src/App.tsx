@@ -1008,9 +1008,12 @@ function Editor({
       position: "top-center",
       action: {
         label: "Undo",
-        onClick: () => {
-          if (latest.current.leaving || lifetime.signal.aborted || latest.current.undoToast !== id)
+        onClick: (event) => {
+          if (latest.current.leaving) {
+            event.preventDefault();
             return;
+          }
+          if (lifetime.signal.aborted || latest.current.undoToast !== id) return;
           if (latest.current.modal === "Select photo" || latest.current.modal === "photo") {
             show("");
             latest.current.cancelDraft();

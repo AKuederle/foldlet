@@ -98,6 +98,7 @@ try {
       if (this.name === "Mountains.jpg") {
         File.prototype.arrayBuffer = read;
         await paused;
+        throw new Error("Read failed");
       }
       return read.call(this);
     };
@@ -106,9 +107,15 @@ try {
   await page.getByText("Refreshing…").waitFor();
   assert(await button("Add to project (1)").isDisabled());
   await tab("Project photos").click();
-  await tab("Linked folders").click();
-  await page.getByText("Refreshing…").waitFor();
   await page.evaluate(() => window.dispatchEvent(new Event("resume-refresh")));
+  await page.waitForFunction(() => !document.querySelector(".pickerFooter .primary:disabled"));
+  await tab("Linked folders").click();
+  await page.getByText(/previous listing is still available/).waitFor();
+  assert(await button("Add to project (1)").isEnabled());
+  await button("Options for Mountains").click();
+  const retry = page.waitForEvent("filechooser");
+  await menu("Refresh folder").click();
+  await (await retry).setFiles(join(tmp, "Mountains"));
   await button("Add to project (0)").waitFor();
   assert.equal(await added.count(), 0);
   assert.equal(await button("Select same.jpg").count(), 2);

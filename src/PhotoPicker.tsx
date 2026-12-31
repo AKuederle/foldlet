@@ -178,6 +178,7 @@ function PhotoGrid({
 
 type LinkedProps = Pick<PickerProps, "tile" | "connect"> & {
   folder: PhotoFolder;
+  visible: boolean;
   setRefreshing: (busy: boolean) => void;
   busy: boolean;
   saved: (item: Listed) => PhotoRef | undefined;
@@ -188,6 +189,7 @@ function FolderGroup({
   tile,
   connect,
   folder,
+  visible,
   busy,
   saved,
   selected,
@@ -202,6 +204,8 @@ function FolderGroup({
   const [error, setError] = useState("");
   const directory = useRef<HTMLInputElement>(null);
   const events = useLongPress();
+  // Keep the scan and its result across tab changes without rendering hidden thumbnails.
+  if (!visible) return null;
   const eligible = folder.photos.filter((item) => !saved(item));
   const all = eligible.every((item) => selected.values.has(item));
   const manual = !folder.root.handle;
@@ -640,15 +644,15 @@ export function PhotoPicker({
                 ? "Link a folder in Project photos to see its photos here."
                 : "Only photos you add or use are saved in this project."}
             </small>
-            {(tab === "linked" || refreshing) &&
-              folders.map((folder) => (
-                <FolderGroup
-                  key={folder.id}
-                  connect={updateFolder}
-                  {...{ folder, busy, saved, tile, grid, setRefreshing }}
-                  selected={linkedSelection}
-                />
-              ))}
+            {folders.map((folder) => (
+              <FolderGroup
+                key={folder.id}
+                visible={tab === "linked"}
+                connect={updateFolder}
+                {...{ folder, busy, saved, tile, grid, setRefreshing }}
+                selected={linkedSelection}
+              />
+            ))}
           </div>
           {!tile && folders.length > 0 && (
             <div className="pickerFooter">
