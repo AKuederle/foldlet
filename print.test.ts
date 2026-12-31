@@ -18,6 +18,7 @@ import { PDFDocument, PageSizes, PDFArray, PDFRawStream, PDFName, PDFDict } from
 import { inflateSync } from "node:zlib";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
+import { updateWorkspace } from "./test-workspace.ts";
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
@@ -258,12 +259,10 @@ try {
     await page.keyboard.press("Escape");
   }
   for (const n of [4, 6] as const) {
-    await page.evaluate((n) => {
-      const key = "fotoflex.workspace";
-      const [project] = JSON.parse(localStorage[key]);
+    await updateWorkspace(page, ([project]) => {
       while (project.faces.length < n) project.faces.push(project.faces[0]);
-      localStorage[key] = JSON.stringify([{ ...project, n, format: 0, diameter: 80 }]);
-    }, n);
+      return [{ ...project, n, format: 0, diameter: 80 }];
+    });
     await page.reload();
     await page.click("#help");
 

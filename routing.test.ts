@@ -1,4 +1,4 @@
-import { uploadFixture } from "./test-workspace.ts";
+import { rawWorkspace, uploadFixture, waitForWorkspace } from "./test-workspace.ts";
 declare global {
   interface Window {
     finishDecode: () => void;
@@ -101,11 +101,9 @@ try {
     if (width === 1366) {
       await p.locator('[aria-label="Place Forest.jpg"]').dragTo(p.locator(".preview canvas"));
       await p.waitForSelector("#hex");
-      assert.equal(
-        await p.evaluate(
-          () => JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].placements[0].photo.name,
-        ),
-        "Forest.jpg",
+      await waitForWorkspace(
+        p,
+        (list) => list[0]?.faces?.[0]?.placements?.[0]?.photo?.name === "Forest.jpg",
       );
       await p.evaluate(async () => {
         const dt = new DataTransfer();
@@ -130,10 +128,9 @@ try {
       await p.getByRole("link", { name: "Print", exact: true }).click();
       await p.waitForSelector("#layout canvas");
       await p.evaluate(() => window.finishDecode());
-      await p.waitForFunction(
-        () =>
-          JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].placements[0].photo.name ===
-          "async.jpg",
+      await waitForWorkspace(
+        p,
+        (list) => list[0]?.faces?.[0]?.placements?.[0]?.photo?.name === "async.jpg",
       );
       assert(await p.locator("#layout canvas").isVisible());
       const tab = await p.context().newPage();
@@ -142,39 +139,29 @@ try {
       await p.getByText("Custom", { exact: true }).click();
       await tab.getByText("Custom", { exact: true }).click();
       await p.locator("#layout-diameter").fill("4.2");
-      await p.waitForFunction(
-        () => JSON.parse(localStorage["fotoflex.workspace"])[0].diameter === 42,
-      );
+      await waitForWorkspace(p, (list) => list[0]?.diameter === 42);
       await tab.locator("#layout-diameter").fill("4.5");
       await tab.getByText(/Another tab changed/).waitFor({ timeout: 4000 });
-      assert.equal(
-        await tab.evaluate(() => JSON.parse(localStorage["fotoflex.workspace"])[0].diameter),
-        42,
-      );
+      assert.equal((await rawWorkspace(tab))[0].diameter, 42);
       await tab.locator("#layout-diameter").fill("4.2");
       await tab.getByText(/Another tab changed/).waitFor({ state: "hidden", timeout: 4000 });
       await tab.getByRole("link", { name: "Design" }).click();
       await tab.waitForSelector("#hex");
       await p.locator("#layout-diameter").fill("4.1");
-      await p.waitForFunction(
-        () => JSON.parse(localStorage["fotoflex.workspace"])[0].diameter === 41,
-      );
+      await waitForWorkspace(p, (list) => list[0]?.diameter === 41);
       const storedFiles = () =>
-        tab.evaluate(() =>
-          navigator.locks.request(
-            "fotoflex.workspace",
-            () =>
-              new Promise((resolve) => {
-                const req = indexedDB.open("fotoflex");
-                req.onsuccess = () => {
-                  const keys = req.result.transaction("photos").objectStore("photos").getAllKeys();
-                  keys.onsuccess = () => {
-                    req.result.close();
-                    resolve(keys.result);
-                  };
+        tab.evaluate(
+          () =>
+            new Promise((resolve) => {
+              const req = indexedDB.open("fotoflex");
+              req.onsuccess = () => {
+                const keys = req.result.transaction("photos").objectStore("photos").getAllKeys();
+                keys.onsuccess = () => {
+                  req.result.close();
+                  resolve(keys.result);
                 };
-              }),
-          ),
+              };
+            }),
         );
       const before = await storedFiles();
       await tab.setInputFiles("#files", uploadFixture("Peak.jpg"));
@@ -295,14 +282,42 @@ try {
   assert.match(await searchPage.locator(".space .pagePicker span").innerText(), /^Print 1 of /);
 
   // Root loader errors surface errorComponent and recover via router.invalidate().
-  await searchPage.evaluate(() => {
-    localStorage.setItem("fotoflex.workspace", "{broken");
-  });
+  await searchPage.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open("fotoflex");
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction("workspace", "readwrite");
+          tx.objectStore("workspace").put({ rev: 99, projects: [{ broken: true }] }, "current");
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onabort = () => reject(tx.error);
+        };
+      }),
+  );
   await searchPage.goto(url);
   await searchPage.getByRole("alert").waitFor();
-  await searchPage.evaluate(() => {
-    localStorage.removeItem("fotoflex.workspace");
-  });
+  await searchPage.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open("fotoflex");
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction("workspace", "readwrite");
+          tx.objectStore("workspace").delete("current");
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onabort = () => reject(tx.error);
+        };
+      }),
+  );
   await searchPage.getByRole("button", { name: "Retry" }).click();
   await searchPage.getByRole("button", { name: "Open example" }).waitFor();
   assert.deepEqual(searchErrors, []);
@@ -330,10 +345,7 @@ try {
   assert(await six.getByRole("radio", { name: "20 cm" }).isChecked());
   assert(await six.locator("#go").isEnabled());
   const format = await six.locator("#layout-format").inputValue();
-  await six.waitForFunction(
-    (value) => JSON.parse(localStorage["fotoflex.workspace"])[0].format === Number(value),
-    format,
-  );
+  await waitForWorkspace(six, (list) => list[0]?.format === Number(format));
 
   for (const [path, selector] of [
     ["/print", "#layout canvas"],

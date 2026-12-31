@@ -57,12 +57,17 @@ import {
   photoKey,
   clearPhotos,
   decode,
+  deleteStoredPhotos,
   discardImports,
   blockedMessage,
   storageBlocked,
+  saveState,
+  StorageError,
   WorkspaceConflict,
   reset,
   save,
+  autosave,
+  retrySave,
   restoreProject,
   missingKeys,
 } from "./projects";
@@ -235,14 +240,18 @@ export function Page({
     </>
   );
 }
-function reportSaveError(error: unknown, message: string) {
+function reportSaveError(error: unknown, fallback: string) {
   if (error instanceof WorkspaceConflict) {
     toast.error("Another tab changed this workspace. Changes here are unsaved.", {
       id: "workspace-conflict",
       duration: Infinity,
       action: { label: "Reload", onClick: () => location.reload() },
     });
-  } else toast.error(message);
+  } else if (error instanceof StorageError) {
+    toast.error(error.message);
+  } else {
+    toast.error(fallback);
+  }
 }
 function Brand() {
   return (
@@ -281,17 +290,16 @@ export function App() {
       throw Error(
         error instanceof WorkspaceConflict
           ? "Another tab changed the workspace. Reload before opening."
-          : "Could not save this project. Check browser storage.",
+          : error instanceof StorageError
+            ? error.message
+            : "Could not save this project. Check browser storage.",
       );
     }
     start(project, [], []);
   }
   useEffect(() => {
     if (!projects.length || !editable(projects[0])) return;
-    save(projects).then(
-      () => toast.dismiss("workspace-conflict"),
-      (error) => reportSaveError(error, "Could not save this project. Check browser storage."),
-    );
+    autosave(projects);
   }, [projects]);
   const current = projects[0];
   useEffect(() => {
@@ -399,6 +407,7 @@ function Editor({
         : all;
     });
   const [blocked] = useAtom(storageBlocked);
+  const [saveStatus] = useAtom(saveState);
   useEffect(() => {
     if (!blocked) return;
     const id = toast.info(blockedMessage, { duration: Infinity });
@@ -406,6 +415,31 @@ function Editor({
       toast.dismiss(id);
     };
   }, [blocked]);
+  useEffect(() => {
+    if (saveStatus.status === "saved") {
+      toast.dismiss("workspace-conflict");
+      toast.dismiss("workspace-save-error");
+    } else if (saveStatus.status === "conflict") {
+      toast.dismiss("workspace-save-error");
+      toast.error("Another tab changed this workspace. Changes here are unsaved.", {
+        id: "workspace-conflict",
+        duration: Infinity,
+        action: { label: "Reload", onClick: () => location.reload() },
+      });
+    } else if (saveStatus.status === "error") {
+      toast.error(saveStatus.message, {
+        id: "workspace-save-error",
+        duration: Infinity,
+        action: {
+          label: "Retry",
+          onClick: (event) => {
+            event.preventDefault();
+            void retrySave().catch(() => {});
+          },
+        },
+      });
+    }
+  }, [saveStatus]);
   const restoredFocus = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (restoredFocus.current != null) return;
@@ -474,7 +508,7 @@ function Editor({
         if (entry.savedId && keys.has(entry.savedId)) delete entry.savedId;
     forget(keys);
     store(withoutPhoto);
-    discardImports(items).catch(() => toast.error("Could not remove the stored copy."));
+    deleteStoredPhotos(items).catch(() => toast.error("Could not remove the stored copy."));
     return true;
   }
   function updateFace(updated: Face, remember = true) {
@@ -726,14 +760,16 @@ function Editor({
     try {
       const result: DecodedPhoto[] = [];
       const created: DecodedPhoto[] = [];
+      const claimed: DecodedPhoto[] = [];
       try {
         for (const file of list.slice(0, limit)) {
-          const imported = await uploads.load([...p.library, ...created], file.name, file);
+          const imported = await uploads.load([...p.library, ...created], file.name, file, p.id);
           result.push(imported.photo);
           if (imported.created) created.push(imported.photo);
+          if (imported.claimed) claimed.push(imported.photo);
         }
       } catch {
-        await discardImports(created);
+        await discardImports(claimed);
         return toast.error("Could not import these photos. Check file formats and storage.");
       }
       let updated;
@@ -745,7 +781,7 @@ function Editor({
         updated = { tiles, selected: picked?.[0] ?? firstTile };
       }
       if (!commitImport(start, updated)) {
-        await discardImports(created);
+        await discardImports(claimed);
         return;
       }
       toast.success(
@@ -768,7 +804,7 @@ function Editor({
     return () => requestPhoto.current?.abort();
   }, [modal]);
   async function resolvePhoto(item: File | LibraryItem | { file: File; name: string }) {
-    if (item instanceof File) return uploads.load(p.library, item.name, item);
+    if (item instanceof File) return uploads.load(p.library, item.name, item, p.id);
     if ("source" in item) {
       const linked = item;
       const saved = projectPhotos(p).find(
@@ -776,10 +812,10 @@ function Editor({
       );
       if (saved && !missingKeys(p).has(photoKey(saved))) item = saved;
     }
-    if ("file" in item) return uploads.load(p.library, item.name, item.file);
+    if ("file" in item) return uploads.load(p.library, item.name, item.file, p.id);
     const data = { ...reset, ...referenceOf(item) };
     const photo = "img" in item ? { ...data, img: item.img } : await decode(data);
-    return { photo, created: false };
+    return { photo, created: false, claimed: false };
   }
   async function pickPhoto(item: File | LibraryItem) {
     const request = new AbortController();
@@ -787,17 +823,17 @@ function Editor({
     requestPhoto.current = request;
     setOpening(true);
     try {
-      const { photo, created } = await resolvePhoto(item);
+      const { photo, claimed } = await resolvePhoto(item);
       if (
         request.signal.aborted ||
         !dialog.current?.open ||
         latest.current.modal !== "Select photo" ||
         draftImport.current
       ) {
-        if (created) await discardImports([photo]);
+        if (claimed) await discardImports([photo]);
         return;
       }
-      if (created) draftImport.current = photo;
+      if (claimed) draftImport.current = photo;
       setDraft({ photo, linked: "source" in item ? item : undefined });
       show("photo");
     } catch {
@@ -813,7 +849,7 @@ function Editor({
         ? selection
         : members(face, target ?? tile);
     try {
-      const { photo: image, created } = await resolvePhoto(item);
+      const { photo: image, claimed } = await resolvePhoto(item);
       if (
         !("source" in item && item.source.signal.aborted) &&
         commitImport(index, assign(face, ids, image))
@@ -823,7 +859,7 @@ function Editor({
           links.refresh();
         }
         if (view === "/preview" && latest.current.view === view) showDesign();
-      } else if (created) await discardImports([image]);
+      } else if (claimed) await discardImports([image]);
     } catch (error) {
       if ("source" in item) {
         if (!item.source.signal.aborted)

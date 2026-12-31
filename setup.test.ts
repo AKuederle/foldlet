@@ -1,4 +1,4 @@
-import { savedProjects } from "./test-workspace.ts";
+import { rawWorkspaceRecord, savedProjects, waitForWorkspace } from "./test-workspace.ts";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
@@ -19,7 +19,7 @@ try {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.goto(url);
     await page.waitForSelector(".sampleFan");
-    assert.equal(await page.evaluate(() => localStorage.getItem("fotoflex.workspace")), null);
+    assert.equal(await rawWorkspaceRecord(page), null);
     await fits();
     if (width === 375) {
       await click("Open example");
@@ -68,9 +68,7 @@ try {
     await page.waitForSelector("#hex");
     if (width === 1280) await page.getByText("Device folder", { exact: true }).waitFor();
     if (width !== 320)
-      await page.waitForFunction(
-        () => JSON.parse(localStorage["fotoflex.workspace"])[0].library[0]?.name === "Peak.jpg",
-      );
+      await waitForWorkspace(page, (list) => list[0]?.library?.[0]?.name === "Peak.jpg");
     const data = await projects();
     assert.equal(data.length, width === 375 ? 2 : 1);
     assert.equal(data[0].name, "Lake trip");

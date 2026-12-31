@@ -1,6 +1,10 @@
-import { uploadFixture } from "./test-workspace.ts";
-import { savedProjects } from "./test-workspace.ts";
-import { seedSixFaces } from "./test-workspace.ts";
+import {
+  savedProjects,
+  seedSixFaces,
+  updateWorkspace,
+  uploadFixture,
+  waitForWorkspace,
+} from "./test-workspace.ts";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
@@ -88,10 +92,9 @@ try {
   const chooser = p.waitForEvent("filechooser");
   await click("Add photos");
   await (await chooser).setFiles([uploadFixture("Forest.jpg"), uploadFixture("Alpine.jpg")]);
-  await p.waitForFunction(
-    () =>
-      JSON.parse(localStorage["fotoflex.workspace"])[0].library.filter((t: { id?: string }) => t.id)
-        .length === 2,
+  await waitForWorkspace(
+    p,
+    (list) => list[0]?.library?.filter((t: { id?: string }) => t.id).length === 2,
   );
   assert.deepEqual(await tiles(), original);
   assert.equal(await p.locator(".tiles [aria-pressed=true]").count(), 2);
@@ -110,12 +113,21 @@ try {
   const framing = ({ group, ...crop }: (typeof imported)[number]) => crop;
   assert.deepEqual(imported.slice(2).map(framing), original.slice(2).map(framing));
   assert(imported.slice(2).every((t) => t.group === imported[2].group));
-  // A temporary storage outage must not change the persisted assignment.
+  // A temporary photo-storage outage must not change the persisted assignment.
   await p.addInitScript(() => {
     if (sessionStorage.getItem("outage")) {
       sessionStorage.removeItem("outage");
-      indexedDB.open = () => {
-        throw new Error("Offline storage");
+      const origTx = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (
+        storeNames: string | Iterable<string>,
+        mode?: IDBTransactionMode,
+        options?: IDBTransactionOptions,
+      ) {
+        const names = typeof storeNames === "string" ? [storeNames] : Array.from(storeNames);
+        if (names.length === 1 && names[0] === "photos" && (!mode || mode === "readonly")) {
+          throw new DOMException("Offline photo storage", "AbortError");
+        }
+        return origTx.call(this, storeNames, mode, options);
       };
     }
   });
@@ -244,10 +256,9 @@ try {
   await button("Open example").click();
   await gallery.waitForSelector("#hex");
   await savedProjects(gallery);
-  await gallery.evaluate(() => {
-    const [project] = JSON.parse(localStorage["fotoflex.workspace"]);
+  await updateWorkspace(gallery, ([project]) => {
     project.faces[1].placements.splice(3, 1);
-    localStorage["fotoflex.workspace"] = JSON.stringify([project]);
+    return [project];
   });
   await gallery.reload();
   await button("Project photos").click();
@@ -285,9 +296,7 @@ try {
     uploadFixture("Desert.jpg"),
     uploadFixture("Alpine.jpg"),
   ]);
-  await gallery.waitForFunction(
-    () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 7,
-  );
+  await waitForWorkspace(gallery, (list) => list[0]?.library?.length === 7);
   const control = (await savedProjects(gallery))[0].library.find(
     (t) => t.id && t.name === "Peak.jpg",
   )!;

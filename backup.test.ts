@@ -1,7 +1,11 @@
-import { uploadFixture } from "./test-workspace.ts";
 import type { Page } from "playwright";
 import type { SavedProject } from "./src/domain.ts";
-import { savedProjects as projects } from "./test-workspace.ts";
+import {
+  savedProjects as projects,
+  updateWorkspace,
+  uploadFixture,
+  waitForWorkspace,
+} from "./test-workspace.ts";
 import { createHash } from "node:crypto";
 import { chromium } from "playwright";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
@@ -23,9 +27,7 @@ try {
   await page.goto(url);
   await button(page, "Open example").click();
   await page.locator("#files").setInputFiles(uploadFixture("Coast.jpg"));
-  await page.waitForFunction(
-    () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 7,
-  );
+  await waitForWorkspace(page, (list) => list[0]?.library?.length === 7);
   await page
     .locator('[data-tile="0"]')
     .first()
@@ -38,9 +40,7 @@ try {
         new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }),
       );
     });
-  await page.waitForFunction(
-    () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 8,
-  );
+  await waitForWorkspace(page, (list) => list[0]?.library?.length === 8);
   await page.getByRole("link", { name: "Print", exact: true }).click();
   await page.getByText("Custom", { exact: true }).click();
   await page.locator("#layout-diameter").fill("-2");
@@ -50,8 +50,7 @@ try {
   await page.getByText(/valid print diameter/).waitFor();
   await page.locator('dialog [title="Close"]').click();
   await page.getByRole("link", { name: "Design", exact: true }).click();
-  await page.evaluate(() => {
-    const [project] = JSON.parse(localStorage["fotoflex.workspace"]);
+  await updateWorkspace(page, ([project]) => {
     project.index = 1;
     project.diameter = 81.5;
     project.printStyle = "folding";
@@ -63,7 +62,7 @@ try {
       mirrored: true,
       scale: 1.33,
     });
-    localStorage["fotoflex.workspace"] = JSON.stringify([project]);
+    return [project];
   });
   await page.reload();
   await page.waitForSelector("#hex");
@@ -90,7 +89,18 @@ try {
   await open(fresh, Buffer.from("not a zip"));
   await fresh.getByRole("alert").waitFor();
   assert.deepEqual(await projects(fresh), []);
-  const blocker = await fresh.context().newPage();
+  // Test blocked v1 -> v3 upgrade in a separate fresh context where an older tab holds v1 open.
+  const blockedContext = await browser.newContext({ viewport: { width: 320, height: 640 } });
+  const blocker = await blockedContext.newPage();
+  await blocker.route("**/*", (route) => {
+    if (route.request().url() === url) {
+      return route.fulfill({
+        contentType: "text/html",
+        body: "<!doctype html><body>old tab</body>",
+      });
+    }
+    return route.continue();
+  });
   await blocker.goto(url);
   await blocker.evaluate(
     () =>
@@ -104,11 +114,18 @@ try {
         req.onerror = () => reject(req.error);
       }),
   );
-  await open(fresh, bytes);
-  await fresh.getByText(/Close other fotoflex tabs/).waitFor();
+  const blockedPage = await blockedContext.newPage();
+  blockedPage.setDefaultTimeout(6000);
+  const loading = blockedPage.goto(url);
+  await blockedPage.getByText(/Close other fotoflex tabs/).waitFor();
   await blocker.close();
+  await loading;
+  await button(blockedPage, "Open project").waitFor();
+  await blockedContext.close();
+
+  await open(fresh, bytes);
   await fresh.waitForSelector("#hex");
-  await fresh.waitForFunction(() => !!localStorage["fotoflex.workspace"]);
+  await waitForWorkspace(fresh, (list) => list.length === 1);
   const [after] = await projects(fresh);
   assert.notEqual(after.id, before.id);
   for (const key of ["name", "n", "format", "diameter", "printStyle", "index"] as const)
@@ -161,17 +178,17 @@ try {
     assert.deepEqual(await projects(fresh), [after]);
   }
   await fresh.evaluate(() => {
-    const set = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (key === "fotoflex.workspace") {
-        Storage.prototype.setItem = set;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === "workspace") {
+        IDBObjectStore.prototype.put = put;
         throw new DOMException("Full", "QuotaExceededError");
       }
-      return set.call(this, key, value);
+      return put.call(this, value, key);
     };
   });
   await open(fresh, bytes);
-  await fresh.getByText(/Check browser storage/).waitFor();
+  await fresh.getByText(/Browser storage is full/).waitFor();
   assert.deepEqual(await projects(fresh), [after]);
   const keys = await fresh.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve) => {
@@ -192,7 +209,7 @@ try {
   });
   for (const store of keys) assert.deepEqual(store, after.library.map((t) => t.id).sort());
   await open(fresh, bytes);
-  await fresh.waitForFunction(() => JSON.parse(localStorage["fotoflex.workspace"]).length === 2);
+  await waitForWorkspace(fresh, (list) => list.length === 2);
   assert.deepEqual((await projects(fresh))[1], after);
 } finally {
   await browser.close();
