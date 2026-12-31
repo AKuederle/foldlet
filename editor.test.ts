@@ -275,6 +275,41 @@ try {
   assert.equal(remaining.library.length, 4);
   assert(remaining.faces[3].tiles[0].empty && remaining.faces[2].tiles[3].empty);
   assert(!remaining.faces[0].tiles[0].empty);
+  await gallery.setInputFiles("#files", [
+    "public/Peak.jpg",
+    "public/Desert.jpg",
+    "public/Alpine.jpg",
+  ]);
+  await gallery.waitForFunction(
+    () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 7,
+  );
+  const control = (await savedProjects(gallery))[0].library.find(
+    (t) => t.id && t.name === "Peak.jpg",
+  )!;
+  await button("Project photos").click();
+  await button("Select").click();
+  await button("Select Desert.jpg").click();
+  await button("Select Alpine.jpg").click();
+  await button("Delete selected photos").click();
+  await button("Delete from project").click();
+  await gallery.getByText("5 photos", { exact: true }).waitFor();
+  await gallery.waitForFunction(async (id) => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const req = indexedDB.open("fotoflex");
+      req.onsuccess = () => resolve(req.result);
+    });
+    const stores = await Promise.all(
+      ["photos", "thumbnails"].map(
+        (name) =>
+          new Promise<IDBValidKey[]>((resolve) => {
+            const req = db.transaction(name).objectStore(name).getAllKeys();
+            req.onsuccess = () => resolve(req.result);
+          }),
+      ),
+    );
+    db.close();
+    return stores.every((keys) => keys.length === 1 && keys[0] === id);
+  }, control.id);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

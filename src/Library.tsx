@@ -10,7 +10,7 @@ function local(item: PhotoRef | { file: File; name: string }): item is Local {
 type Actions = ReturnType<typeof usePhotoUpload> & { manage: () => void };
 
 import { ConnectFolder, ConnectedFolder } from "./Folder";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FolderOpen,
   ImagePlus,
@@ -22,7 +22,7 @@ import {
   Circle,
   CircleCheck,
 } from "lucide-react";
-import { decode, imageFiles, projectPhotos, photoKey as key, usesPhoto } from "./projects";
+import { decode, imageFiles, projectPhotos, photoKey as key } from "./projects";
 import { useQuery } from "@tanstack/react-query";
 import { previewId, previewOptions, folderPreviewOptions } from "./thumbnails";
 import { toast } from "sonner";
@@ -216,10 +216,24 @@ export function ProjectPhotos({
   const held = useRef(false);
   const stop = () => window.clearTimeout(hold.current);
   useEffect(() => () => window.clearTimeout(hold.current), []);
-  const usage = (photo: PhotoRef) =>
-    project.faces.flatMap((f, i) => (f.tiles.some((t) => usesPhoto(t, photo)) ? [i] : []));
+  const origin = useRef({ x: 0, y: 0 });
+  const byPhoto = useMemo(() => {
+    const map = new Map<string, number[]>();
+    project.faces.forEach((face, index) => {
+      for (const tile of face.tiles) {
+        const ref = tile.empty ? tile.unavailable : tile;
+        if (!ref) continue;
+        const id = key(ref);
+        const indices = map.get(id);
+        if (!indices) map.set(id, [index]);
+        else if (indices.at(-1) !== index) indices.push(index);
+      }
+    });
+    return map;
+  }, [project.faces]);
+  const usage = (photo: PhotoRef) => byPhoto.get(key(photo)) ?? [];
   const chosen = item ? [item] : items.filter((t) => selection?.has(key(t)));
-  const affected = new Set(chosen.flatMap(usage));
+  const affected = new Set(confirm ? chosen.flatMap(usage) : []);
   const confirmation = confirm && (
     <div className="photoConfirm">
       <p role="alert">
@@ -303,10 +317,15 @@ export function ProjectPhotos({
                   held.current = false;
                   if (selection || e.button !== 0 || !e.isPrimary) return;
                   stop();
+                  origin.current = { x: e.clientX, y: e.clientY };
                   hold.current = window.setTimeout(() => {
                     held.current = true;
                     setSelection(new Set([id]));
                   }, 450);
+                }}
+                onPointerMove={(e) => {
+                  if (Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > 10)
+                    stop();
                 }}
                 onPointerUp={stop}
                 onPointerCancel={stop}

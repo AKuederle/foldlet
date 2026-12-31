@@ -366,10 +366,6 @@ export async function restoreFaces(
 export const imageFiles = (files: ArrayLike<File> | null) =>
   Array.from(files ?? []).filter((file) => file.type.startsWith("image/"));
 export const photoKey = (item: PhotoRef) => item.id ?? item.name;
-export const usesPhoto = (tile: Tile, item: PhotoRef) => {
-  const ref = tile.empty ? tile.unavailable : tile;
-  return !!ref && photoKey(ref) === photoKey(item);
-};
 export function projectPhotos(project: Project): (PhotoRef | Photo)[] {
   const placed = project.faces.flatMap((f) => f.tiles).filter((t) => !t.empty);
   return [...new Map([...project.library, ...placed].map((t) => [photoKey(t), t])).values()];
