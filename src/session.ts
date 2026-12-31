@@ -1,3 +1,5 @@
+import { ProjectStore } from "./projectStore";
+import * as Either from "effect/Either";
 import { observable } from "./observable";
 import * as Effect from "effect/Effect";
 import type { Project, Store, WorkspaceProject, PhotoRef } from "./domain";
@@ -47,27 +49,33 @@ function createSession(catalog: WorkspaceProject[]) {
   return {
     get: state.get,
     subscribe: state.subscribe,
-    add: (project: WorkspaceProject) => state.set([...state.get(), project]),
     update,
     get active() {
       return active;
     },
-    async open(id: string, signal: AbortSignal) {
-      const target = state.get().find((p) => p.id === id);
-      if (!target) throw new Error("Project not found on this device.");
-      const missing: PhotoRef[] = [];
-      const source = "stored" in target ? openStored(target.stored) : target;
-      const project = editable(source)
-        ? source
+    async open(id: string, signal: AbortSignal, draft?: WorkspaceProject) {
+      // Inactive documents may have changed in another tab since startup.
+      if (draft && "stored" in draft) throw Error("Expected a newly created project");
+      const record = draft
+        ? undefined
         : await runtime.runPromise(
-            Effect.tryPromise(() =>
-              restoreProject(source, (tile) => missing.push(referenceOf(tile))),
-            ),
+            Effect.flatMap(ProjectStore, (store) => store.read(id)),
             { signal },
           );
+      const missing: PhotoRef[] = [];
+      const source = draft ?? openStored(record!.project);
+      const project =
+        !record && editable(source)
+          ? source
+          : await runtime.runPromise(
+              Effect.tryPromise(() =>
+                restoreProject(source, (tile) => missing.push(referenceOf(tile))),
+              ),
+              { signal },
+            );
       signal.throwIfAborted();
       active = id;
-      setActiveProject(id);
+      setActiveProject(id, record?.rev);
       // Release full-size render surfaces when leaving a project.
       const others = state
         .get()
@@ -79,9 +87,9 @@ function createSession(catalog: WorkspaceProject[]) {
         );
       state.set([project, ...others]);
       if (
-        !("stored" in target) ||
-        target.stored.schemaVersion !== schemaVersion ||
-        JSON.stringify(target.stored) !== JSON.stringify(snapshotOf(project))
+        !record ||
+        record.project.schemaVersion !== schemaVersion ||
+        JSON.stringify(record.project) !== JSON.stringify(snapshotOf(project))
       )
         autosave(project);
       return missing;
@@ -94,7 +102,7 @@ export function createApplication() {
   // the database and must never reset a live writer on a later navigation.
   let opening: Promise<ReturnType<typeof createSession>> | undefined;
   return {
-    catalog(signal: AbortSignal) {
+    async catalog(signal: AbortSignal) {
       opening ??= initial()
         .then(createSession)
         .catch((error) => {
@@ -102,10 +110,12 @@ export function createApplication() {
           throw error;
         });
       const shared = opening;
-      return runtime.runPromise(
-        Effect.tryPromise(() => shared),
+      const result = await runtime.runPromise(
+        Effect.either(Effect.tryPromise({ try: () => shared, catch: (error) => error })),
         { signal },
       );
+      if (Either.isLeft(result)) throw result.left;
+      return result.right;
     },
   };
 }

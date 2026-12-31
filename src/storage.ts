@@ -160,7 +160,16 @@ class ProjectWriter {
     return snapshot ? this.schedule("retry", snapshot) : Promise.resolve();
   }
   async flush() {
-    if (this.running) await this.last;
+    // A user can still edit while the navigation guard awaits a transaction.
+    // Follow newer acknowledgements through the final accepted edit.
+    while (this.running) {
+      const pending = this.last;
+      try {
+        await pending;
+      } catch (error) {
+        if (pending === this.last) throw error;
+      }
+    }
     if (this.failure) throw this.failure;
   }
   private drain() {
@@ -236,7 +245,9 @@ function writer(id: string) {
   return existing;
 }
 
-export function setActiveProject(id: string) {
+export function setActiveProject(id: string, revision?: number) {
+  // The navigation guard flushed this writer before we left its session.
+  if (revision !== undefined) writers.set(id, new ProjectWriter(id, revision));
   active = id;
   saveState.set(writer(id).state);
 }

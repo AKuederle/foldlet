@@ -205,7 +205,10 @@ export async function decode<T extends PhotoRef>(data: T, file?: Blob) {
   }
   if (owned) {
     if (!data.id) throw Error("Imported photos need an ID");
-    const thumb = (await drawThumbnailBlob(img, owned.type).catch(() => null)) ?? owned;
+    const thumb =
+      (await runtime.runPromise(Effect.flatMap(MediaService, (media) => media.resize(owned)))) ??
+      (await drawThumbnailBlob(img, owned.type).catch(() => null)) ??
+      owned;
     stagePhoto(data.id, owned, thumb);
   }
   return { ...data, img };

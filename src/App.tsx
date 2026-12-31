@@ -272,7 +272,15 @@ export function App() {
   const links = useFolders();
   const uploads = usePhotoUpload(projects[0], store);
   const [failure, setFailure] = useState<string>();
-  const starting = useRef<string | undefined>(undefined);
+  const starting = useRef<{
+    project: WorkspaceProject;
+    files: File[];
+    folders: PhotoFolder[];
+  } | null>(null);
+  function abandonStart() {
+    starting.current?.folders.forEach((folder) => folder.disconnect());
+    starting.current = null;
+  }
   useBlocker({
     enableBeforeUnload: () => saveState.get().status !== "saved",
     shouldBlockFn: async ({ current, next }) => {
@@ -281,7 +289,8 @@ export function App() {
         ("projectId" in next.params && current.params.projectId === next.params.projectId)
       )
         return false;
-      if (uploads.busy && !starting.current) {
+      if (uploads.busy) {
+        abandonStart();
         toast.info("Wait for photo imports to finish before switching projects.");
         return true;
       }
@@ -289,20 +298,31 @@ export function App() {
         await flushPendingSave();
         return false;
       } catch (error) {
+        abandonStart();
         reportSaveError(error, "Save this project before switching.");
         return true;
       }
     },
   });
   useEffect(() => {
-    if (!projectId || projectId === session.active) return;
-    if (starting.current !== projectId) links.reset();
-    starting.current = undefined;
-    const controller = new AbortController();
     setFailure(undefined);
-    session.open(projectId, controller.signal).then(
-      (missing) => missing.forEach(reportMissing),
+    if (!projectId || projectId === session.active) return;
+    if (starting.current?.project.id !== projectId) abandonStart();
+    const pending = starting.current;
+    starting.current = null;
+    const controller = new AbortController();
+    session.open(projectId, controller.signal, pending?.project).then(
+      (missing) => {
+        if (controller.signal.aborted) {
+          pending?.folders.forEach((folder) => folder.disconnect());
+          return;
+        }
+        links.reset(pending?.folders);
+        if (pending?.files.length) uploads.upload(pending.files, pending.project);
+        missing.forEach(reportMissing);
+      },
       (error) => {
+        pending?.folders.forEach((folder) => folder.disconnect());
         if (!controller.signal.aborted) setFailure(String(error));
       },
     );
@@ -310,11 +330,9 @@ export function App() {
   }, [session, projectId]);
 
   function start(project: WorkspaceProject, files: File[], folders: PhotoFolder[]) {
-    starting.current = project.id;
-    links.reset(folders);
-    session.add(project);
+    abandonStart();
+    starting.current = { project, files, folders };
     void navigate({ to: "/p/$projectId", params: { projectId: project.id }, replace: !projectId });
-    if (files.length) uploads.upload(files, project);
   }
   async function restore(project: Project, signal: AbortSignal) {
     try {
@@ -540,6 +558,7 @@ function Editor({
     for (const folder of links.folders)
       for (const entry of folder.photos)
         if (entry.savedId && keys.has(entry.savedId)) delete entry.savedId;
+    await discardImports(items);
     forget(keys);
     store(withoutPhoto);
     return true;
@@ -684,7 +703,14 @@ function Editor({
     return null;
   }
   const [lifetime] = useState(() => new AbortController());
-  useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
+  useLayoutEffect(
+    () => () => {
+      lifetime.abort();
+      if (draftImport.current) void discardImports([draftImport.current]);
+      draftImport.current = null;
+    },
+    [lifetime],
+  );
   const actionsNow = { p, record, modal: activeModal, undo, cancelDraft, view, undoToast };
   const latest = useRef(actionsNow);
   latest.current = actionsNow;
@@ -1290,7 +1316,7 @@ function Editor({
                 }}
               />
               <ProjectList projects={projects} current={p.id} choose={chooseProject} />
-              <Button onClick={() => show("New project")}>
+              <Button disabled={uploads.busy} onClick={() => show("New project")}>
                 <Plus />
                 New project
               </Button>

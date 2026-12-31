@@ -362,6 +362,7 @@ export class ProjectStore extends Context.Tag("fotoflex/ProjectStore")<
   ProjectStore,
   {
     list: Effect.Effect<ProjectRecord[], Error>;
+    read: (id: string) => Effect.Effect<ProjectRecord, Error>;
     commit: (
       change: Change,
     ) => Effect.Effect<
@@ -384,6 +385,22 @@ export const StorageLive = Layer.scoped(
   ProjectStore,
   Effect.acquireRelease(
     Effect.succeed({
+      read: (id: string) =>
+        Effect.tryPromise({
+          try: () =>
+            withDb(async (db) => {
+              const store = db
+                .transaction(WORKSPACE_STORE, "readonly")
+                .objectStore(WORKSPACE_STORE);
+              const record: ProjectRecord | undefined = await requestValue(store.get(keyOf(id)));
+              if (!record) throw Error("Project not found on this device.");
+              revision(record.rev);
+              const [project] = parseWorkspaceRaw([record.project]);
+              if (project.id !== id) corrupt();
+              return record;
+            }),
+          catch: (error) => (error instanceof Error ? error : classifyStorageError(error)),
+        }),
       list: Effect.tryPromise({
         try: list,
         catch: (error) => (error instanceof Error ? error : classifyStorageError(error)),
@@ -393,7 +410,7 @@ export const StorageLive = Layer.scoped(
           try: () => commit(change),
           catch: (error) =>
             error instanceof WorkspaceConflict ||
-            (error instanceof DOMException && error.name === "AbortError")
+            (change.signal?.aborted && error instanceof DOMException && error.name === "AbortError")
               ? error
               : classifyStorageError(error),
         }),

@@ -228,6 +228,20 @@ try {
     for (const tab of [tabA, tabB]) {
       assert.equal(await tab.getByText(/Another tab changed/).count(), 0);
     }
+    // Activation must read the second tab's committed revision, even though its
+    // old catalog entry already existed when the first tab opened.
+    await tabA.click(".project");
+    await tabA.locator(".projectChoice").filter({ hasText: "Second" }).click();
+    await tabA.waitForURL(new URL("/p/" + second.id, url).href);
+    await tabA
+      .locator(".row.selected")
+      .getByRole("button", { name: /^Face C/ })
+      .waitFor({ timeout: 4000 });
+    await tabA.getByRole("button", { name: /^Face B/ }).click();
+    await waitForWorkspace(tabA, (list) => list.find((p) => p.id === second.id)?.index === 1);
+    await tabA.goBack();
+    await tabA.waitForSelector("#hex");
+    assert.equal(new URL(tabA.url()).pathname, "/p/" + first.id);
     await context.close();
   }
 

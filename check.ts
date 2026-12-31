@@ -119,7 +119,7 @@ import {
   StorageError,
   WorkspaceConflict,
 } from "./src/projects.ts";
-import { resetStorageForTesting, stagePhoto } from "./src/storage.ts";
+import { resetStorageForTesting, stagePhoto, saveState } from "./src/storage.ts";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.ts";
 import {
   orientCrop,
@@ -331,11 +331,12 @@ assert.equal(moveFace({ ...blocked, selected: 0 }, 1), null);
 const skipped = assign(disconnected, [1, 5], original);
 assert.deepEqual(members(moveFace({ ...skipped, selected: 0 }, 1)!, 2), [2, 4]);
 
-// The browser serializes local framing and group membership into IndexedDB v3,
+// The browser serializes local framing and group membership into IndexedDB v4,
 // migrates legacy localStorage once, and recovers from closed connections.
 function createFakeIndexedDB() {
   const stores = new Map<string, Map<string, unknown>>();
   let openCount = 0;
+  let afterPut: (() => void) | undefined;
   let forceNextPutError: Error | null = null;
   let activeConnection: { closed: boolean; onclose: (() => void) | null } | null = null;
 
@@ -446,6 +447,9 @@ function createFakeIndexedDB() {
                       return;
                     }
                     map.set(key, value);
+                    const callback = afterPut;
+                    afterPut = undefined;
+                    callback?.();
                     r.onsuccess?.();
                     finish();
                   });
@@ -490,6 +494,9 @@ function createFakeIndexedDB() {
     stores,
     get openCount() {
       return openCount;
+    },
+    onNextPut(callback: () => void) {
+      afterPut = callback;
     },
     setNextPutError(err: Error | null) {
       forceNextPutError = err;
@@ -585,6 +592,23 @@ function createFakeIndexedDB() {
   autosave({ ...editableProject, name: "Draft 3" });
   await flushPendingSave();
   assert.equal((await initial())[0].name, "Draft 3");
+
+  // Switching away must observe failures from edits accepted during the flush.
+  fake.onNextPut(() => {
+    fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+    autosave({ ...editableProject, name: "Latest during flush" });
+  });
+  autosave({ ...editableProject, name: "First during flush" });
+  await assert.rejects(flushPendingSave(), StorageError);
+  await retrySave();
+  assert.equal((await initial())[0].name, "Latest during flush");
+
+  fake.setNextPutError(new DOMException("Transaction aborted", "AbortError"));
+  autosave({ ...editableProject, name: "Unexpected abort" });
+  await assert.rejects(flushPendingSave(), StorageError);
+  assert.equal(saveState.get().status, "error");
+  await retrySave();
+  assert.equal((await initial())[0].name, "Unexpected abort");
 
   // A pending autosave scheduled before an explicit save must not overwrite it afterward.
   autosave({ ...editableProject, name: "Older autosave" });
