@@ -64,7 +64,7 @@ import {
   reset,
   save,
   restoreProject,
-  importPhoto,
+  missingKeys,
 } from "./projects";
 import { blankFace, fillFaces, members, reframe, regroup, assign, transfer } from "./triangles";
 import { useHistory } from "./useHistory";
@@ -426,7 +426,7 @@ function Editor({
     row?.scrollIntoView({ block: "nearest", inline: "nearest" });
     restoredFocus.current = null;
   }, [faces]);
-  const { forget, record, undo, redo, canUndo, canRedo, undoToast } = useHistory(
+  const { forget, recover, record, undo, redo, canUndo, canRedo, undoToast } = useHistory(
     p,
     change,
     !printing && !activeModal,
@@ -440,6 +440,12 @@ function Editor({
       restoredFocus.current = next >= 0 ? next : Math.min(pos, restored.length - 1);
     },
   );
+  useEffect(() => {
+    if (uploads.repairs) {
+      recover(uploads.repairs);
+      uploads.setRepairs(null);
+    }
+  }, [uploads.repairs]);
   const actions = { ...uploads, manage: () => show("Project photos") };
   const [deleting, setDeleting] = useState(false);
   async function removePhotos(items: PhotoRef[]) {
@@ -722,7 +728,7 @@ function Editor({
       const created: DecodedPhoto[] = [];
       try {
         for (const file of list.slice(0, limit)) {
-          const imported = await importPhoto([...p.library, ...created], file.name, file);
+          const imported = await uploads.load([...p.library, ...created], file.name, file);
           result.push(imported.photo);
           if (imported.created) created.push(imported.photo);
         }
@@ -762,15 +768,15 @@ function Editor({
     return () => requestPhoto.current?.abort();
   }, [modal]);
   async function resolvePhoto(item: File | LibraryItem | { file: File; name: string }) {
-    if (item instanceof File) return importPhoto(p.library, item.name, item);
+    if (item instanceof File) return uploads.load(p.library, item.name, item);
     if ("source" in item) {
       const linked = item;
       const saved = projectPhotos(p).find(
         (ref) => photoKey(ref) === linked.savedId || (linked.hash && ref.hash === linked.hash),
       );
-      if (saved) item = saved;
+      if (saved && !missingKeys(p).has(photoKey(saved))) item = saved;
     }
-    if ("file" in item) return importPhoto(p.library, item.name, item.file);
+    if ("file" in item) return uploads.load(p.library, item.name, item.file);
     const data = { ...reset, ...referenceOf(item) };
     const photo = "img" in item ? { ...data, img: item.img } : await decode(data);
     return { photo, created: false };

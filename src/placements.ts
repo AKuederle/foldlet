@@ -24,7 +24,7 @@ export function placementsOf(face: Face<Tile | SavedTile>): Placement[] {
       x: t.x + c.x,
       y: t.y + c.y,
       scale: t.zoom / 100,
-      rotation: t.r * 90 * t.flip,
+      rotation: (t.r % 4) * 90 * t.flip,
       mirrored: t.flip === -1,
     };
     const existing = t.group && groups.get(t.group);

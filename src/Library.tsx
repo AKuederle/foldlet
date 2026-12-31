@@ -1,4 +1,3 @@
-import { six } from "./domain";
 import type { PhotoRef, Photo, Tile, Project, WorkspaceProject, Store } from "./domain";
 import type { PhotoFolder, Connect, Listed } from "./sources";
 import type { PreviewRef } from "./thumbnails";
@@ -12,9 +11,16 @@ type Actions = ReturnType<typeof usePhotoUpload> & { manage: () => void };
 import { ConnectFolder, ConnectedFolder } from "./Folder";
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check } from "lucide-react";
-import { referenceOf, importPhoto, imageFiles, projectPhotos, photoKey as key } from "./projects";
+import {
+  discardImports,
+  referenceOf,
+  importPhoto,
+  imageFiles,
+  projectPhotos,
+  photoKey as key,
+} from "./projects";
 import { useQuery } from "@tanstack/react-query";
-import { previewId, previewOptions, folderPreviewOptions } from "./thumbnails";
+import { photoQueries, previewId, previewOptions, folderPreviewOptions } from "./thumbnails";
 import { toast } from "sonner";
 
 export function reportMissing({ name, id }: { name: string; id?: string }) {
@@ -97,6 +103,16 @@ function LocalPhotoPreview({ item }: { item: Local }) {
 
 export function usePhotoUpload(project: WorkspaceProject | undefined, store: Store) {
   const [uploads, setUploads] = useState(0);
+  const [repairs, setRepairs] = useState<Map<string, HTMLImageElement> | null>(null);
+  async function load(...args: Parameters<typeof importPhoto>) {
+    const result = await importPhoto(...args);
+    if (result.repaired) {
+      const id = key(result.photo);
+      void photoQueries.invalidateQueries({ queryKey: ["photo", id] });
+      setRepairs((current) => new Map(current).set(id, result.photo.img));
+    }
+    return result;
+  }
   function upload(list: FileList | File[] | null, target = project) {
     return add(imageFiles(list), target);
   }
@@ -104,46 +120,47 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
     if (!target) return;
     setUploads((n) => n + 1);
     const added: PhotoRef[] = [];
-    const repairedPhotos = new Map<string, HTMLImageElement>();
+    const links = new Map<Listed, PhotoRef>();
+    let restored = false;
     let rejected = 0;
     try {
       if (!images.length) return toast.error("Choose image files to add.");
       for (const image of images) {
         try {
           const file = image instanceof File ? image : image.file;
-          const { photo, created, repaired } = await importPhoto(
+          const { photo, created, repaired } = await load(
             [...target.library, ...added],
             image.name,
             file,
           );
-          if (!(image instanceof File)) image.savedId = key(photo);
+          if (!(image instanceof File)) links.set(image, photo);
           if (created) added.push(referenceOf(photo));
-          if (repaired) repairedPhotos.set(key(photo), photo.img);
+          if (repaired) restored = true;
         } catch {
           rejected++;
         }
       }
-      if (repairedPhotos.size) {
+      // Another placement can finish during a folder import.
+      const superseded: PhotoRef[] = [];
+      if (added.length || links.size) {
         store((all) =>
           all.map((p) => {
-            if (p.id !== target.id || "stored" in p || "loading" in p) return p;
-            const current = p as Project;
-            return {
-              ...current,
-              faces: current.faces.map((face) => ({
-                ...face,
-                tiles: six(
-                  face.tiles.map((t) => {
-                    const img = t.unavailable && repairedPhotos.get(key(t.unavailable));
-                    return img && t.unavailable ? { ...t.unavailable, img } : t;
-                  }),
-                ),
-              })),
-            };
+            if (p.id !== target.id) return p;
+            const byHash = new Map(p.library.filter((t) => t.hash).map((t) => [t.hash, t]));
+            for (const [entry, photo] of links)
+              entry.savedId = key(byHash.get(photo.hash) ?? photo);
+            const fresh = added.filter((item) => {
+              if (!byHash.has(item.hash)) return true;
+              superseded.push(item);
+              return false;
+            });
+            return { ...p, library: [...fresh, ...p.library] };
           }),
         );
-        toast.success("Restored missing photos");
-      } else if (!added.length && !rejected) toast("Already in this project");
+        if (superseded.length) await discardImports(superseded);
+      }
+      if (restored) toast.success("Restored missing photos");
+      else if (!added.length && !rejected) toast("Already in this project");
       if (rejected && !added.length)
         toast.error(
           "Could not add " +
@@ -153,9 +170,6 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
             " photos. Check file formats and storage.",
         );
       if (added.length) {
-        store((all) =>
-          all.map((p) => (p.id === target.id ? { ...p, library: [...added, ...p.library] } : p)),
-        );
         if (rejected)
           toast.warning(
             added.length + " added · " + rejected + " failed. Check file formats and storage.",
@@ -174,7 +188,7 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
     }
   }
 
-  return { busy: uploads > 0, upload, add };
+  return { busy: uploads > 0, upload, add, load, repairs, setRepairs };
 }
 
 export function PhotoActions({

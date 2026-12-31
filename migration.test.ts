@@ -102,6 +102,13 @@ try {
   await page.evaluate(async () => {
     const [p] = JSON.parse(localStorage["fotoflex.workspace"]);
     p.library.unshift({ ...p.library[0], id: "missing" });
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const r = indexedDB.open("fotoflex");
+      r.onsuccess = () => resolve(r.result);
+    });
+    const tx = db.transaction("photos", "readwrite");
+    tx.objectStore("photos").put(new Blob(["unreadable"]), "missing");
+    await new Promise<void>((resolve) => (tx.oncomplete = () => resolve()));
     localStorage["fotoflex.workspace"] = JSON.stringify([p]);
   });
   await page.reload();
@@ -118,8 +125,12 @@ try {
   }, after.library[0].id);
   await page.reload();
   await page.waitForSelector("#hex");
+  await button("Move").tap();
+  await button("Clockwise").tap();
+  await button("Done").tap();
   await page.setInputFiles("#files", file);
   await page.getByText("Restored missing photos").waitFor();
+  await button("Undo").tap();
   assert.deepEqual((await raw())[0], dedup);
   await page.reload();
   await page.waitForSelector("#hex");
@@ -153,6 +164,29 @@ try {
       assert.equal(t.name, v1.name);
       assert(Math.hypot(t.x - v1.x, t.y - v1.y, t.r - v1.r, t.zoom - v1.zoom) < 1e-8);
     }
+  const duplicate = JSON.parse(manifest.toString());
+  duplicate.library.push({ ...duplicate.library[0], name: "renamed.jpg" });
+  duplicate.faces[1].tiles[0].photo = 6;
+  duplicate.faces[1].tiles[0].r = 120000;
+  files["photos/6"] = files["photos/0"];
+  files["project.json"] = strToU8(JSON.stringify(duplicate));
+  files["project.sha256"] = strToU8(
+    createHash("sha256").update(files["project.json"]).digest("hex"),
+  );
+  await page.click(".project");
+  await button("Open project").click();
+  await page.locator('input[accept=".fotoflex"]').setInputFiles({
+    name: "duplicates.fotoflex",
+    mimeType: "application/zip",
+    buffer: Buffer.from(zipSync(files, { level: 0 })),
+  });
+  await page.waitForFunction(() => JSON.parse(localStorage["fotoflex.workspace"]).length === 3);
+  await page.reload();
+  await page.waitForSelector("#hex");
+  const [collapsed] = await savedProjects(page);
+  assert.equal(collapsed.library.length, 6);
+  assert.equal(collapsed.faces[1].tiles[0].id, collapsed.faces[0].tiles[0].id);
+  assert.equal(collapsed.faces[1].tiles[1].name, legacy.faces[1].tiles[1].name);
   await page.evaluate(() => {
     const [p] = JSON.parse(localStorage["fotoflex.workspace"]);
     const placements = p.faces[0].placements;
