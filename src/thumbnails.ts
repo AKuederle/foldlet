@@ -26,7 +26,6 @@ function queue(limit: number) {
   };
 }
 const withDecodeSlot = queue(4);
-const withCloudSlot = queue(4);
 
 async function createThumbnailFromBlob(blob: Blob) {
   if (typeof createImageBitmap === "function") {
@@ -127,10 +126,9 @@ export function folderPreviewOptions(item: Listed) {
     staleTime: Infinity,
     gcTime: Infinity,
     queryFn: () =>
-      ("file" in item ? withDecodeSlot : withCloudSlot)(async () => {
+      withDecodeSlot(async () => {
         signal.throwIfAborted();
-        const blob =
-          "file" in item ? await createThumbnailFromBlob(item.file) : await item.thumbnail(signal);
+        const blob = await createThumbnailFromBlob(item.file);
         signal.throwIfAborted();
         if (!blob.type.startsWith("image/")) throw Error("No preview");
         return URL.createObjectURL(blob);

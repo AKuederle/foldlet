@@ -1,4 +1,3 @@
-import { original } from "./sources";
 import type { PhotoRef, Photo, Tile, Project, WorkspaceProject, Store } from "./domain";
 import type { PhotoFolder, Connect, Listed } from "./sources";
 import type { PreviewRef } from "./thumbnails";
@@ -128,7 +127,7 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
       if (!images.length) return toast.error("Choose image files to add.");
       for (const image of images) {
         try {
-          const file = image instanceof File ? image : await original(image, image.source.signal);
+          const file = image instanceof File ? image : image.file;
           const { photo, created, repaired } = await load(
             [...target.library, ...added],
             image.name,
@@ -141,7 +140,7 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
           rejected++;
         }
       }
-      // Another placement can finish during a folder download.
+      // Another placement can finish during a folder import.
       const superseded: PhotoRef[] = [];
       if (added.length || links.size) {
         store((all) =>

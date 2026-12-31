@@ -19,7 +19,6 @@ import { zipSync } from "fflate";
 import { ProjectCopies } from "./ProjectCopies";
 import { useFolders } from "./Folder";
 import { PhotoPicker } from "./PhotoPicker";
-import { original } from "./sources";
 import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
@@ -768,22 +767,14 @@ function Editor({
     setOpening(false);
     return () => requestPhoto.current?.abort();
   }, [modal]);
-  async function resolvePhoto(
-    item: File | LibraryItem | { file: File; name: string },
-    signal?: AbortSignal,
-  ) {
+  async function resolvePhoto(item: File | LibraryItem | { file: File; name: string }) {
     if (item instanceof File) return uploads.load(p.library, item.name, item);
     if ("source" in item) {
       const linked = item;
       const saved = projectPhotos(p).find(
         (ref) => photoKey(ref) === linked.savedId || (linked.hash && ref.hash === linked.hash),
       );
-      if (!saved || missingKeys(p).has(photoKey(saved))) {
-        const file = await original(item, signal ?? item.source.signal);
-        signal?.throwIfAborted();
-        return uploads.load(p.library, item.name, file);
-      }
-      item = saved;
+      if (saved && !missingKeys(p).has(photoKey(saved))) item = saved;
     }
     if ("file" in item) return uploads.load(p.library, item.name, item.file);
     const data = { ...reset, ...referenceOf(item) };
@@ -796,7 +787,7 @@ function Editor({
     requestPhoto.current = request;
     setOpening(true);
     try {
-      const { photo, created } = await resolvePhoto(item, request.signal);
+      const { photo, created } = await resolvePhoto(item);
       if (
         request.signal.aborted ||
         !dialog.current?.open ||
