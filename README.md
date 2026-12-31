@@ -12,7 +12,7 @@ npm run dev
 ```
 
 - `npm test` runs strict TypeScript checks, then the model, layout and storage tests. Use `npm run typecheck` to check the application, service worker, tests, benchmark and Vite+ config separately from the runtime tests.
-- `npm run build` builds the static site in `dist/` with Vite+. TanStack Router uses hash history for static hosting.
+- `npm run build` builds the static site in `dist/` with Vite+. TanStack Router generates its route tree from `src/routes`. The [GitHub Pages fallback](https://tanstack.com/router/latest/docs/how-to/deploy-to-production#github-pages) copies `index.html` to `404.html` so the router handles deep links directly.
 - [GitHub Actions](.github/workflows/pages.yml) tests and deploys `main` to GitHub Pages.
 
 For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, `node print.test.ts`, and `node thumbnails.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).

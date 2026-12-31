@@ -15,7 +15,8 @@ self.addEventListener("activate", (event) => {
             .filter((key) => key.startsWith("fotoflex-shell-") && key !== cacheName)
             .map((key) => caches.delete(key)),
         ),
-      ),
+      )
+      .then(() => self.clients.claim()),
   );
 });
 self.addEventListener("fetch", (event) => {
@@ -23,8 +24,9 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (request.mode === "navigate") {
+    if (url.origin !== self.location.origin) return;
+    url.pathname = "/index.html";
     url.search = "";
-    if (url.href === self.registration.scope) url.pathname += "index.html";
   }
   if (!shell.includes(url.href)) return;
   event.respondWith(

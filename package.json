@@ -4,6 +4,7 @@
   "description": "",
   "scripts": {
     "build": "vp build",
+    "postbuild": "node -e \"require('node:fs').copyFileSync('dist/index.html','dist/404.html')\"",
     "dev": "vp dev",
     "preview": "vp preview",
     "test": "npm run typecheck && node check.ts",
@@ -36,6 +37,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@tanstack/router-plugin": "^1.170.3",
     "@types/gapi": "^0.0.47",
     "@types/google.accounts": "^0.0.18",
     "@types/google.picker": "^0.0.52",

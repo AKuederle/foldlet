@@ -44,6 +44,7 @@ try {
     if (library) assert(await library.evaluate((el) => el.isConnected));
     assert.equal(await p.locator("nav a[aria-current=page]").innerText(), "3D preview");
     const previewUrl = p.url();
+    assert.equal(previewUrl, new URL("/preview", url).href);
     await p.getByRole("link", { name: "Design" }).click();
     await p.click('[aria-label="Edit photo"]');
     await p.locator("#zoom").fill("183");
@@ -59,6 +60,7 @@ try {
     await p.waitForSelector(".preview canvas");
     await p.getByRole("link", { name: "Print", exact: true }).click();
     await p.waitForSelector("#layout canvas");
+    assert.equal(new URL(p.url()).pathname, "/print");
     const diameter = (label: string) => p.getByRole("radio", { name: label, exact: true });
     const paper = p.locator("#layout-format");
     assert(await diameter("20 cm").isChecked());
@@ -192,13 +194,128 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   }
+  // Emulate Pages without Vite's SPA fallback or a previously installed service worker.
+  const direct = await browser.newPage({ serviceWorkers: "block" });
+  direct.setDefaultTimeout(5000);
+  await direct.goto(url);
+  await direct.getByRole("button", { name: "Open example" }).click();
+  await direct.waitForSelector("#hex");
+  await direct.route(/\/(preview|print)(\?|$)/, (route) =>
+    route.fulfill({ status: 404, path: "dist/404.html", contentType: "text/html" }),
+  );
+  for (const [path, selector] of [
+    ["preview", ".preview canvas"],
+    ["print", "#layout canvas"],
+  ]) {
+    const target = new URL("/" + path + "?ref=a%26b&mode=test#section", url).href;
+    await direct.goto(target, { waitUntil: "commit" });
+    await direct.waitForSelector(selector);
+    assert.equal(direct.url(), target);
+    await direct.reload({ waitUntil: "commit" });
+    await direct.waitForSelector(selector);
+    assert.equal(direct.url(), target);
+  }
+  await direct.goBack();
+  await direct.waitForSelector(".preview canvas");
+  await direct.close();
+
+  // Validated search params, unknown-path redirects, and root loader error recovery.
+  const searchContext = await browser.newContext({ viewport: { width: 1024, height: 812 } });
+  const searchPage = await searchContext.newPage();
+  searchPage.setDefaultTimeout(5000);
+  const searchErrors: Error[] = [];
+  searchPage.on("pageerror", (error) => searchErrors.push(error));
+  await searchPage.goto(new URL("/unknown/deep", url).href);
+  await searchPage.getByRole("button", { name: "Open example" }).waitFor();
+  assert.equal(new URL(searchPage.url()).pathname, "/");
+  await searchPage.getByRole("button", { name: "Open example" }).click();
+  await searchPage.waitForSelector("#hex");
+  await searchPage.goto(new URL("/does/not/exist", url).href);
+  await searchPage.waitForSelector("#hex");
+  assert.equal(new URL(searchPage.url()).pathname, "/");
+
+  await searchPage.getByRole("link", { name: "Print", exact: true }).click();
+  await searchPage.waitForSelector("#layout canvas");
+  assert.equal(new URL(searchPage.url()).search, "");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 1 of 3");
+  await searchPage.locator(".space").getByRole("button", { name: "Next print" }).click();
+  assert.equal(new URL(searchPage.url()).search, "?page=2");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 2 of 3");
+  await searchPage.reload();
+  await searchPage.waitForSelector("#layout canvas");
+  assert.equal(new URL(searchPage.url()).search, "?page=2");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 2 of 3");
+
+  // Assembly guide search param composes with /print?page=2 across refresh and Back/Forward.
+  await searchPage.click("#help");
+  await searchPage.waitForSelector("#diagram canvas");
+  assert.equal(new URL(searchPage.url()).search, "?page=2&guide=true");
+  await searchPage.reload();
+  await searchPage.waitForSelector("#diagram canvas");
+  assert.equal(new URL(searchPage.url()).search, "?page=2&guide=true");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 2 of 3");
+  await searchPage.goBack();
+  await searchPage.locator("dialog[open]").waitFor({ state: "hidden" });
+  assert.equal(new URL(searchPage.url()).search, "?page=2");
+  await searchPage.goForward();
+  await searchPage.waitForSelector("#diagram canvas");
+  assert.equal(new URL(searchPage.url()).search, "?page=2&guide=true");
+  await searchPage.click('[title="Close"]');
+  await searchPage.locator("dialog[open]").waitFor({ state: "hidden" });
+  assert.equal(new URL(searchPage.url()).search, "?page=2");
+
+  // Returning to page 1 strips default search params and keeps Back/Forward working.
+  await searchPage.locator(".space").getByRole("button", { name: "Previous print" }).click();
+  assert.equal(new URL(searchPage.url()).search, "");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 1 of 3");
+  await searchPage.goBack();
+  assert.equal(new URL(searchPage.url()).search, "?page=2");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 2 of 3");
+  await searchPage.goForward();
+  assert.equal(new URL(searchPage.url()).search, "");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 1 of 3");
+
+  // Malformed and out-of-range search params degrade safely.
+  await searchPage.goto(new URL("/print?page=nope&guide=invalid", url).href);
+  await searchPage.waitForSelector("#layout canvas");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 1 of 3");
+  assert.equal(await searchPage.locator("dialog[open]").count(), 0);
+  await searchPage.goto(new URL("/print?page=99", url).href);
+  await searchPage.waitForSelector("#layout canvas");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 3 of 3");
+
+  await searchPage.getByRole("radio", { name: "Folding" }).click();
+  await searchPage.waitForURL(new URL("/print", url).href);
+  assert.match(await searchPage.locator(".space .pagePicker span").innerText(), /^Print 1 of /);
+
+  // Root loader errors surface errorComponent and recover via router.invalidate().
+  await searchPage.evaluate(() => {
+    localStorage.setItem("fotoflex.workspace", "{broken");
+  });
+  await searchPage.goto(url);
+  await searchPage.getByRole("alert").waitFor();
+  await searchPage.evaluate(() => {
+    localStorage.removeItem("fotoflex.workspace");
+  });
+  await searchPage.getByRole("button", { name: "Retry" }).click();
+  await searchPage.getByRole("button", { name: "Open example" }).waitFor();
+  assert.deepEqual(searchErrors, []);
+  await searchContext.close();
+
   const six = await browser.newPage({ viewport: { width: 360, height: 800 } });
   await six.goto(url);
   await six.getByRole("button", { name: "Start blank" }).click();
   await six.getByText("Hexa-hexaflexagon", { exact: true }).click();
   await six.getByRole("button", { name: "Continue" }).click();
   await six.getByRole("button", { name: "Create project" }).click();
+  await six.waitForSelector("#hex");
+  await six.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const stage = await six.locator("#stage").elementHandle();
+  assert(stage);
+  await six.context().setOffline(true);
   await six.getByRole("link", { name: "Print", exact: true }).click();
+  await six.waitForSelector("#layout canvas");
+  assert(await stage.evaluate((el) => el.isConnected));
   assert.equal(await six.locator("#size-details strong").innerText(), "5 prints");
   await six.getByRole("radio", { name: "Folding" }).click();
   assert(await six.locator("#go").isDisabled());
@@ -206,6 +323,22 @@ try {
   await six.waitForSelector("#layout canvas");
   assert(await six.getByRole("radio", { name: "20 cm" }).isChecked());
   assert(await six.locator("#go").isEnabled());
+  const format = await six.locator("#layout-format").inputValue();
+  await six.waitForFunction(
+    (value) => JSON.parse(localStorage["fotoflex.workspace"])[0].format === Number(value),
+    format,
+  );
+
+  for (const [path, selector] of [
+    ["/print", "#layout canvas"],
+    ["/preview", ".preview canvas"],
+  ]) {
+    await six.goto(new URL(path, url).href);
+    await six.waitForSelector(selector);
+    await six.reload();
+    await six.waitForSelector(selector);
+    assert.equal(new URL(six.url()).pathname, path);
+  }
 } finally {
   await browser.close();
 }

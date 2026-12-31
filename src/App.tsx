@@ -21,13 +21,9 @@ import { ConnectFolder, ConnectedFolder } from "./Folder";
 import { original } from "./sources";
 import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
 import {
-  createHashHistory,
-  createRouter,
-  RouterProvider,
-  createRootRoute,
-  createRoute,
+  getRouteApi,
+  linkOptions,
   useNavigate,
   Link,
   Outlet,
@@ -38,7 +34,6 @@ import {
   Printer,
   ImagePlus,
   LockKeyhole,
-  Pencil,
   Box,
   ChevronLeft,
   ChevronRight,
@@ -46,11 +41,9 @@ import {
   X,
   Plus,
   Folder,
-  ImageUp,
   Undo2,
   Redo2,
   Hexagon,
-  ArrowLeftRight,
   Ellipsis,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -62,9 +55,7 @@ import {
   usePhotoUpload,
   reportMissing,
 } from "./Library";
-import { createAtom, useAtom } from "@tanstack/react-store";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { photoQueries } from "./thumbnails";
+import { useAtom } from "@tanstack/react-store";
 import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
@@ -75,7 +66,6 @@ import {
   clearPhotos,
   decode,
   discardImports,
-  initial,
   blockedMessage,
   storageBlocked,
   WorkspaceConflict,
@@ -86,7 +76,6 @@ import {
 import {
   blankFace,
   fillFaces,
-  allTiles,
   exchange,
   members,
   reframe,
@@ -96,7 +85,6 @@ import {
 } from "./triangles";
 import { useHistory } from "./useHistory";
 import { draw, wedgeAt } from "./render";
-import { PrintSize } from "./PrintSize";
 import {
   instructions,
   joinDiagram,
@@ -114,7 +102,6 @@ import { formats, sheet, finishedSize } from "./print";
 import { design } from "./model";
 import { FaceOrder } from "./FaceOrder";
 import { arrayMove } from "@dnd-kit/sortable";
-import { Preview } from "./Preview";
 import { Setup } from "./Setup";
 import "./style.css";
 import "./design-polish.css";
@@ -146,7 +133,7 @@ type ViewState = {
   download: () => Promise<void>;
 };
 const Workspace = React.createContext<ViewState | null>(null);
-function useWorkspace() {
+export function useWorkspace() {
   const context = React.useContext(Workspace);
   if (!context) throw Error("Missing editor");
   return context;
@@ -155,7 +142,7 @@ function editable(project: WorkspaceProject): project is Project {
   return project.faces.every((face) => face.tiles.every((t) => t.empty || "img" in t));
 }
 
-function Opening() {
+export function Opening() {
   const [blocked] = useAtom(storageBlocked);
   return (
     <div className="loading" role="status">
@@ -164,57 +151,30 @@ function Opening() {
   );
 }
 
-if (import.meta.env.PROD && "serviceWorker" in navigator)
-  navigator.serviceWorker
-    .register("./sw.js")
-    .catch(() => toast.warning("Offline startup unavailable."));
-
-const root = createRootRoute({
-  component: App,
-  notFoundComponent: DesignView,
-  pendingComponent: Opening,
-  pendingMs: 150,
-  staleTime: Infinity,
-  async loader() {
-    const projects: WorkspaceProject[] = initial();
-    const missing: PhotoRef[] = [];
-    if (projects.length)
-      projects[0] = {
-        ...projects[0],
-        faces: await restoreFaces(projects[0].faces, (item) => missing.push(referenceOf(item))),
-      };
-    // Keep a single editable workspace across all child routes.
-    // The atom closes over its initial value, so seed large images after creation.
-    const workspace = createAtom<WorkspaceProject[]>([]);
-    workspace.set(projects);
-    return { workspace, missing };
+const views = linkOptions([
+  {
+    to: "/",
+    label: "Design",
+    Icon: Hexagon,
+    activeOptions: { exact: true, includeSearch: false },
+    resetScroll: false,
   },
-});
-const views = [
-  { path: "/", label: "Design", Icon: Hexagon, component: DesignView },
-  { path: "/preview", label: "3D preview", Icon: Box, component: PreviewView },
-  { path: "/print", label: "Print", Icon: Printer, component: PrintView },
-] as const;
-declare module "@tanstack/react-router" {
-  interface Register {
-    router: typeof router;
-  }
-}
-const router = createRouter({
-  history: createHashHistory(),
-  routeTree: root.addChildren(
-    views.map(({ path, component }) =>
-      createRoute({ getParentRoute: () => root, path, component }),
-    ),
-  ),
-});
-createRoot(document.getElementById("root")!).render(
-  <QueryClientProvider client={photoQueries}>
-    <RouterProvider router={router} />
-  </QueryClientProvider>,
-);
-
-const Photo = React.memo(function Photo({
+  {
+    to: "/preview",
+    label: "3D preview",
+    Icon: Box,
+    activeOptions: { exact: true, includeSearch: false },
+    resetScroll: false,
+  },
+  {
+    to: "/print",
+    label: "Print",
+    Icon: Printer,
+    activeOptions: { exact: true, includeSearch: false },
+    resetScroll: false,
+  },
+]);
+export const Photo = React.memo(function Photo({
   face,
   thumb = false,
   wedge,
@@ -241,10 +201,24 @@ const Photo = React.memo(function Photo({
   }, [face, thumb, wedge, highlightKey, selecting, canvasWidth, canvasHeight]);
   return <canvas ref={ref} width={canvasWidth} height={canvasHeight} {...props} />;
 });
-function Page({ p, model, guide = false }: { p: Project; model: Model; guide?: boolean }) {
+export function Page({
+  p,
+  model,
+  guide = false,
+  page: controlledPage,
+  onPageChange,
+}: {
+  p: Project;
+  model: Model;
+  guide?: boolean;
+  page?: number;
+  onPageChange?: (page: number) => void;
+}) {
   const count = finishedSize(p).pages.length;
   const [selected, select] = useState(0);
-  const page = Math.max(0, Math.min(selected, count - 1));
+  const current = controlledPage ?? selected;
+  const setPage = onPageChange ?? select;
+  const page = Math.max(0, Math.min(current, count - 1));
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const canvas = sheet(p, model, 140, guide, page);
@@ -255,7 +229,11 @@ function Page({ p, model, guide = false }: { p: Project; model: Model; guide?: b
       <div ref={ref} id={guide ? "diagram" : "layout"} />
       {count > 1 && (
         <div className="pagePicker">
-          <button aria-label="Previous print" disabled={!page} onClick={() => select(page - 1)}>
+          <button
+            aria-label="Previous print"
+            disabled={!page}
+            onClick={() => setPage(page - 1)}
+          >
             <ChevronLeft />
           </button>
           <span aria-live="polite">
@@ -264,7 +242,7 @@ function Page({ p, model, guide = false }: { p: Project; model: Model; guide?: b
           <button
             aria-label="Next print"
             disabled={page === count - 1}
-            onClick={() => select(page + 1)}
+            onClick={() => setPage(page + 1)}
           >
             <ChevronRight />
           </button>
@@ -296,9 +274,11 @@ function Brand() {
     </div>
   );
 }
-function App() {
-  const { workspace, missing } = root.useLoaderData();
-  const [projects, store] = useAtom<WorkspaceProject[]>(workspace);
+const rootApi = getRouteApi("__root__");
+export function App() {
+  const { workspace } = rootApi.useRouteContext();
+  const { missing } = rootApi.useLoaderData();
+  const [projects, store] = useAtom(workspace);
   useEffect(() => {
     missing.forEach(reportMissing);
   }, [missing]);
@@ -375,7 +355,8 @@ function Editor({
   restore: Restore;
 }) {
   const navigate = useNavigate(),
-    view = useMatches().at(-1)!.routeId,
+    view = useMatches({ select: (matches) => matches.at(-1)?.routeId }),
+    guide = rootApi.useSearch({ select: (search) => search.guide }),
     printing = view === "/print";
   const [modal, show] = useState<
       | ""
@@ -385,8 +366,8 @@ function Editor({
       | "Projects"
       | "New project"
       | "Face options"
-      | "Assembly guide"
     >(""),
+    activeModal = modal || (guide ? "Assembly guide" : ""),
     [pending, setPending] = useState<Swap | null>(null),
     [selection, setSelection] = useState<number[] | null>(null),
     [draft, setDraft] = useState<{
@@ -460,7 +441,7 @@ function Editor({
   const { forget, record, undo, redo, canUndo, canRedo, undoToast } = useHistory(
     p,
     change,
-    !printing && !modal,
+    !printing && !activeModal,
     (restored) => {
       setSelection(null);
       const row = document.activeElement?.closest("#rows .row");
@@ -509,18 +490,18 @@ function Editor({
   useEffect(() => {
     if (!pending && !selection) return;
     function cancel(e: KeyboardEvent) {
-      if (e.key === "Escape" && !modal) {
+      if (e.key === "Escape" && !activeModal) {
         setPending(null);
         setSelection(null);
       }
     }
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
-  }, [pending, selection, modal]);
+  }, [pending, selection, activeModal]);
   useEffect(() => {
     setPending(null);
     setHover(null);
-  }, [view, n, p.id, modal]);
+  }, [view, n, p.id, activeModal]);
   useLayoutEffect(() => {
     if (!pending) return;
     const source = faces[pending.index];
@@ -605,7 +586,7 @@ function Editor({
     clearTimeout(hold.current?.timer);
     hold.current = null;
   }
-  useEffect(() => cancelHold, [view, modal, index, p.id]);
+  useEffect(() => cancelHold, [view, activeModal, index, p.id]);
   function tileControls(i?: number): React.DOMAttributes<HTMLElement> {
     return {
       ...desktopEvents(i),
@@ -661,18 +642,18 @@ function Editor({
     }
     return null;
   }
-  const actionsNow = { p, record, modal, undo, cancelDraft, view, undoToast };
+  const actionsNow = { p, record, modal: activeModal, undo, cancelDraft, view, undoToast };
   const latest = useRef(actionsNow);
   latest.current = actionsNow;
   // Native modal dialogs make every element outside them inert. Move the
   // shared toast host without remounting Sonner or losing pending actions.
   const [toastHost] = useState(() => document.createElement("div"));
   useLayoutEffect(() => {
-    const target = photoDialog.current ?? (modal ? dialog.current : document.body);
+    const target = photoDialog.current ?? (activeModal ? dialog.current : document.body);
     toastHost.style.position = "fixed";
     target!.appendChild(toastHost);
     return () => toastHost.remove();
-  }, [modal, toastHost]);
+  }, [activeModal, toastHost]);
   useEffect(() => {
     const known = new Set(p.library.map((t) => t.id));
     const added = [];
@@ -684,13 +665,14 @@ function Editor({
     if (added.length) change({ library: [...added, ...p.library] });
   }, [faces]);
   useEffect(() => {
-    if (modal && modal !== "photo") dialog.current!.showModal();
-    else dialog.current?.close();
-  }, [modal]);
+    if (activeModal && activeModal !== "photo") {
+      if (!dialog.current!.open) dialog.current!.showModal();
+    } else dialog.current?.close();
+  }, [activeModal]);
   useEffect(() => {
-    if (modal === "Face options" && !document.activeElement?.closest(".faceScroll"))
+    if (activeModal === "Face options" && !document.activeElement?.closest(".faceScroll"))
       dialog.current!.querySelector("[data-current=true]")?.scrollIntoView({ block: "nearest" });
-  }, [modal, faces.length]);
+  }, [activeModal, faces.length]);
   useEffect(() => {
     function prepare() {
       const [, w, h] = formats[format];
@@ -727,6 +709,11 @@ function Editor({
       };
   }, [undoToast]);
 
+  function closeModal() {
+    if (modal) show("");
+    else if (guide)
+      navigate({ to: ".", search: (prev) => ({ ...prev, guide: false }), resetScroll: false });
+  }
   function showDesign() {
     if (view !== "/") navigate({ to: "/" });
     if (matchMedia("(max-width:680px)").matches) window.scrollTo(0, 0);
@@ -999,7 +986,13 @@ function Editor({
             </button>
           </div>
         )}
-        <button id="help" aria-label="Assembly guide" onClick={() => show("Assembly guide")}>
+        <button
+          id="help"
+          aria-label="Assembly guide"
+          onClick={() =>
+            navigate({ to: ".", search: (prev) => ({ ...prev, guide: true }), resetScroll: false })
+          }
+        >
           <BookOpen />
           Assembly guide
         </button>
@@ -1103,13 +1096,8 @@ function Editor({
         </aside>
         <section id="stage" data-workspace={!printing}>
           <nav aria-label="Workspace">
-            {views.map(({ path, label, Icon }) => (
-              <Link
-                key={path}
-                to={path}
-                activeOptions={{ exact: true, includeSearch: false }}
-                resetScroll={false}
-              >
+            {views.map(({ label, Icon, ...link }) => (
+              <Link key={link.to} {...link}>
                 <Icon />
                 {label}
               </Link>
@@ -1184,13 +1172,17 @@ function Editor({
       )}
       <dialog
         className={
-          modal === "Select photo" ? "sourcePicker" : modal === "Face options" ? "faceSheet" : ""
+          activeModal === "Select photo"
+            ? "sourcePicker"
+            : activeModal === "Face options"
+              ? "faceSheet"
+              : ""
         }
         ref={dialog}
-        onCancel={(e) => (deleting ? e.preventDefault() : show(""))}
-        aria-label={modal}
+        onCancel={(e) => (deleting ? e.preventDefault() : closeModal())}
+        aria-label={activeModal}
       >
-        {modal === "New project" ? (
+        {activeModal === "New project" ? (
           <Setup
             cancel={() => show("Projects")}
             start={(...args) => {
@@ -1201,8 +1193,8 @@ function Editor({
           />
         ) : (
           <div className="between">
-            <h2>{modal === "Face options" ? "Edit faces" : modal}</h2>
-            <button title="Close" disabled={deleting} onClick={() => show("")}>
+            <h2>{activeModal === "Face options" ? "Edit faces" : activeModal}</h2>
+            <button title="Close" disabled={deleting} onClick={closeModal}>
               <X />
             </button>
           </div>
@@ -1372,193 +1364,20 @@ function Editor({
               )}
             </ProjectPhotos>
           )}
-          {modal === "Assembly guide" && <AssemblyGuide p={p} model={model} fits={size.fits} />}
+          {activeModal === "Assembly guide" && (
+            <AssemblyGuide p={p} model={model} fits={size.fits} />
+          )}
         </div>
       </dialog>
       <div ref={paper} id="paper" />
       {createPortal(
         <Toaster
           theme="light"
-          mobileOffset={{ top: !modal ? 126 : modal === "Face options" ? 8 : 72 }}
+          mobileOffset={{ top: !activeModal ? 126 : activeModal === "Face options" ? 8 : 72 }}
         />,
         toastHost,
       )}
     </>
-  );
-}
-function DesignView() {
-  const {
-    p,
-    desktop,
-    face,
-    hover,
-    selection,
-    active,
-    tileControls,
-    swapFrom,
-    setPending,
-    f,
-    openEditor,
-    updateFace,
-    tile,
-    choose,
-    setSelection,
-    canGroup,
-    groupSelection,
-  } = useWorkspace();
-  const { index, n } = p;
-  return (
-    <div className="space">
-      <div className="editor">
-        <div className="cropArea">
-          <div id="object">
-            <Photo
-              id="hex"
-              {...tileControls()}
-              face={face}
-              width={desktop ? 1600 : 960}
-              height={desktop ? 1386 : 832}
-              highlight={
-                hover == null || selection?.includes(hover)
-                  ? (selection ?? active)
-                  : members(face, hover)
-              }
-              selecting={!!selection}
-              aria-label="Select a triangle. Hold or Shift-click for multiple selection."
-            />
-          </div>
-          {!selection && (
-            <div className="floating glass">
-              {swapFrom ? (
-                <>
-                  <strong role="status">Tap a destination triangle</strong>
-                  <button onClick={() => setPending(null)}>
-                    <X />
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <>
-                  <strong>{faceName(index)}</strong>
-                  {!f.empty && (
-                    <button onClick={openEditor} title="Edit photo" aria-label="Edit photo">
-                      <Pencil /> Edit
-                    </button>
-                  )}
-                  {active.length > 1 ? (
-                    <button
-                      onClick={() =>
-                        updateFace({
-                          ...face,
-                          tiles: six(
-                            face.tiles.map((t, i) =>
-                              active.includes(i) ? { ...t, group: undefined } : t,
-                            ),
-                          ),
-                        })
-                      }
-                    >
-                      Ungroup
-                    </button>
-                  ) : (
-                    !f.empty && (
-                      <button
-                        onClick={() =>
-                          setPending({ index, tile, id: p.id, photo: face.tiles[tile] })
-                        }
-                      >
-                        <ArrowLeftRight />
-                        Swap
-                      </button>
-                    )
-                  )}
-                  <button onClick={() => choose(active)}>
-                    {f.empty ? <ImagePlus /> : <ImageUp />}
-                    {f.empty ? "Select photo" : "Replace"}
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-        {selection && (
-          <div className="multiBar">
-            <button aria-label="Cancel selection" onClick={() => setSelection(null)}>
-              <X />
-            </button>
-            <strong aria-live="polite">{selection.length}/6</strong>
-            <button
-              onClick={() =>
-                setSelection(
-                  selection.length === 6
-                    ? []
-                    : [...selection, ...allTiles.filter((i) => !selection.includes(i))],
-                )
-              }
-            >
-              {selection.length === 6 ? "Deselect all" : "Select all"}
-            </button>
-            {canGroup && <button onClick={groupSelection}>Group</button>}
-            <button
-              className="primary"
-              disabled={!selection.length}
-              onClick={() => choose(selection)}
-            >
-              <ImagePlus />
-              Select photo
-            </button>
-          </div>
-        )}
-        <div className="tiles" aria-label="Triangles" role="group">
-          {face.tiles.map((_, i) => {
-            const ids = members(face, i);
-            if (i !== ids[0]) return null;
-            return (
-              <div key={i} className={ids.length > 1 ? "tileGroup" : "tileSingle"}>
-                {ids.map((j) => (
-                  <button
-                    key={j}
-                    title={"Triangle " + (j + 1)}
-                    aria-label={"Triangle " + (j + 1)}
-                    aria-pressed={(selection ?? active).includes(j)}
-                    data-tile={j}
-                    {...tileControls(j)}
-                  >
-                    {face.tiles[j].empty ? (
-                      <Plus />
-                    ) : (
-                      <Photo face={face.tiles[j]} thumb wedge={j} />
-                    )}
-                    <span>{j + 1}</span>
-                  </button>
-                ))}
-              </div>
-            );
-          })}
-        </div>
-        {!selection && (
-          <span id="hint">
-            {index >= n
-              ? "Inactive face · Excluded from preview and print"
-              : desktop
-                ? "Shift-click to select multiple · Double-click to edit"
-                : "Hold a triangle to select multiple"}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-function PreviewView() {
-  const { p, model } = useWorkspace();
-  const { faces, n, index } = p;
-  return (
-    <Preview
-      key={p.id + n + ":" + index}
-      model={model}
-      faces={faces}
-      index={index < n ? index : 0}
-    />
   );
 }
 function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boolean }) {
@@ -1665,7 +1484,7 @@ function AssemblyGuide({ p, model, fits }: { p: Project; model: Model; fits: boo
   );
 }
 
-function AssemblyDownload({ p, model }: { p: Project; model: Model }) {
+export function AssemblyDownload({ p, model }: { p: Project; model: Model }) {
   const [busy, setBusy] = useState(false);
   async function download() {
     setBusy(true);
@@ -1683,44 +1502,5 @@ function AssemblyDownload({ p, model }: { p: Project; model: Model }) {
       <Download />
       {busy ? "Preparing guide…" : "Assembly guide (A4 PDF)"}
     </button>
-  );
-}
-function PrintView() {
-  const { p, model, size, change, download } = useWorkspace();
-  const { format } = p;
-  return (
-    <>
-      <div className="space">
-        {size.fits ? (
-          <Page key={p.printStyle} p={p} model={model} />
-        ) : (
-          <div className="invalidSize">
-            {size.value > size.max
-              ? p.printStyle === "taping"
-                ? "This paper is too small for a triangle and its ruler marks."
-                : "This paper is too small for a full strip."
-              : "Enter a positive diameter."}
-          </div>
-        )}
-      </div>
-      <div id="footer">
-        <PrintSize key={p.id} project={p} change={change} />
-        <div className="printActions">
-          <button id="go" className="primary" disabled={!size.fits} onClick={() => window.print()}>
-            <Printer /> Print / Save PDF
-          </button>
-          <button id="download" disabled={!size.fits} onClick={download}>
-            <Download />
-            {size.pages.length > 1 ? "JPEGs (ZIP)" : "JPEG"}
-          </button>
-        </div>
-        {size.fits && <AssemblyDownload p={p} model={model} />}
-        <small>
-          {formats[format][4]
-            ? "At dm, order the matching JPEG size without cropping."
-            : "Print one-sided at 100%. Turn off cropping, headers and footers."}
-        </small>
-      </div>
-    </>
   );
 }
