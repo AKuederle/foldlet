@@ -617,6 +617,7 @@ for (const n of [3, 4, 6] as const) {
 Reflect.deleteProperty(globalThis, "document");
 
 // Local files with identical metadata still need independent previews.
+import { scanFolder, source, type PhotoEntry } from "./src/sources.ts";
 import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
 {
   const a = new File(["a"], "same.jpg"),
@@ -650,6 +651,45 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
     const expired = await photoQueries.fetchQuery({ ...previewOptions({ file: a }), gcTime: 0 });
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.deepEqual(revoked, [first, other, expired]);
+    // Reject oversized trees before previews. Slow cloud previews must not stall device files.
+    const gate = Promise.withResolvers<Blob>();
+    let previews = 0;
+    const tree = (count: number) =>
+      source<PhotoEntry>("Test", { key: "", name: "Photos" }, ({ key }) => {
+        if (key === "private") throw Error("Access denied");
+        const entries = Array.from({ length: key ? count - 50 : 50 }, (_, i) => ({
+          key: key + "/" + i,
+          name: i + ".jpg",
+          type: "image/jpeg",
+          thumbnail: async () => {
+            previews++;
+            return gate.promise;
+          },
+          download: async () => {
+            throw Error("Unexpected original download");
+          },
+        }));
+        return key
+          ? entries
+          : [
+              ...entries,
+              { folder: true, key: "private", name: "Private" },
+              { folder: true, key: "child", name: "Trip" },
+            ];
+      });
+    const signal = new AbortController().signal;
+    await assert.rejects(scanFolder(tree(101), signal), /dedicated folder/);
+    assert.equal(previews, 0);
+    const folder = await scanFolder(tree(100), signal);
+    assert.equal(folder.photos.length, 100);
+    assert(folder.unreadable);
+    assert.equal(folder.photos[50].label, "Trip/0.jpg");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(previews, 4);
+    await load(a);
+    evictFiles([a]);
+    folder.disconnect();
+    gate.resolve(new Blob(["mock"], { type: "image/jpeg" }));
     const pending = load(b);
     evictFiles([b]);
     await assert.rejects(pending, /CancelledError/);

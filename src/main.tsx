@@ -795,14 +795,24 @@ function Editor({
       toast.error("Could not save the image. Check the file format and browser storage.");
     }
   }
-  async function pickPhoto(item: File | Listed, control: HTMLInputElement | HTMLButtonElement) {
-    control.disabled = true;
+  const [opening, setOpening] = useState(false);
+  const requestPhoto = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    if (modal !== "Select photo") return;
+    setOpening(false);
+    return () => requestPhoto.current?.abort();
+  }, [modal]);
+  async function pickPhoto(item: File | Listed) {
+    const request = new AbortController();
+    requestPhoto.current?.abort();
+    requestPhoto.current = request;
+    setOpening(true);
     try {
-      const file = item instanceof File ? item : await original(item, item.source.signal);
-      if (!control.isConnected) return;
+      const file = item instanceof File ? item : await original(item, request.signal);
+      if (request.signal.aborted) return;
       const photo = await decode({ ...reset, id: crypto.randomUUID(), name: file.name }, file);
       if (
-        !control.isConnected ||
+        request.signal.aborted ||
         !dialog.current?.open ||
         latest.current.modal !== "Select photo" ||
         draftImport.current
@@ -814,9 +824,9 @@ function Editor({
       setDraft({ photo });
       show("photo");
     } catch {
-      if (control.isConnected) toast.error("Could not open this photo. Try another image.");
+      if (!request.signal.aborted) toast.error("Could not open this photo. Try another image.");
     } finally {
-      control.disabled = false;
+      if (!request.signal.aborted) setOpening(false);
     }
   }
   async function place(item: LibraryItem | { file: File; name: string }, target?: number | null) {
@@ -1182,7 +1192,8 @@ function Editor({
             </button>
           </div>
         )}
-        <div id="body">
+        {modal === "Select photo" && opening && <p role="status">Opening photo…</p>}
+        <div id="body" inert={modal === "Select photo" && opening}>
           {modal === "Select photo" && (
             <>
               <p>
@@ -1203,7 +1214,7 @@ function Editor({
                     if (!file) return;
                     const input = e.target;
                     input.value = "";
-                    await pickPhoto(file, input);
+                    await pickPhoto(file);
                   }}
                 />
               </label>
@@ -1214,8 +1225,9 @@ function Editor({
                     {folder.photos.map((item) => (
                       <button
                         key={item.key}
-                        aria-label={"Use " + item.name}
-                        onClick={(e) => pickPhoto(item, e.currentTarget)}
+                        aria-label={"Use " + item.label}
+                        title={item.label}
+                        onClick={() => pickPhoto(item)}
                       >
                         <Thumbnail item={item} />
                       </button>

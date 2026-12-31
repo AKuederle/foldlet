@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { decode, imageFiles, projectPhotos, photoKey as key, usesPhoto } from "./projects";
 import { useQuery } from "@tanstack/react-query";
-import { previewId, previewOptions, cloudPreviewOptions } from "./thumbnails";
+import { previewId, previewOptions, folderPreviewOptions } from "./thumbnails";
 import { toast } from "sonner";
 
 export function reportMissing({ name, id }: { name: string; id?: string }) {
@@ -42,7 +42,7 @@ function usePreview(item: PreviewRef & { name: string }, full: boolean, enabled 
 }
 
 export function Thumbnail({ item }: { item: LibraryItem | { file: File; name: string } }) {
-  if ("download" in item) return <CloudThumbnail key={item.source.id} item={item} />;
+  if ("source" in item) return <FolderThumbnail key={item.source.id} item={item} />;
   if (!local(item))
     return (
       <img
@@ -76,19 +76,13 @@ function useVisible(enabled = false) {
   return [placeholder, visible] as const;
 }
 
-function CloudThumbnail({ item }: { item: Extract<Listed, { download: unknown }> }) {
-  const { data } = useQuery(cloudPreviewOptions(item));
-  const [src, set] = useState("");
-  useEffect(() => {
-    if (!data) return;
-    const url = URL.createObjectURL(data);
-    set(url);
-    return () => URL.revokeObjectURL(url);
-  }, [data]);
-  return src ? (
-    <img draggable={false} src={src} alt={item.name} onError={() => set("")} />
+function FolderThumbnail({ item }: { item: Listed }) {
+  const { data: src } = useQuery(folderPreviewOptions(item));
+  const [failed, fail] = useState(false);
+  return src && !failed ? (
+    <img draggable={false} src={src} alt={item.label} onError={() => fail(true)} />
   ) : (
-    <b className="fileLabel">{item.name}</b>
+    <b className="fileLabel">{item.label}</b>
   );
 }
 
@@ -422,8 +416,8 @@ export function Library({
           return (
             <button
               key={"source" in item ? item.key : key(item)}
-              title={item.name}
-              aria-label={"Place " + item.name}
+              title={"source" in item ? item.label : item.name}
+              aria-label={"Place " + ("source" in item ? item.label : item.name)}
               aria-pressed={chosen}
               draggable
               onDragStart={(e) => {

@@ -13,7 +13,6 @@ export type RemotePhoto = FileEntry & {
 };
 export type PhotoEntry = RemotePhoto | (FileEntry & { file: File });
 type Capabilities<T extends FileEntry> = {
-  cleanup?: () => void;
   choose?: (signal: AbortSignal, key: string) => Promise<Source<T>>;
 };
 export type Source<T extends FileEntry = PhotoEntry> = Capabilities<T> & {
@@ -24,11 +23,11 @@ export type Source<T extends FileEntry = PhotoEntry> = Capabilities<T> & {
   disconnect: () => void;
   list: (directory: Directory, signal: AbortSignal) => Entry<T>[] | Promise<Entry<T>[]>;
 };
-export type Listed = PhotoEntry & { source: Source };
+export type Listed = PhotoEntry & { source: Source; label: string };
 export type PhotoFolder = Source & { photos: Listed[]; unreadable: boolean };
 export type Connect = (source: PhotoFolder | null) => void;
 import { imageFiles } from "./projects.ts";
-import { evictFiles, photoQueries, previewOptions, cloudPreviewOptions } from "./thumbnails.ts";
+import { photoQueries, folderPreviewOptions } from "./thumbnails.ts";
 
 // Only opaque session IDs and relative entry keys belong in the query cache.
 // Consumers pass just the resulting File to the project's local import path.
@@ -50,7 +49,6 @@ export function source<T extends FileEntry = PhotoEntry>(
     disconnect() {
       controller.abort();
       photoQueries.removeQueries({ queryKey: ["folder", id] });
-      extra.cleanup?.();
     },
   };
 }
@@ -60,26 +58,42 @@ const limitError =
 
 export async function scanFolder(folder: Source, signal: AbortSignal): Promise<PhotoFolder> {
   const photos: Listed[] = [];
-  const directories = new Map([[folder.root.key, folder.root]]);
+  const directories = new Map([[folder.root.key, { directory: folder.root, path: "" }]]);
   let unreadable = false;
   try {
-    for (const directory of directories.values()) {
+    for (const { directory, path } of directories.values()) {
       signal.throwIfAborted();
-      const entries = await folder.list(directory, signal);
+      let entries;
+      try {
+        entries = await folder.list(directory, signal);
+      } catch (error) {
+        if (directory === folder.root || signal.aborted) throw error;
+        unreadable = true;
+        continue;
+      }
       signal.throwIfAborted();
       for (const item of entries) {
-        if (item.folder) directories.set(item.key, item);
+        if (item.folder)
+          directories.set(item.key, { directory: item, path: path + item.name + "/" });
         else if (item.unreadable) unreadable = true;
         else {
           if (photos.length === 100) throw Error(limitError);
-          photos.push({ ...item, source: folder });
+          photos.push({
+            ...item,
+            source: folder,
+            label:
+              "file" in item && item.file.webkitRelativePath
+                ? item.file.webkitRelativePath.slice(folder.root.name.length + 1)
+                : path + item.name,
+          });
         }
       }
     }
     // Validate the entire selection before requesting any thumbnails.
     for (const item of photos) {
-      if ("file" in item) void photoQueries.prefetchQuery(previewOptions(item));
-      else void photoQueries.prefetchQuery(cloudPreviewOptions(item));
+      if (!photos.some((other) => other !== item && other.name === item.name))
+        item.label = item.name;
+      void photoQueries.prefetchQuery(folderPreviewOptions(item));
     }
     return { ...folder, photos, unreadable };
   } catch (error) {
@@ -90,7 +104,7 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
 
 export async function pickDirectory() {
   const handle = await window.showDirectoryPicker({ mode: "read" });
-  const files: File[] = [];
+  let count = 0;
   return source(
     "Device folder",
     { key: "", name: handle.name, handle },
@@ -110,14 +124,12 @@ export async function pickDirectory() {
             continue;
           }
           if (!file.type.startsWith("image/")) continue;
-          if (files.length === 100) throw Error(limitError);
-          files.push(file);
           children.push({ key: key + name, name, file });
+          if (++count > 100) break;
         }
       }
       return children;
     },
-    { cleanup: () => evictFiles(files) },
   );
 }
 
@@ -126,11 +138,8 @@ export function deviceFolder(selection: FileList | null) {
   if (files.length > 100) throw Error(limitError);
   if (!files.length) throw Error("No images found. Try another folder.");
   const root = { key: "", name: files[0].webkitRelativePath.split("/")[0] };
-  return source(
-    "Device folder",
-    root,
-    () => files.map((file) => ({ key: file.webkitRelativePath, name: file.name, file })),
-    { cleanup: () => evictFiles(files) },
+  return source("Device folder", root, () =>
+    files.map((file) => ({ key: file.webkitRelativePath, name: file.name, file })),
   );
 }
 
@@ -157,7 +166,7 @@ export async function original(item: PhotoEntry, signal: AbortSignal) {
   });
 }
 
-const corsHelp =
+const corsHelp = () =>
   "Cannot reach Nextcloud. Check the link and connection. Ask the administrator to allow CORS for " +
   location.origin +
   " (OPTIONS, PROPFIND, GET, PUT, Depth, Content-Type, If-None-Match and X-Requested-With), or download the folder and use Device folder.";
@@ -179,7 +188,7 @@ function davSource<T extends FileEntry>(
     try {
       return await request(url, signal, options);
     } catch (error) {
-      if (error instanceof TypeError) throw Error(corsHelp);
+      if (error instanceof TypeError) throw Error(corsHelp());
       throw error;
     }
   }

@@ -3,28 +3,30 @@ export type PreviewRef = { file: File; id?: never } | { id: string; file?: never
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 import { drawThumbnailBlob, onDiscard, photo, thumbnail } from "./projects.ts";
 
-const MAX_DECODE_CONCURRENCY = 4;
+function queue(limit: number) {
+  let activeDecodes = 0;
+  const decodeQueue: (() => void)[] = [];
 
-let activeDecodes = 0;
-const decodeQueue: (() => void)[] = [];
-
-function withDecodeSlot<T>(task: () => Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const run = () => {
-      activeDecodes++;
-      Promise.resolve()
-        .then(task)
-        .then(resolve, reject)
-        .finally(() => {
-          activeDecodes--;
-          const next = decodeQueue.shift();
-          if (next) next();
-        });
-    };
-    if (activeDecodes < MAX_DECODE_CONCURRENCY) run();
-    else decodeQueue.push(run);
-  });
+  return function runTask<T>(task: () => Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const run = () => {
+        activeDecodes++;
+        Promise.resolve()
+          .then(task)
+          .then(resolve, reject)
+          .finally(() => {
+            activeDecodes--;
+            const next = decodeQueue.shift();
+            if (next) next();
+          });
+      };
+      if (activeDecodes < limit) run();
+      else decodeQueue.push(run);
+    });
+  };
 }
+const withDecodeSlot = queue(4);
+const withCloudSlot = queue(4);
 
 async function createThumbnailFromBlob(blob: Blob) {
   if (typeof createImageBitmap === "function") {
@@ -60,7 +62,7 @@ export function previewId({ file, id }: PreviewRef) {
 
 export const photoQueries = new QueryClient();
 photoQueries.getQueryCache().subscribe(({ type, query }) => {
-  if (type === "removed" && query.queryKey[0] === "photo" && typeof query.state.data === "string")
+  if (type === "removed" && typeof query.state.data === "string")
     URL.revokeObjectURL(query.state.data);
 });
 
@@ -113,17 +115,24 @@ export function evictFiles(files: Iterable<File>) {
 
 onDiscard((id) => photoQueries.removeQueries({ queryKey: ["photo", id] }));
 
-export function cloudPreviewOptions(item: Extract<Listed, { download: unknown }>) {
+// Keep preloads alive across picker unmounts. The folder owns cancellation
+// and removes its queries on disconnect.
+export function folderPreviewOptions(item: Listed) {
+  const { signal } = item.source;
   return queryOptions({
     queryKey: ["folder", item.source.id, item.key, "thumbnail"],
+    networkMode: "always",
     retry: false,
     staleTime: Infinity,
-    queryFn: ({ signal }) =>
-      withDecodeSlot(async () => {
+    gcTime: Infinity,
+    queryFn: () =>
+      ("file" in item ? withDecodeSlot : withCloudSlot)(async () => {
         signal.throwIfAborted();
-        const blob = await item.thumbnail(signal);
+        const blob =
+          "file" in item ? await createThumbnailFromBlob(item.file) : await item.thumbnail(signal);
+        signal.throwIfAborted();
         if (!blob.type.startsWith("image/")) throw Error("No preview");
-        return blob;
+        return URL.createObjectURL(blob);
       }),
   });
 }

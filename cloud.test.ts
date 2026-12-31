@@ -154,10 +154,14 @@ try {
     assert.equal(await page.getByLabel("Place Hidden.jpg").count(), 0);
     assert.equal(await page.getByRole("button", { name: "Inside" }).count(), 0);
     await click("Choose files in Drive");
-    await click("Place Selected.jpg");
-    await page.waitForFunction(
+    const previous = await page.evaluate(
       () => JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].tiles[0].id,
     );
+    await click("Place Selected.jpg");
+    await page.waitForFunction((id) => {
+      const tile = JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].tiles[0];
+      return tile.name === "Selected.jpg" && tile.id && tile.id !== id;
+    }, previous);
     assert.doesNotMatch(
       await page.evaluate(() => JSON.stringify(localStorage)),
       /mock-token|mock-file/,
