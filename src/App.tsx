@@ -375,6 +375,7 @@ export function App() {
     return (
       <Editor
         key={projectId}
+        history={session.history}
         leaving={leaving}
         p={current}
         {...{ projects, store, links, uploads, start, restore }}
@@ -407,6 +408,7 @@ export function App() {
   return <Navigate to="/p/$projectId" params={{ projectId: current.id }} replace />;
 }
 function Editor({
+  history,
   leaving,
   p,
   projects,
@@ -416,6 +418,7 @@ function Editor({
   start,
   restore,
 }: {
+  history: Parameters<typeof useHistory>[0];
   leaving: boolean;
   p: Project;
   projects: WorkspaceProject[];
@@ -531,6 +534,7 @@ function Editor({
     restoredFocus.current = null;
   }, [faces]);
   const { forget, recover, record, undo, redo, canUndo, canRedo, undoToast } = useHistory(
+    history,
     p,
     change,
     !leaving && !printing && !activeModal,
@@ -729,7 +733,7 @@ function Editor({
     },
     [lifetime],
   );
-  const actionsNow = { p, record, modal: activeModal, undo, cancelDraft, view, undoToast };
+  const actionsNow = { p, leaving, record, modal: activeModal, undo, cancelDraft, view, undoToast };
   const latest = useRef(actionsNow);
   latest.current = actionsNow;
   // Native modal dialogs make every element outside them inert. Move the
@@ -885,7 +889,8 @@ function Editor({
     item: File | LibraryItem | { file: File; name: string },
     signal?: AbortSignal,
   ) {
-    if (item instanceof File) return uploads.load(p.library, item.name, item, p.id, signal);
+    if (item instanceof File)
+      return uploads.load(() => latest.current.p.library, item.name, item, p.id, signal);
     if ("source" in item) {
       const linked = item;
       signal = signal ? AbortSignal.any([signal, linked.source.signal]) : linked.source.signal;
@@ -895,7 +900,8 @@ function Editor({
       );
       if (saved && !missingKeys(p).has(photoKey(saved))) item = saved;
     }
-    if ("file" in item) return uploads.load(p.library, item.name, item.file, p.id, signal);
+    if ("file" in item)
+      return uploads.load(() => latest.current.p.library, item.name, item.file, p.id, signal);
     const data = { ...reset, ...referenceOf(item) };
     const photo = "img" in item ? { ...data, img: item.img } : await decode(data);
     return { photo, created: false, claimed: false };
@@ -1003,7 +1009,8 @@ function Editor({
       action: {
         label: "Undo",
         onClick: () => {
-          if (latest.current.undoToast !== id) return;
+          if (latest.current.leaving || lifetime.signal.aborted || latest.current.undoToast !== id)
+            return;
           if (latest.current.modal === "Select photo" || latest.current.modal === "photo") {
             show("");
             latest.current.cancelDraft();

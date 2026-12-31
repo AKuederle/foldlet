@@ -1,4 +1,4 @@
-import { create, snapshotOf } from "./src/projects.ts";
+import { create, example, snapshotOf } from "./src/projects.ts";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -273,7 +273,7 @@ try {
       (projects) => {
         localStorage.setItem("fotoflex.workspace", JSON.stringify(projects));
       },
-      [first, second],
+      [first, second, snapshotOf(example())],
     );
     const chunk = /p\._projectId\.index-.*\.js$/;
     const release = Promise.withResolvers<void>();
@@ -331,6 +331,28 @@ try {
     const stored = await rawWorkspace(page);
     assert.deepEqual(stored.find((p) => p.id === second.id)?.library, []);
     assert.doesNotMatch(JSON.stringify(stored), /public\//);
+
+    // Cancel after the route has committed but before the new project activates.
+    await button("Face options").click();
+    await page.getByText("Add face", { exact: true }).click();
+    await page.locator('dialog [title="Close"]').click();
+    assert.equal(await page.locator("#rows .row").count(), 4);
+    await page.click(".project");
+    await page.evaluate(() => {
+      const decode = Image.prototype.decode;
+      Image.prototype.decode = async function () {
+        Image.prototype.decode = decode;
+        await new Promise<void>((resume) => (window.finishDecode = resume));
+        return decode.call(this);
+      };
+    });
+    await page.locator(".projectChoice").filter({ hasText: "Mountain escape" }).click();
+    await page.waitForFunction(() => window.finishDecode);
+    await page.goBack();
+    await page.waitForSelector("#hex");
+    await page.evaluate(() => window.finishDecode());
+    await button("Undo").click();
+    assert.equal(await page.locator("#rows .row").count(), 3);
     await context.close();
   }
 

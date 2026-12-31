@@ -1,18 +1,15 @@
 import type { Project, Face } from "./domain";
-import { createHistory } from "./history";
+import type { createHistory } from "./history";
 import { recoverFaces, recoverLibrary, type RepairedPhoto } from "./projects";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
 export function useHistory(
+  h: ReturnType<typeof createHistory>,
   project: Project,
   change: (patch: Partial<Project>) => void,
   enabled: boolean,
   onMove: (faces: Face[]) => void,
 ) {
-  const history = useRef<{ id: string; edits: ReturnType<typeof createHistory> }>(null);
-  if (history.current?.id !== project.id)
-    history.current = { id: project.id, edits: createHistory() };
-  const h = history.current.edits;
   function record(patch: Partial<Project>, toastId?: string | number) {
     h.record(project, toastId);
     change(patch);

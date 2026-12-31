@@ -1,3 +1,4 @@
+import { createHistory } from "./history";
 import { ProjectStore } from "./projectStore";
 import * as Either from "effect/Either";
 import { observable } from "./observable";
@@ -30,6 +31,7 @@ function createSession(catalog: WorkspaceProject[]) {
   }
   const state = observable(catalog);
   let active: string | undefined;
+  let history = createHistory();
   const update: Store = (change) => {
     const projects = state.get();
     const next = typeof change === "function" ? change(projects) : change;
@@ -58,6 +60,9 @@ function createSession(catalog: WorkspaceProject[]) {
     get: state.get,
     subscribe: state.subscribe,
     update,
+    get history() {
+      return history;
+    },
     get active() {
       return active;
     },
@@ -84,6 +89,8 @@ function createSession(catalog: WorkspaceProject[]) {
               { signal },
             );
       signal.throwIfAborted();
+      // A cancelled restoration must leave the active project’s undo stack intact.
+      history = createHistory();
       active = id;
       try {
         localStorage.setItem("fotoflex.activeProject", id);

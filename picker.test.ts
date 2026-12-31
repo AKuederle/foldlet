@@ -105,6 +105,9 @@ try {
   await (await replacement).setFiles(join(tmp, "Mountains"));
   await page.getByText("Refreshing…").waitFor();
   assert(await button("Add to project (1)").isDisabled());
+  await tab("Project photos").click();
+  await tab("Linked folders").click();
+  await page.getByText("Refreshing…").waitFor();
   await page.evaluate(() => window.dispatchEvent(new Event("resume-refresh")));
   await button("Add to project (0)").waitFor();
   assert.equal(await added.count(), 0);

@@ -640,7 +640,7 @@ export function PhotoPicker({
                 ? "Link a folder in Project photos to see its photos here."
                 : "Only photos you add or use are saved in this project."}
             </small>
-            {tab === "linked" &&
+            {(tab === "linked" || refreshing) &&
               folders.map((folder) => (
                 <FolderGroup
                   key={folder.id}
