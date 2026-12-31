@@ -52,14 +52,26 @@ export function ConnectFolder({
     onBusy?.(false);
     setExpanded(open);
   }
-  async function run(action: () => Source | Promise<Source>) {
+  async function chooseDirectory() {
+    try {
+      return await pickDirectory();
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      throw new Error("Couldn’t open the folder picker. Try “Choose folder another way”.", {
+        cause: error,
+      });
+    }
+  }
+  async function run(action: () => Source | Promise<Source | undefined>) {
     const controller = new AbortController();
     task.current = controller;
     wait(true);
     onBusy?.(true);
     fail("");
     try {
-      const folder = await scanFolder(await action(), controller.signal);
+      const source = await action();
+      if (!source) return;
+      const folder = await scanFolder(source, controller.signal);
       if (controller.signal.aborted) folder.disconnect();
       else {
         connect(folder);
@@ -108,7 +120,7 @@ export function ConnectFolder({
             variant="outline"
             onClick={() =>
               typeof window.showDirectoryPicker === "function"
-                ? run(pickDirectory)
+                ? run(chooseDirectory)
                 : input.current!.click()
             }
           >
@@ -117,7 +129,7 @@ export function ConnectFolder({
           </Button>
           {typeof window.showDirectoryPicker === "function" && (
             <Button variant="ghost" onClick={() => input.current!.click()}>
-              Use directory input
+              Choose folder another way
             </Button>
           )}
         </>

@@ -44,6 +44,32 @@ try {
     await note.waitFor();
     assert(await note.evaluate((el) => el.scrollWidth <= el.clientWidth));
     assert.equal(await page.getByText("Connect folder").isVisible(), true);
+    if (width === 320) {
+      await page.evaluate(() => {
+        let cancelled = true;
+        window.showDirectoryPicker = async () => {
+          if (cancelled) {
+            cancelled = false;
+            throw new DOMException("The user aborted a request.", "AbortError");
+          }
+          throw new DOMException("Picker unavailable", "SecurityError");
+        };
+      });
+      await click("Connect folder");
+      await click("Device folder");
+      const choice = page.locator(".folderChoice");
+      await choice.getByRole("button", { name: "Device folder" }).waitFor();
+      assert.equal(await choice.getByRole("alert").count(), 0);
+      assert(await page.getByRole("button", { name: "Create project" }).isEnabled());
+      await click("Device folder");
+      await choice.getByRole("alert").waitFor();
+      assert.match(await choice.getByRole("alert").innerText(), /Choose folder another way/);
+      const chooser = page.waitForEvent("filechooser");
+      await click("Choose folder another way");
+      await (await chooser).setFiles(resolve("public"));
+      await page.getByRole("button", { name: "Disconnect folder" }).waitFor();
+      await fits();
+    }
     if (width !== 320) {
       await page
         .locator(".setup input[accept]")
