@@ -1,7 +1,7 @@
 import type { Project, Face } from "./domain";
 type Snapshot = Pick<Project, "faces" | "index"> & { toastId?: string | number };
 import { fillFaces } from "./triangles";
-import { clearPhotos } from "./projects";
+import { recoverFaces, clearPhotos } from "./projects";
 import { useEffect, useRef } from "react";
 
 // Keep full-resolution images by reference only, in memory for this session.
@@ -51,12 +51,17 @@ export function useHistory(
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
+  function recover(images: Map<string, HTMLImageElement>) {
+    for (const entry of [...h.past, ...h.future]) entry.faces = recoverFaces(entry.faces, images);
+    change({ faces: recoverFaces(project.faces, images) });
+  }
   function forget(keys: ReadonlySet<string>) {
     for (const entry of [...h.past, ...h.future]) entry.faces = clearPhotos(entry.faces, keys);
   }
   return {
     undoToast: h.past.at(-1)?.toastId,
     forget,
+    recover,
     record,
     undo,
     redo,

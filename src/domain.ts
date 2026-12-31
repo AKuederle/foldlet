@@ -97,13 +97,15 @@ export const schemaVersion = 2;
 export const placementSchema = z.object({
   photo: reference,
   triangles: z.array(wedge).min(1).max(6),
-  transform: z.object({
-    x: bounded,
-    y: bounded,
-    scale: bounded.positive(),
-    rotation: bounded,
-    mirrored: z.boolean(),
-  }),
+  transform: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      scale: bounded.positive(),
+      rotation: bounded,
+      mirrored: z.boolean(),
+    })
+    .refine((t) => Math.hypot(t.x, t.y) < 2e7),
 });
 export type Placement = z.infer<typeof placementSchema>;
 export function distinctTriangles(items: { triangles: number[] }[]) {

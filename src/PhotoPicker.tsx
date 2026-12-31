@@ -29,7 +29,7 @@ import {
 } from "./sources";
 import { ConnectFolder } from "./Folder";
 import { PhotoPreview, Thumbnail, type LibraryItem, type usePhotoUpload } from "./Library";
-import { photoKey as key, projectPhotos } from "./projects";
+import { missingKeys, photoKey as key, projectPhotos } from "./projects";
 
 type TilePicker = {
   label: string;
@@ -353,8 +353,15 @@ export function PhotoPicker({
   const unused = items.filter((photo) => !usage(photo).length);
   const local = new Map(items.map((item) => [key(item), item]));
   const hashes = new Map(items.filter((t) => t.hash).map((t) => [t.hash, t]));
-  const saved = (photo: Listed) =>
-    photo.savedId ? local.get(photo.savedId) : photo.hash ? hashes.get(photo.hash) : undefined;
+  const missing = missingKeys(project);
+  const saved = (photo: Listed) => {
+    const match = photo.savedId
+      ? local.get(photo.savedId)
+      : photo.hash
+        ? hashes.get(photo.hash)
+        : undefined;
+    return match && !missing.has(key(match)) ? match : undefined;
+  };
   const updateFolder: Connect = (next, previous) => {
     if (previous)
       linkedSelection.set((current) => {

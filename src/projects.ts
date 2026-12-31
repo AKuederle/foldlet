@@ -1,6 +1,7 @@
 import {
   six,
   workspaceSchema,
+  storedProject,
   samples,
   type PhotoRef,
   type TileCrop,
@@ -222,8 +223,11 @@ export function snapshotOf(project: WorkspaceProject): StoredProject {
     faces: faces.map(serializeFace),
   };
 }
-export function save(projects: WorkspaceProject[], signal?: AbortSignal) {
-  const next = JSON.stringify(projects.map(snapshotOf));
+export async function save(projects: WorkspaceProject[], signal?: AbortSignal) {
+  const snapshots = projects.map(snapshotOf);
+  // A conversion must be readable before it replaces any existing data.
+  if (snapshots[0]) storedProject.parse(snapshots[0]);
+  const next = JSON.stringify(snapshots);
   return navigator.locks.request(projectKey, async () => {
     signal?.throwIfAborted();
     const current = localStorage.getItem(projectKey);
@@ -409,8 +413,10 @@ export async function importPhoto(library: PhotoRef[], name: string, file: Blob)
   const bytes = new Uint8Array(await file.arrayBuffer());
   const hash = await checksum(bytes);
   const match = library.find((item) => item.hash === hash);
-  if (match && (!match.id || (await photo(match.id)))) {
-    return { photo: await decode({ ...reset, ...match }), created: false, repaired: false };
+  if (match) {
+    const existing = await decode({ ...reset, ...match }).catch(() => null);
+    if (existing) return { photo: existing, created: false, repaired: false };
+    if (!match.id) throw Error("Sample unavailable");
   }
   // Persist the exact bytes hashed above. A device File can change on disk.
   const item = match ?? { id: crypto.randomUUID(), name, hash };
@@ -418,6 +424,37 @@ export async function importPhoto(library: PhotoRef[], name: string, file: Blob)
   return { photo: image, created: !match, repaired: !!match };
 }
 
+async function storedHash(id: string) {
+  try {
+    const blob = await photo(id);
+    return blob && (await imageHash(blob));
+  } catch {
+    return undefined;
+  }
+}
+
+export function missingKeys(project: Project) {
+  return new Set(
+    project.faces.flatMap((f) =>
+      f.tiles.flatMap((t) => (t.unavailable ? [photoKey(t.unavailable)] : [])),
+    ),
+  );
+}
+export function recoverFaces(faces: Face[], images: Map<string, HTMLImageElement>) {
+  return faces.map((face) => {
+    if (!face.tiles.some((t) => t.unavailable && images.has(photoKey(t.unavailable)))) return face;
+    return {
+      ...face,
+      tiles: six(
+        face.tiles.map((t) => {
+          if (!t.unavailable) return t;
+          const img = images.get(photoKey(t.unavailable));
+          return img ? { ...t.unavailable, img } : t;
+        }),
+      ),
+    };
+  });
+}
 export async function restoreProject(
   project: SavedProject,
   onError: (tile: TileCrop) => void,
@@ -432,8 +469,7 @@ export async function restoreProject(
     if (refs.has(photoKey(entry))) continue;
     const ref = referenceOf(entry);
     if (ref.id && !ref.hash) {
-      const blob = await photo(ref.id).catch(() => null);
-      if (blob) ref.hash = await imageHash(blob);
+      ref.hash = await storedHash(ref.id);
     }
     if (ref.hash) {
       const match = unique.get(ref.hash);
@@ -441,9 +477,9 @@ export async function restoreProject(
       // another copy in favour of a missing or unreadable file.
       if (!match) unique.set(ref.hash, ref);
       else if (match.id) {
-        const present = await photo(match.id).catch(() => null);
-        if (!present) {
-          if (!ref.id || (await photo(ref.id).catch(() => null))) unique.set(ref.hash, ref);
+        const digest = await storedHash(match.id);
+        if (digest !== ref.hash) {
+          if (!ref.id || (await storedHash(ref.id)) === ref.hash) unique.set(ref.hash, ref);
           else unique.delete(ref.hash);
         }
       }
