@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { Directory, RemotePhoto, PhotoEntry } from "./sources";
 const thumbnail = z.object({ thumbnailLink: z.string().optional() });
 const driveFile = thumbnail.extend({
+  sha256Checksum: z.string().optional(),
+  version: z.string().optional(),
   id: z.string().min(1),
   name: z.string(),
   mimeType: z.string().default(""),
@@ -117,10 +119,14 @@ export async function connectDrive(signal: AbortSignal) {
     name,
     mimeType,
     thumbnailLink,
+    sha256Checksum,
+    version,
   }: DriveFile): RemotePhoto | (Directory & { folder: true }) {
     if (mimeType === folderType) return { key: id, name, folder: true };
     return {
       key: id,
+      hash: sha256Checksum,
+      revision: version,
       name,
       type: mimeType,
 
@@ -174,7 +180,8 @@ export async function connectDrive(signal: AbortSignal) {
           "' in parents and trashed = false and (mimeType contains 'image/' or mimeType = '" +
           folderType +
           "')",
-        fields: "nextPageToken,files(id,name,mimeType,thumbnailLink,capabilities(canDownload))",
+        fields:
+          "nextPageToken,files(id,name,mimeType,thumbnailLink,sha256Checksum,version,capabilities(canDownload))",
         supportsAllDrives: "true",
         includeItemsFromAllDrives: "true",
         pageSize: "1000",

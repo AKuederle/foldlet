@@ -1,5 +1,5 @@
 import { chromium } from "playwright";
-import { copyFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, appendFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -27,6 +27,8 @@ try {
     mkdirSync(join(folder, "summer"), { recursive: true });
     copyFileSync("public/Peak.jpg", join(folder, "summer", "same.jpg"));
     copyFileSync("public/Desert.jpg", join(folder, name + ".jpg"));
+    appendFileSync(join(folder, "summer", "same.jpg"), name);
+    appendFileSync(join(folder, name + ".jpg"), name);
     await button("Link folder").click();
     await page.locator(".folderChoice input[webkitdirectory]").setInputFiles(folder);
     await button("Options for " + name).waitFor();

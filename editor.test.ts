@@ -1,3 +1,4 @@
+import { uploadFixture } from "./test-workspace.ts";
 import { savedProjects } from "./test-workspace.ts";
 import { seedSixFaces } from "./test-workspace.ts";
 import { chromium } from "playwright";
@@ -37,7 +38,7 @@ try {
   assert.deepEqual(await tiles(), grouped);
   const original = await tiles();
   await click("Replace");
-  await p.setInputFiles(".localPhoto input", "public/Peak.jpg");
+  await p.setInputFiles(".localPhoto input", uploadFixture("Peak.jpg"));
   await p.waitForSelector("#detailPhoto");
   await click("Cancel");
   await p.click('[title="Close"]');
@@ -86,7 +87,7 @@ try {
   assert.equal(await p.locator(".tiles [aria-pressed=true]").count(), 2);
   const chooser = p.waitForEvent("filechooser");
   await click("Add photos");
-  await (await chooser).setFiles(["public/Forest.jpg", "public/Alpine.jpg"]);
+  await (await chooser).setFiles([uploadFixture("Forest.jpg"), uploadFixture("Alpine.jpg")]);
   await p.waitForFunction(
     () =>
       JSON.parse(localStorage["fotoflex.workspace"])[0].library.filter((t: { id?: string }) => t.id)
@@ -106,7 +107,9 @@ try {
   await p.waitForSelector(".multiBar", { state: "detached" });
   const imported = await tiles();
   assert(imported[0].id && imported[0].id === imported[1].id);
-  assert.deepEqual(imported.slice(2), original.slice(2));
+  const framing = ({ group, ...crop }: (typeof imported)[number]) => crop;
+  assert.deepEqual(imported.slice(2).map(framing), original.slice(2).map(framing));
+  assert(imported.slice(2).every((t) => t.group === imported[2].group));
   // A temporary storage outage must not change the persisted assignment.
   await p.addInitScript(() => {
     if (sessionStorage.getItem("outage")) {
@@ -144,7 +147,9 @@ try {
   await p.evaluate(async () => {
     const dt = new DataTransfer();
     for (const name of ["Peak.jpg", "Coast.jpg"]) {
-      dt.items.add(new File([await (await fetch(name)).blob()], name, { type: "image/jpeg" }));
+      dt.items.add(
+        new File([await (await fetch(name)).blob(), "fixture"], name, { type: "image/jpeg" }),
+      );
     }
     document
       .querySelector("main")!
@@ -154,7 +159,7 @@ try {
   const batch = await tiles();
   assert.equal(batch[2].name, "Peak.jpg");
   assert.equal(batch[4].name, "Coast.jpg");
-  for (const i of [0, 1, 3, 5]) assert.deepEqual(batch[i], imported[i]);
+  for (const i of [0, 1, 3, 5]) assert.deepEqual(framing(batch[i]), framing(imported[i]));
   await p.setViewportSize({ width: 320, height: 680 });
   await p.click('[data-tile="4"]', { modifiers: ["Shift"] });
   await p.click('[data-tile="2"]');
@@ -241,7 +246,7 @@ try {
   await savedProjects(gallery);
   await gallery.evaluate(() => {
     const [project] = JSON.parse(localStorage["fotoflex.workspace"]);
-    project.faces[1].tiles[3] = { empty: true };
+    project.faces[1].placements.splice(3, 1);
     localStorage["fotoflex.workspace"] = JSON.stringify([project]);
   });
   await gallery.reload();
@@ -276,9 +281,9 @@ try {
   assert(remaining.faces[3].tiles[0].empty && remaining.faces[2].tiles[3].empty);
   assert(!remaining.faces[0].tiles[0].empty);
   await gallery.setInputFiles("#files", [
-    "public/Peak.jpg",
-    "public/Desert.jpg",
-    "public/Alpine.jpg",
+    uploadFixture("Peak.jpg"),
+    uploadFixture("Desert.jpg"),
+    uploadFixture("Alpine.jpg"),
   ]);
   await gallery.waitForFunction(
     () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 7,

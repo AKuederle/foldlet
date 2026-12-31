@@ -1,9 +1,9 @@
 import type { Page } from "playwright";
-import type { PhotoRef, Placement } from "./src/domain.ts";
+import type { PhotoRef, TileCrop } from "./src/domain.ts";
 import { savedProjects } from "./test-workspace.ts";
 import type { Browser } from "playwright";
 import { sampleFace } from "./src/triangles.ts";
-import { reset } from "./src/projects.ts";
+import { reset, snapshotOf } from "./src/projects.ts";
 import { chromium } from "playwright";
 import fs from "node:fs";
 import os from "node:os";
@@ -103,9 +103,9 @@ async function measureInPage<Input = undefined, Before = void>(
                   " | openClass=" +
                   dlg?.className +
                   " imgs=" +
-                  dlg?.querySelectorAll<HTMLImageElement>(".reuse img").length +
+                  dlg?.querySelectorAll<HTMLImageElement>(".projectGrid img").length +
                   " pending=" +
-                  dlg?.querySelectorAll(".reuse .thumbPending").length +
+                  dlg?.querySelectorAll(".projectGrid .thumbPending").length +
                   " canvases=" +
                   document.querySelectorAll("canvas").length +
                   " project=" +
@@ -147,8 +147,9 @@ async function seedProjects(page: Page, photoFiles: string[]) {
   await page.getByRole("button", { name: "Create project" }).click();
   await page.waitForSelector("#hex");
 
-  // Import the same images twice to get independent IDs and stored blobs.
+  // Give the second batch independent content hashes.
   for (const count of [PHOTO_COUNT, 2 * PHOTO_COUNT]) {
+    if (count > PHOTO_COUNT) for (const path of photoFiles) fs.appendFileSync(path, "second");
     await page.setInputFiles("#files", photoFiles);
     await page.waitForFunction(
       (count) => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === count,
@@ -161,14 +162,14 @@ async function seedProjects(page: Page, photoFiles: string[]) {
     const faces = Array.from({ length: count }, (_, i) =>
       i % splitEvery === 1
         ? sampleFace(
-            ...Array.from({ length: 6 }, (_, j): [Placement, number] => [
+            ...Array.from({ length: 6 }, (_, j): [TileCrop, number] => [
               photos[(i + j) % photos.length],
               1,
             ]),
           )
         : sampleFace([photos[i], 6]),
     );
-    return { ...base, diameter: 80, id: crypto.randomUUID(), name, library, faces };
+    return snapshotOf({ ...base, diameter: 80, id: crypto.randomUUID(), name, library, faces });
   }
   await page.evaluate(
     (projects) => localStorage.setItem("fotoflex.workspace", JSON.stringify(projects)),
@@ -395,16 +396,13 @@ async function runProfile(
         const dlg = document.querySelector(".sourcePicker[open]");
         if (!dlg) return false;
         const dlgRect = dlg.getBoundingClientRect();
-        const imgs = [...dlg.querySelectorAll<HTMLImageElement>(".reuse img")];
+        const imgs = [...dlg.querySelectorAll<HTMLImageElement>(".projectGrid img")];
         const visibleImgs = imgs.filter((img) => {
           const r = img.getBoundingClientRect();
           return r.bottom >= dlgRect.top && r.top <= dlgRect.bottom;
         });
-        const canvases = [...dlg.querySelectorAll(".reuse canvas")];
         return (
-          imgs.length >= 12 &&
-          visibleImgs.every((img) => img.complete && img.naturalWidth > 0) &&
-          canvases.length >= 54
+          imgs.length >= 12 && visibleImgs.every((img) => img.complete && img.naturalWidth > 0)
         );
       },
     );

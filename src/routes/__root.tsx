@@ -1,3 +1,4 @@
+import { openStored } from "../placements";
 import {
   createRootRouteWithContext,
   Navigate,
@@ -7,8 +8,8 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import type { Atom } from "@tanstack/react-store";
 import { z } from "zod";
-import type { WorkspaceProject, PhotoRef } from "../domain";
-import { initial, restoreFaces, referenceOf } from "../projects";
+import { schemaVersion, type WorkspaceProject, type PhotoRef } from "../domain";
+import { initial, restoreProject, referenceOf } from "../projects";
 import { App, Opening } from "../App";
 
 export interface RouterContext {
@@ -33,13 +34,13 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   staleTime: Infinity,
   preloadStaleTime: Infinity,
   async loader({ context }) {
-    const projects: WorkspaceProject[] = initial();
+    const unopened = initial();
+    const projects: WorkspaceProject[] = [...unopened];
     const missing: PhotoRef[] = [];
-    if (projects.length)
-      projects[0] = {
-        ...projects[0],
-        faces: await restoreFaces(projects[0].faces, (item) => missing.push(referenceOf(item))),
-      };
+    if (unopened[0]?.stored.schemaVersion === schemaVersion) {
+      const first = openStored(unopened[0].stored);
+      projects[0] = await restoreProject(first, (item) => missing.push(referenceOf(item)));
+    }
     context.workspace.set(projects);
     return { missing };
   },

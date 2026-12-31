@@ -1,3 +1,4 @@
+import { uploadFixture } from "./test-workspace.ts";
 import type { Page } from "playwright";
 import type { SavedProject } from "./src/domain.ts";
 import { savedProjects as projects } from "./test-workspace.ts";
@@ -21,7 +22,7 @@ try {
   page.setDefaultTimeout(6000);
   await page.goto(url);
   await button(page, "Open example").click();
-  await page.locator("#files").setInputFiles("public/Coast.jpg");
+  await page.locator("#files").setInputFiles(uploadFixture("Coast.jpg"));
   await page.waitForFunction(
     () => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === 7,
   );
@@ -30,7 +31,9 @@ try {
     .first()
     .evaluate(async (el) => {
       const dt = new DataTransfer();
-      dt.items.add(new File([await (await fetch("Peak.jpg")).arrayBuffer()], "extensionless"));
+      dt.items.add(
+        new File([await (await fetch("Peak.jpg")).arrayBuffer(), "fixture"], "extensionless"),
+      );
       el.dispatchEvent(
         new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }),
       );
@@ -53,7 +56,13 @@ try {
     project.diameter = 81.5;
     project.printStyle = "folding";
     project.format = 3;
-    Object.assign(project.faces[1].tiles[1], { x: 4.5, y: -3, r: 0.25, flip: -1, zoom: 133 });
+    Object.assign(project.faces[1].placements[1].transform, {
+      x: 4.5,
+      y: -3,
+      rotation: -22.5,
+      mirrored: true,
+      scale: 1.33,
+    });
     localStorage["fotoflex.workspace"] = JSON.stringify([project]);
   });
   await page.reload();
@@ -107,7 +116,7 @@ try {
   assert.equal(after.library.length, 8);
   assert(after.library.every((t) => t.id && !before.library.some((old) => old.id === t.id)));
   assert.equal(after.faces.length, 4);
-  assert.notEqual(after.faces[0].tiles[0].group, before.faces[0].tiles[0].group);
+  assert.equal(JSON.parse(strFromU8(files["project.json"])).schemaVersion, 2);
   const normalize = (project: SavedProject) =>
     project.faces.map((face) =>
       face.tiles.map(({ id, group, ...rest }) => ({
@@ -136,7 +145,7 @@ try {
   await fresh.getByRole("alert").waitFor();
   assert.deepEqual(await projects(fresh), [after]);
   const invalid = JSON.parse(strFromU8(files["project.json"]));
-  invalid.faces[0].tiles[0].photo = -1;
+  invalid.faces[0].placements[0].photo = -1;
   const json = strToU8(JSON.stringify(invalid));
   const tampered = {
     ...files,

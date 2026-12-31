@@ -22,7 +22,7 @@ export function useFolders() {
     folders.forEach((folder) => folder.disconnect());
     setFolders(next);
   }
-  return { folders, connect, reset };
+  return { folders, connect, reset, refresh: () => setFolders((current) => current.slice()) };
 }
 
 export function ConnectFolder({

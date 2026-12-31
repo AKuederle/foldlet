@@ -37,7 +37,8 @@ try {
         req.onerror = () => reject(req.error);
       });
       const projects = JSON.parse(localStorage["fotoflex.workspace"]);
-      if (placed) projects[0].faces[0].tiles[0].id = "test-photo";
+      if (placed)
+        projects[0].faces[0].placements[0].photo = { id: "test-photo", name: "saved.jpg" };
       else projects[0].library = [{ id: "test-photo", name: "saved.jpg" }];
       localStorage["fotoflex.workspace"] = JSON.stringify(projects);
     }, placed);

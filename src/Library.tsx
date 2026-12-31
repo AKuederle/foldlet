@@ -12,7 +12,7 @@ type Actions = ReturnType<typeof usePhotoUpload> & { manage: () => void };
 import { ConnectFolder, ConnectedFolder } from "./Folder";
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check } from "lucide-react";
-import { decode, imageFiles, projectPhotos, photoKey as key } from "./projects";
+import { referenceOf, importPhoto, imageFiles, projectPhotos, photoKey as key } from "./projects";
 import { useQuery } from "@tanstack/react-query";
 import { previewId, previewOptions, folderPreviewOptions } from "./thumbnails";
 import { toast } from "sonner";
@@ -108,16 +108,20 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
     try {
       if (!images.length) return toast.error("Choose image files to add.");
       for (const image of images) {
-        const item = { id: crypto.randomUUID(), name: image.name };
         try {
           const file = image instanceof File ? image : await original(image, image.source.signal);
-          await decode(item, file);
-          if (!(image instanceof File)) image.savedId = item.id;
-          added.push(item);
+          const { photo, created } = await importPhoto(
+            [...target.library, ...added],
+            image.name,
+            file,
+          );
+          if (!(image instanceof File)) image.savedId = key(photo);
+          if (created) added.push(referenceOf(photo));
         } catch {
           rejected++;
         }
       }
+      if (!added.length && !rejected) toast("Already in this project");
       if (rejected && !added.length)
         toast.error(
           "Could not add " +
@@ -211,11 +215,15 @@ export function Library({
     .flatMap((f) => f.tiles)
     .filter((t) => !t.empty);
   const items = projectPhotos(project);
+  const savedByHash = new Map(items.filter((t) => t.hash).map((t) => [t.hash, key(t)]));
   function grid(list: LibraryItem[]) {
     return (
       <div className="libraryGrid">
         {list.map((item) => {
-          const id = "source" in item ? item.savedId : key(item);
+          const id =
+            "source" in item
+              ? (item.savedId ?? (item.hash ? savedByHash.get(item.hash) : undefined))
+              : key(item);
           const chosen = !active.empty && id === key(active);
           const placed = used.some((t) => key(t) === id);
           return (

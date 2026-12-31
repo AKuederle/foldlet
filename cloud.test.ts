@@ -48,7 +48,7 @@ try {
             headers,
             json: { thumbnailLink: "https://lh3.googleusercontent.com/photo" },
           })
-        : route.fulfill(jpeg);
+        : route.fulfill({ ...jpeg, body: readFileSync("public/Desert.jpg") });
     if (url.searchParams.get("q")?.includes("nested"))
       return route.fulfill({ headers, json: { files: [] } });
     if (url.searchParams.get("pageToken") === "next")
@@ -164,11 +164,11 @@ try {
     assert.equal(await page.getByRole("button", { name: "Inside" }).count(), 0);
     await click("Choose files in Drive");
     const previous = await page.evaluate(
-      () => JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].tiles[0].id,
+      () => JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].placements[0].photo.id,
     );
     await click("Place Selected.jpg");
     await page.waitForFunction((id) => {
-      const tile = JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].tiles[0];
+      const tile = JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].placements[0].photo;
       return tile.name === "Selected.jpg" && tile.id && tile.id !== id;
     }, previous);
     assert.doesNotMatch(
