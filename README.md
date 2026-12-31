@@ -19,6 +19,20 @@ For browser tests, run `npx playwright install chromium`, then `npm run build &&
 
 Run `node perf.bench.ts` against the same preview to measure desktop and CPU-throttled mobile interactions with twelve generated 12 MP photos. It accepts the same URL argument.
 
+### Model-based browser tests
+
+[Tear](https://github.com/anomalyco/tear) generates sequences of actions against the production app in Chromium. Each trial starts with empty browser storage. Install [Bun](https://bun.sh/) on PATH for Tear’s TypeScript host. After the root `npm ci`, run
+
+```sh
+npm ci --prefix tear
+npx playwright install chromium
+npm run test:tear
+```
+
+The separate lockfile isolates Tear’s optional Effect 4 peer from the app’s Effect 3 dependency. The command typechecks the models, builds the app, starts a loopback preview on an available port and runs three trials per model. The suite runs separately from `npm test`.
+
+For a longer search, use `npm run test:tear -- --seed 42 --runs 20`. To replay a failure against the same build, copy the test ID and token from Tear’s output into `node tear/run.ts --test ID --replay TOKEN`. Tear controls the action sequence. Chromium still schedules real browser work, so timing failures may vary across replays.
+
 ## Application architecture
 
 [entry.tsx](src/entry.tsx) supplies the application to TanStack Router. The root loader shares one catalog initialization across navigations. Opening a committed `/p/$projectId` route activates the editor. Its `preview` and `print` children share the same session, including history and folder connections. A project URL only works in a browser with that local project. Share a project copy to transfer the design.

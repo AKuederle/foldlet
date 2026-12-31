@@ -8,7 +8,8 @@
     "dev": "vp dev",
     "preview": "vp preview",
     "test": "npm run typecheck && node check.ts",
-    "typecheck": "tsc && tsc -p tsconfig.worker.json"
+    "typecheck": "tsc && tsc -p tsconfig.worker.json",
+    "test:tear": "tsc -p tear && npm run build && node tear/run.ts"
   },
   "keywords": [],
   "author": "",
