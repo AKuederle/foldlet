@@ -633,10 +633,10 @@ function Editor({
   useEffect(() => {
     const known = new Set(p.library.map((t) => t.id));
     const added = [];
-    for (const { id, name, hash } of faces.flatMap((a) => a.tiles).filter((t) => !t.empty)) {
-      if (!id || known.has(id)) continue;
-      added.push({ id, name, hash });
-      known.add(id);
+    for (const tile of faces.flatMap((a) => a.tiles).filter((t) => !t.empty)) {
+      if (!tile.id || known.has(tile.id)) continue;
+      added.push(referenceOf(tile));
+      known.add(tile.id);
     }
     if (added.length) change({ library: [...added, ...p.library] });
   }, [faces]);
