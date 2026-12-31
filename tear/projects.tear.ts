@@ -1,7 +1,7 @@
 import { choice, expect, host, test, type Choice } from "@anomaly/tear/mbt";
 import { readFile } from "node:fs/promises";
 import type { Page } from "playwright";
-import { closePage, openPage } from "./browser.ts";
+import { closePage, openPage, reloadAfterSave } from "./browser.ts";
 
 type Project = { name: string; faces: number };
 type State = { projects: Project[]; active: number };
@@ -64,7 +64,7 @@ const browser = host<Page, Action, void, Awaited<ReturnType<typeof observe>>>({
   observe,
   async act(page, action) {
     if (action.op === "reload") {
-      await page.reload();
+      await reloadAfterSave(page);
       return;
     }
     if (action.op === "copy") await restoreCopy(page);

@@ -1,7 +1,7 @@
 import { choice, expect, host, test, type Choice } from "@anomaly/tear/mbt";
 import { readFile } from "node:fs/promises";
 import type { Page } from "playwright";
-import { closePage, openPage } from "./browser.ts";
+import { closePage, openPage, reloadAfterSave } from "./browser.ts";
 
 const photos = ["Coast.jpg", "Peak.jpg"];
 type Action = { op: "place"; tile: number; photo: string } | { op: "Undo" | "Redo" | "reload" };
@@ -53,7 +53,7 @@ const browser = host<Page, Action, void, Awaited<ReturnType<typeof observe>>>({
   observe,
   async act(page, action) {
     if (action.op === "reload") {
-      await page.reload();
+      await reloadAfterSave(page);
     } else if (action.op === "place") {
       await button(page, "Triangle " + (action.tile + 1)).click();
       const photo = button(page, "Place " + action.photo);

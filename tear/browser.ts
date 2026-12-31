@@ -19,3 +19,12 @@ export async function openPage(setup: (page: Page) => Promise<void>): Promise<Pa
 export async function closePage(page: Page) {
   await page.context().browser()!.close();
 }
+
+// Playwright can accept a leave prompt automatically. Wait until the app's
+// unsaved-changes guard allows departure before testing a normal reload.
+export async function reloadAfterSave(page: Page) {
+  await page.waitForFunction(() =>
+    window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+  );
+  await page.reload();
+}
