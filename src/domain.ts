@@ -38,7 +38,7 @@ const hash = z
   .regex(/^[a-f0-9]{64}$/)
   .optional();
 const reference = z.union([
-  z.object({ name: z.string(), id, hash }),
+  z.object({ name: z.string(), id, hash, sourceHash: hash }),
   z.object({ name: z.enum(sampleNames), hash, id: z.undefined().optional() }),
 ]);
 export type PhotoRef = z.infer<typeof reference>;
@@ -143,6 +143,11 @@ export type Store = {
 export type Restore = (project: Project, signal: AbortSignal) => Promise<void>;
 export function referenceOf(item: PhotoRef): PhotoRef {
   return item.id !== undefined
-    ? { name: item.name, id: item.id, ...(item.hash ? { hash: item.hash } : {}) }
+    ? {
+        name: item.name,
+        id: item.id,
+        ...(item.hash ? { hash: item.hash } : {}),
+        ...(item.sourceHash ? { sourceHash: item.sourceHash } : {}),
+      }
     : { name: item.name, hash: sampleHashes[item.name] };
 }

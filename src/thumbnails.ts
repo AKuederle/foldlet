@@ -1,7 +1,8 @@
 import type { Listed } from "./sources.ts";
 export type PreviewRef = { file: File; id?: never } | { id: string; file?: never };
 import { QueryClient, queryOptions } from "@tanstack/react-query";
-import { drawThumbnailBlob, onDiscard, photo, thumbnail } from "./projects.ts";
+import { drawThumbnailBlob, onDiscard, photo, THUMB_MAX_SIDE, thumbnail } from "./projects.ts";
+import { convertIfHeic, isHeicBlob } from "./heic.ts";
 
 function queue(limit: number) {
   let activeDecodes = 0;
@@ -28,6 +29,7 @@ function queue(limit: number) {
 const withDecodeSlot = queue(4);
 
 async function createThumbnailFromBlob(blob: Blob) {
+  if (await isHeicBlob(blob)) return convertIfHeic(blob, { maxSide: THUMB_MAX_SIDE });
   if (typeof createImageBitmap === "function") {
     try {
       const bitmap = await createImageBitmap(blob);
@@ -79,7 +81,9 @@ export function previewOptions(item: PreviewRef, full = false) {
         const original = file ?? (await photo(id));
         if (!original) throw new Error("Missing photo");
         blob = full
-          ? original
+          ? file
+            ? await convertIfHeic(original)
+            : original
           : await withDecodeSlot(() => {
               signal.throwIfAborted();
               return createThumbnailFromBlob(original);

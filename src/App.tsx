@@ -70,6 +70,7 @@ import {
   retrySave,
   restoreProject,
   missingKeys,
+  matchesHash,
 } from "./projects";
 import { blankFace, fillFaces, members, reframe, regroup, assign, transfer } from "./triangles";
 import { useHistory } from "./useHistory";
@@ -665,10 +666,10 @@ function Editor({
   useEffect(() => {
     const known = new Set(p.library.map((t) => t.id));
     const added = [];
-    for (const { id, name, hash } of faces.flatMap((a) => a.tiles).filter((t) => !t.empty)) {
-      if (!id || known.has(id)) continue;
-      added.push({ id, name, hash });
-      known.add(id);
+    for (const tile of faces.flatMap((a) => a.tiles).filter((t) => !t.empty)) {
+      if (!tile.id || known.has(tile.id)) continue;
+      added.push(referenceOf(tile));
+      known.add(tile.id);
     }
     if (added.length) change({ library: [...added, ...p.library] });
   }, [faces]);
@@ -808,7 +809,7 @@ function Editor({
     if ("source" in item) {
       const linked = item;
       const saved = projectPhotos(p).find(
-        (ref) => photoKey(ref) === linked.savedId || (linked.hash && ref.hash === linked.hash),
+        (ref) => photoKey(ref) === linked.savedId || matchesHash(ref, linked.hash),
       );
       if (saved && !missingKeys(p).has(photoKey(saved))) item = saved;
     }

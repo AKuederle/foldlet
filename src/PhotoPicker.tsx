@@ -29,6 +29,7 @@ import {
 import { ConnectFolder } from "./Folder";
 import { PhotoPreview, Thumbnail, type LibraryItem, type usePhotoUpload } from "./Library";
 import { missingKeys, photoKey as key, projectPhotos } from "./projects";
+import { imageAccept } from "./heic";
 
 type TilePicker = {
   label: string;
@@ -333,7 +334,11 @@ export function PhotoPicker({
   const chosen = item ? [item] : items.filter((photo) => projectSelection.values.has(key(photo)));
   const unused = items.filter((photo) => !usage(photo).length);
   const local = new Map(items.map((item) => [key(item), item]));
-  const hashes = new Map(items.filter((t) => t.hash).map((t) => [t.hash, t]));
+  const hashes = new Map<string, PhotoRef>();
+  for (const item of items) {
+    if (item.hash) hashes.set(item.hash, item);
+    if (item.id !== undefined && item.sourceHash) hashes.set(item.sourceHash, item);
+  }
   const missing = missingKeys(project);
   const saved = (photo: Listed) => {
     const match = photo.savedId
@@ -592,7 +597,7 @@ export function PhotoPicker({
                   {tile ? "Choose from device" : "Add photos from device"}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept={imageAccept}
                     multiple={!tile}
                     aria-label={tile ? "Choose from device" : "Add photos from device"}
                     onChange={(e) => {

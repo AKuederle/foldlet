@@ -25,6 +25,7 @@ export type Listed = PhotoEntry & { source: Source; label: string; savedId?: str
 export type PhotoFolder = Source & { photos: Listed[]; unreadable: boolean };
 export type Connect = (source: PhotoFolder | null, previous?: PhotoFolder) => void;
 import { imageHash, imageFiles } from "./projects.ts";
+import { isSupportedImage } from "./heic.ts";
 import { photoQueries, folderPreviewOptions } from "./thumbnails.ts";
 
 // Only opaque session IDs and relative entry keys belong in the query cache.
@@ -132,7 +133,7 @@ export async function pickDirectory() {
             children.push({ key: key + name, name, unreadable: true });
             continue;
           }
-          if (!file.type.startsWith("image/")) continue;
+          if (!isSupportedImage(file)) continue;
           children.push({ key: key + name, name, file });
           if (++count > 100) break;
         }

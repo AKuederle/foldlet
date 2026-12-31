@@ -19,6 +19,7 @@ import {
 import { defaultDiameter, defaultFormat } from "./print.ts";
 import { serializeFace } from "./placements.ts";
 import { blankFace, sampleFace } from "./triangles.ts";
+import { convertIfHeic, isHeicBytes, isSupportedImage } from "./heic.ts";
 import {
   blockedMessage,
   discardBlobs,
@@ -335,7 +336,7 @@ export async function restoreFaces(
 }
 
 export const imageFiles = (files: ArrayLike<File> | null) =>
-  Array.from(files ?? []).filter((file) => file.type.startsWith("image/"));
+  Array.from(files ?? []).filter(isSupportedImage);
 export const photoKey = (item: PhotoRef) => item.id ?? item.name;
 export function projectPhotos(project: Project): (PhotoRef | Photo)[] {
   const placed = project.faces.flatMap((f) => f.tiles).filter((t) => !t.empty);
@@ -362,7 +363,13 @@ export async function imageHash(blob: Blob) {
   return checksum(new Uint8Array(await blob.arrayBuffer()));
 }
 
-// The hash identifies file content. IDs are private storage keys owned by
+export function matchesHash(item: PhotoRef, hash: string | undefined) {
+  return !!hash && (item.hash === hash || (item.id !== undefined && item.sourceHash === hash));
+}
+
+// The hash identifies stored file content; sourceHash preserves the original
+// digest when HEIC/HEIF photos are converted to portable JPEG/PNG on import.
+// IDs are private storage keys owned by
 // one project, so deleting a duplicate cannot remove another project's file.
 export async function importPhoto(
   library: PhotoRef[],
@@ -370,8 +377,23 @@ export async function importPhoto(
   file: Blob,
   projectId?: string,
 ) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const hash = await checksum(bytes);
+  const rawBytes = new Uint8Array(await file.arrayBuffer());
+  const rawHash = await checksum(rawBytes);
+  const heic = isHeicBytes(rawBytes);
+  // Skip conversion for saved originals. Staged imports must claim their shared blob below.
+  const existingMatch = heic
+    ? library.find((item) => matchesHash(item, rawHash) && !(item.id && isStaged(item.id)))
+    : undefined;
+  if (existingMatch) {
+    const existing = await decode({ ...reset, ...existingMatch }).catch(() => null);
+    if (existing) return { photo: existing, created: false, repaired: false, claimed: false };
+    if (!existingMatch.id) throw Error("Sample unavailable");
+  }
+  const normalized = heic ? await convertIfHeic(new Blob([rawBytes], { type: file.type })) : null;
+  const bytes = normalized ? new Uint8Array(await normalized.arrayBuffer()) : rawBytes;
+  const hash = normalized ? await checksum(bytes) : rawHash;
+  const sourceHash = normalized ? rawHash : undefined;
+  const type = normalized ? normalized.type : file.type;
   const projectHashKey = projectId ? `${projectId}:${hash}` : undefined;
 
   if (projectHashKey) {
@@ -406,15 +428,26 @@ export async function importPhoto(
   }
 
   const run = async () => {
-    const match = library.find((item) => item.hash === hash);
-    if (match) {
+    const match = existingMatch ?? library.find((item) => matchesHash(item, hash));
+    if (match && match !== existingMatch) {
       const existing = await decode({ ...reset, ...match }).catch(() => null);
       if (existing) return { photo: existing, created: false, repaired: false, claimed: false };
       if (!match.id) throw Error("Sample unavailable");
     }
     // Persist the exact bytes hashed above. A device File can change on disk.
-    const item = match ?? { id: crypto.randomUUID(), name, hash };
-    const image = await decode({ ...reset, ...item }, new Blob([bytes], { type: file.type }), {
+    const item: PhotoRef = match
+      ? {
+          name: match.name,
+          id: match.id!,
+          hash,
+          ...(sourceHash
+            ? { sourceHash }
+            : match.id !== undefined && match.sourceHash
+              ? { sourceHash: match.sourceHash }
+              : {}),
+        }
+      : { id: crypto.randomUUID(), name, hash, ...(sourceHash ? { sourceHash } : {}) };
+    const image = await decode({ ...reset, ...item }, new Blob([bytes], { type }), {
       isNew: !match,
     });
     const claimed = !match && !!item.id;
@@ -451,17 +484,52 @@ export function missingKeys(project: Project) {
     ),
   );
 }
-
-export function recoverFaces(faces: Face[], images: Map<string, HTMLImageElement>) {
+export type RepairedPhoto = { img: HTMLImageElement; hash?: string; sourceHash?: string };
+export function recoverLibrary(library: PhotoRef[], repairs: Map<string, RepairedPhoto>) {
+  if (!library.some((item) => repairs.has(photoKey(item)))) return library;
+  return library.map((item) => {
+    const repair = repairs.get(photoKey(item));
+    if (!repair || item.id === undefined) return item;
+    return {
+      ...item,
+      ...(repair.hash ? { hash: repair.hash } : {}),
+      ...(repair.sourceHash ? { sourceHash: repair.sourceHash } : {}),
+    };
+  });
+}
+export function recoverFaces(faces: Face[], repairs: Map<string, RepairedPhoto>) {
   return faces.map((face) => {
-    if (!face.tiles.some((t) => t.unavailable && images.has(photoKey(t.unavailable)))) return face;
+    const touches = face.tiles.some((t) =>
+      t.empty
+        ? !!(t.unavailable && repairs.has(photoKey(t.unavailable)))
+        : repairs.has(photoKey(t)),
+    );
+    if (!touches) return face;
     return {
       ...face,
       tiles: six(
-        face.tiles.map((t) => {
-          if (!t.unavailable) return t;
-          const img = images.get(photoKey(t.unavailable));
-          return img ? { ...t.unavailable, img } : t;
+        face.tiles.map((t): Tile => {
+          if (t.empty) {
+            if (!t.unavailable) return t;
+            const repair = repairs.get(photoKey(t.unavailable));
+            if (!repair) return t;
+            return {
+              ...t.unavailable,
+              ...(repair.hash ? { hash: repair.hash } : {}),
+              ...(t.unavailable.id !== undefined && repair.sourceHash
+                ? { sourceHash: repair.sourceHash }
+                : {}),
+              img: repair.img,
+            };
+          }
+          const repair = repairs.get(photoKey(t));
+          if (!repair) return t;
+          return {
+            ...t,
+            ...(repair.hash ? { hash: repair.hash } : {}),
+            ...(t.id !== undefined && repair.sourceHash ? { sourceHash: repair.sourceHash } : {}),
+            img: repair.img,
+          };
         }),
       ),
     };

@@ -13,9 +13,9 @@ npm run dev
 
 - `npm test` runs strict TypeScript checks, then the model, layout and storage tests. Use `npm run typecheck` to check the application, service worker, tests, benchmark and Vite+ config separately from the runtime tests.
 - `npm run build` builds the static site in `dist/` with Vite+. TanStack Router generates its route tree from `src/routes`. The [GitHub Pages fallback](https://tanstack.com/router/latest/docs/how-to/deploy-to-production#github-pages) copies `index.html` to `404.html` so the router handles deep links directly.
-- [GitHub Actions](.github/workflows/pages.yml) tests and deploys `main` to GitHub Pages.
+- [GitHub Actions](.github/workflows/pages.yml) tests and deploys the tagged commit to GitHub Pages when a GitHub release is published. Merging to `main` leaves the live site unchanged.
 
-For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node picker.test.ts`, `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, `node print.test.ts`, and `node thumbnails.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
+For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node picker.test.ts`, `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, `node print.test.ts`, `node thumbnails.test.ts`, and `node heic.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
 
 Run `node perf.bench.ts` against the same preview to measure desktop and CPU-throttled mobile interactions with twelve generated 12 MP photos. It accepts the same URL argument.
 
@@ -23,7 +23,7 @@ Run `node perf.bench.ts` against the same preview to measure desktop and CPU-thr
 
 [domain.ts](src/domain.ts) defines the Zod schemas for stored projects, photo references and crops. [placements.ts](src/placements.ts) stores one face-centred transform per photo placement and projects it onto the six editor wedges. Rotation is in degrees. Project schema 2 is independent of the ZIP container version. The project list flags older data and opening a project upgrades it. Unopened projects retain their original format. Run `node migration.test.ts` against a production preview to test the v1 fixtures.
 
-Original file bytes are matched by SHA-256 within each project. Reusing an image preserves independent placements, including those on inactive faces. UUIDs keep IndexedDB ownership separate across projects.
+Original file bytes are matched by SHA-256 within each project. HEIC/HEIF photos are converted on import and backup to JPEG (opaque) or PNG (transparent) so saved projects and `.fotoflex` copies remain portable across browsers. This discards the original HEIC container and metadata, so keep source HEIC files separately if needed. Reusing an image preserves independent placements, including those on inactive faces. UUIDs keep IndexedDB ownership separate across projects.
 
 [sources.ts](src/sources.ts) scans and refreshes device folders and tracks imported photos for the session. [ProjectCopies.tsx](src/ProjectCopies.tsx) handles device transfers and native file sharing. [backup.ts](src/backup.ts) validates the versioned JSON manifest and ZIP entries before opening a local copy.
 
@@ -49,7 +49,7 @@ In **Projects**, choose **Save a copy**. Use **Device** to download a new `.foto
 
 To reopen a backup, make it available on your device and choose **Open project → Device**. Opening a copy adds an independent local project with fresh IDs, even if its name matches existing work. Changes autosave only in this browser. Save another copy to capture later edits.
 
-A copy is an **unencrypted ZIP**. It contains project and print settings, active and inactive faces, assignments, groups, crops, a small PNG preview and all original project photos, including unplaced photos, embedded sample images and original photo metadata. Anyone with access can read them. Folder connections and photos only browsed are excluded. Missing originals prevent export. The reader accepts fotoflex's stored ZIP entries only, checks hashes for corruption, validates the manifest and decodes each photo before publishing the project. Checksums do not authenticate the sender. Only open trusted projects. Limits are 256 MiB per archive, 1,000 photos, 1,000 faces and 2 MiB of manifest data. Large projects need additional working memory and free browser storage.
+A copy is an **unencrypted ZIP**. It contains project and print settings, active and inactive faces, assignments, groups, crops, a small PNG preview and all project photos, including unplaced photos and embedded sample images (original bytes and metadata for standard formats; HEIC/HEIF photos are stored as converted JPEG for opaque images or PNG when transparent, without original HEIC container metadata). Anyone with access can read them. Folder connections and photos only browsed are excluded. Missing originals prevent export. The reader accepts fotoflex's stored ZIP entries only, checks hashes for corruption, validates the manifest and decodes each photo before publishing the project. Checksums do not authenticate the sender. Only open trusted projects. Limits are 256 MiB per archive, 1,000 photos, 1,000 faces and 2 MiB of manifest data. Large projects need additional working memory and free browser storage.
 
 Load the production site online once to install its offline app shell. Restored photos live in IndexedDB and need no provider connection. Clearing site data removes local projects and cached app assets. Keep separate backups. Fetching missing built-in samples needs a connection.
 

@@ -6,6 +6,7 @@ import { ConnectFolder, FolderHeader, useFolders } from "./Folder";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ArrowLeft, Check, ImagePlus, LockKeyhole, Plus, X } from "lucide-react";
 import { create, example, imageFiles, restoreFaces } from "./projects";
+import { imageAccept } from "./heic";
 import { draw } from "./render";
 import { Thumbnail } from "./Library";
 import { evictFiles, previewId } from "./thumbnails";
@@ -166,7 +167,7 @@ export function Setup({
                 ref={picker}
                 type="file"
                 multiple
-                accept="image/*"
+                accept={imageAccept}
                 onChange={(e) => pick(e)}
               />
               <button className="setupSecondary" onClick={() => picker.current!.click()}>

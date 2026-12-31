@@ -1247,3 +1247,48 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
   Reflect.deleteProperty(globalThis, "Image");
   Reflect.deleteProperty(globalThis, "indexedDB");
 }
+
+// HEIC detection identifies real HEIC containers and accepts extension-only files without hijacking AVIF.
+{
+  const { readFileSync } = await import("node:fs");
+  const { isHeicBytes, isSupportedImage } = await import("./src/heic.ts");
+  const { imageFiles } = await import("./src/projects.ts");
+
+  assert.equal(isHeicBytes(new Uint8Array(readFileSync("fixtures/sample-opaque.heic"))), true);
+  assert.equal(isHeicBytes(new Uint8Array(readFileSync("fixtures/sample-alpha.heic"))), true);
+  assert.equal(isHeicBytes(new Uint8Array(readFileSync("fixtures/preview-v1.png"))), false);
+  assert.equal(isHeicBytes(new Uint8Array(readFileSync("public/Peak.jpg"))), false);
+
+  const ftyp = (major: string, ...compat: string[]) => {
+    const size = 16 + compat.length * 4;
+    const buf = new Uint8Array(size);
+    new DataView(buf.buffer).setUint32(0, size, false);
+    const write = (offset: number, text: string) => {
+      for (let i = 0; i < 4; i++) buf[offset + i] = text.charCodeAt(i);
+    };
+    write(4, "ftyp");
+    write(8, major);
+    compat.forEach((brand, i) => write(16 + i * 4, brand));
+    return buf;
+  };
+  assert.equal(isHeicBytes(ftyp("mif1", "heic")), true);
+  assert.equal(isHeicBytes(ftyp("mif1", "msf1")), true);
+  assert.equal(isHeicBytes(ftyp("mif1", "avif")), false);
+  assert.equal(isHeicBytes(ftyp("avif", "mif1")), false);
+  assert.equal(isHeicBytes(ftyp("isom", "mp41")), false);
+
+  assert.equal(isSupportedImage({ name: "IMG_0001.HEIC", type: "" }), true);
+  assert.equal(isSupportedImage({ name: "photo.heif", type: "application/octet-stream" }), true);
+  assert.equal(isSupportedImage({ name: "photo.jpg", type: "image/jpeg" }), true);
+  assert.equal(isSupportedImage({ name: "notes.txt", type: "text/plain" }), false);
+
+  const selected = imageFiles([
+    new File([""], "IMG_0001.HEIC", { type: "" }),
+    new File([""], "notes.txt", { type: "text/plain" }),
+    new File([""], "photo.jpg", { type: "image/jpeg" }),
+  ]);
+  assert.deepEqual(
+    selected.map((f) => f.name),
+    ["IMG_0001.HEIC", "photo.jpg"],
+  );
+}
