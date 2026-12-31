@@ -149,8 +149,16 @@ async function seedProjects(page: Page, photoFiles: string[]) {
 
   // Give the second batch independent content hashes.
   for (const count of [PHOTO_COUNT, 2 * PHOTO_COUNT]) {
-    if (count > PHOTO_COUNT) for (const path of photoFiles) fs.appendFileSync(path, "second");
-    await page.setInputFiles("#files", photoFiles);
+    const batch =
+      count === PHOTO_COUNT
+        ? photoFiles
+        : photoFiles.map((file) => {
+            const copy = path.join(PHOTO_DIR, "second-" + path.basename(file));
+            fs.copyFileSync(file, copy);
+            fs.appendFileSync(copy, "second");
+            return copy;
+          });
+    await page.setInputFiles("#files", batch);
     await page.waitForFunction(
       (count) => JSON.parse(localStorage["fotoflex.workspace"])[0].library.length === count,
       count,

@@ -98,10 +98,10 @@ export const placementSchema = z.object({
   photo: reference,
   triangles: z.array(wedge).min(1).max(6),
   transform: z.object({
-    x: z.number(),
-    y: z.number(),
-    scale: z.number().positive(),
-    rotation: z.number(),
+    x: bounded,
+    y: bounded,
+    scale: bounded.positive(),
+    rotation: bounded,
     mirrored: z.boolean(),
   }),
 });

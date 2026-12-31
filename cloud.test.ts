@@ -13,6 +13,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
   page.setDefaultTimeout(5000);
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  let revision = 1;
   const requests: [string, string][] = [];
   await page.route("https://nc.example/**", (route) => {
     const req = route.request();
@@ -28,7 +29,7 @@ try {
       contentType: "application/xml",
       body: `<d:multistatus xmlns:d="DAV:"><d:response><d:href>${path}</d:href></d:response>
       <d:response><d:href>${path}${nested ? "Cloud%20peak.jpg" : "Trip/"}</d:href>
-      <d:propstat><d:prop>${nested ? "<d:getcontenttype>image/jpeg</d:getcontenttype>" : "<d:collection/>"}</d:prop></d:propstat>
+      <d:propstat><d:prop><d:getetag>${revision}</d:getetag>${nested ? "<d:getcontenttype>image/jpeg</d:getcontenttype>" : "<d:collection/>"}</d:prop></d:propstat>
       </d:response></d:multistatus>`,
     });
   });
@@ -113,6 +114,10 @@ try {
   const tab = (name: string) => page.getByRole("tab", { name }).click();
   await tab("Linked folders");
   await page.getByLabel("Added Cloud peak.jpg").waitFor();
+  await click("Options for Public folder");
+  revision++;
+  await page.getByRole("menuitem", { name: "Refresh folder" }).click();
+  await page.getByLabel("Select Cloud peak.jpg").waitFor();
   await click("Options for Public folder");
   await page.getByRole("menuitem", { name: "Unlink folder" }).click();
   await connect("blocked");

@@ -1,3 +1,4 @@
+import { six } from "./domain";
 import { original } from "./sources";
 import type { PhotoRef, Photo, Tile, Project, WorkspaceProject, Store } from "./domain";
 import type { PhotoFolder, Connect, Listed } from "./sources";
@@ -104,24 +105,46 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
     if (!target) return;
     setUploads((n) => n + 1);
     const added: PhotoRef[] = [];
+    const repairedPhotos = new Map<string, HTMLImageElement>();
     let rejected = 0;
     try {
       if (!images.length) return toast.error("Choose image files to add.");
       for (const image of images) {
         try {
           const file = image instanceof File ? image : await original(image, image.source.signal);
-          const { photo, created } = await importPhoto(
+          const { photo, created, repaired } = await importPhoto(
             [...target.library, ...added],
             image.name,
             file,
           );
           if (!(image instanceof File)) image.savedId = key(photo);
           if (created) added.push(referenceOf(photo));
+          if (repaired) repairedPhotos.set(key(photo), photo.img);
         } catch {
           rejected++;
         }
       }
-      if (!added.length && !rejected) toast("Already in this project");
+      if (repairedPhotos.size) {
+        store((all) =>
+          all.map((p) => {
+            if (p.id !== target.id || "stored" in p || "loading" in p) return p;
+            const current = p as Project;
+            return {
+              ...current,
+              faces: current.faces.map((face) => ({
+                ...face,
+                tiles: six(
+                  face.tiles.map((t) => {
+                    const img = t.unavailable && repairedPhotos.get(key(t.unavailable));
+                    return img && t.unavailable ? { ...t.unavailable, img } : t;
+                  }),
+                ),
+              })),
+            };
+          }),
+        );
+        toast.success("Restored missing photos");
+      } else if (!added.length && !rejected) toast("Already in this project");
       if (rejected && !added.length)
         toast.error(
           "Could not add " +

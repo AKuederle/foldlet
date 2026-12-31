@@ -145,16 +145,21 @@ try {
   await fresh.getByRole("alert").waitFor();
   assert.deepEqual(await projects(fresh), [after]);
   const invalid = JSON.parse(strFromU8(files["project.json"]));
-  invalid.faces[0].placements[0].photo = -1;
-  const json = strToU8(JSON.stringify(invalid));
-  const tampered = {
-    ...files,
-    "project.json": json,
-    "project.sha256": strToU8(createHash("sha256").update(json).digest("hex")),
-  };
-  await open(fresh, Buffer.from(zipSync(tampered, { level: 0 })));
-  await fresh.getByRole("alert").waitFor();
-  assert.deepEqual(await projects(fresh), [after]);
+  for (const field of ["photo", "scale"]) {
+    const bad = structuredClone(invalid);
+    const placement = bad.faces[0].placements[0];
+    if (field === "photo") placement.photo = -1;
+    else placement.transform.scale = 1e307;
+    const json = strToU8(JSON.stringify(bad));
+    const tampered = {
+      ...files,
+      "project.json": json,
+      "project.sha256": strToU8(createHash("sha256").update(json).digest("hex")),
+    };
+    await open(fresh, Buffer.from(zipSync(tampered, { level: 0 })));
+    await fresh.getByRole("alert").waitFor();
+    assert.deepEqual(await projects(fresh), [after]);
+  }
   await fresh.evaluate(() => {
     const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {

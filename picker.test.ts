@@ -80,6 +80,18 @@ try {
   await button("Cancel").click();
   await tab("Linked folders").click();
   await button("Options for Mountains").click();
+  await page.keyboard.press("Escape");
+  await button("Select Mountains.jpg").click();
+  appendFileSync(join(tmp, "Mountains", "summer", "same.jpg"), "changed");
+  appendFileSync(join(tmp, "Mountains", "Mountains.jpg"), "changed");
+  await button("Options for Mountains").click();
+  const replacement = page.waitForEvent("filechooser");
+  await menu("Refresh folder").click();
+  await (await replacement).setFiles(join(tmp, "Mountains"));
+  await button("Add to project (0)").waitFor();
+  assert.equal(await added.count(), 0);
+  assert.equal(await button("Select same.jpg").count(), 2);
+  await button("Options for Mountains").click();
   await menu("Unlink folder").click();
   assert.equal(await page.locator(".pickerSection").count(), 1);
   assert.equal((await library()).length, 8);

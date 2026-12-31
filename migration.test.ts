@@ -99,6 +99,31 @@ try {
     }),
     1,
   );
+  await page.evaluate(async () => {
+    const [p] = JSON.parse(localStorage["fotoflex.workspace"]);
+    p.library.unshift({ ...p.library[0], id: "missing" });
+    localStorage["fotoflex.workspace"] = JSON.stringify([p]);
+  });
+  await page.reload();
+  await page.waitForSelector("#hex");
+  assert.deepEqual((await raw())[0].library, dedup.library);
+  await page.evaluate(async (id) => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const req = indexedDB.open("fotoflex");
+      req.onsuccess = () => resolve(req.result);
+    });
+    const tx = db.transaction("photos", "readwrite");
+    tx.objectStore("photos").delete(id);
+    await new Promise<void>((resolve) => (tx.oncomplete = () => resolve()));
+  }, after.library[0].id);
+  await page.reload();
+  await page.waitForSelector("#hex");
+  await page.setInputFiles("#files", file);
+  await page.getByText("Restored missing photos").waitFor();
+  assert.deepEqual((await raw())[0], dedup);
+  await page.reload();
+  await page.waitForSelector("#hex");
+  assert.equal(await page.getByText(/Could not load Peak/).count(), 0);
   const manifest = readFileSync("fixtures/backup-v1.json");
   const files: Record<string, Uint8Array> = {
     "project.json": manifest,
@@ -139,6 +164,7 @@ try {
   await button("Move").tap();
   const arrow = button("Clockwise");
   assert.equal(await arrow.getAttribute("aria-disabled"), "true");
+  assert(await arrow.locator("svg").isVisible());
   await arrow.tap({ force: true });
   await page.getByText("No other space is available for this tile group.").waitFor();
   assert.equal((await raw())[0].faces[0].selected, 0);

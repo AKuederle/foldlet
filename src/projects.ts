@@ -406,12 +406,16 @@ export async function imageHash(blob: Blob) {
 // The hash identifies file content. IDs are private storage keys owned by
 // one project, so deleting a duplicate cannot remove another project's file.
 export async function importPhoto(library: PhotoRef[], name: string, file: Blob) {
-  const hash = await imageHash(file);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const hash = await checksum(bytes);
   const match = library.find((item) => item.hash === hash);
-  if (match) return { photo: await decode({ ...reset, ...match }), created: false };
-  const item = { id: crypto.randomUUID(), name, hash };
-  const photo = await decode({ ...reset, ...item }, file);
-  return { photo, created: true };
+  if (match && (!match.id || (await photo(match.id)))) {
+    return { photo: await decode({ ...reset, ...match }), created: false, repaired: false };
+  }
+  // Persist the exact bytes hashed above. A device File can change on disk.
+  const item = match ?? { id: crypto.randomUUID(), name, hash };
+  const image = await decode({ ...reset, ...item }, new Blob([bytes], { type: file.type }));
+  return { photo: image, created: !match, repaired: !!match };
 }
 
 export async function restoreProject(
@@ -431,13 +435,28 @@ export async function restoreProject(
       const blob = await photo(ref.id).catch(() => null);
       if (blob) ref.hash = await imageHash(blob);
     }
-    const match = ref.hash && unique.get(ref.hash);
-    if (!match) {
-      if (ref.hash) unique.set(ref.hash, ref);
-      library.push(ref);
+    if (ref.hash) {
+      const match = unique.get(ref.hash);
+      // A cached digest can outlive the IndexedDB original. Never retire
+      // another copy in favour of a missing or unreadable file.
+      if (!match) unique.set(ref.hash, ref);
+      else if (match.id) {
+        const present = await photo(match.id).catch(() => null);
+        if (!present) {
+          if (!ref.id || (await photo(ref.id).catch(() => null))) unique.set(ref.hash, ref);
+          else unique.delete(ref.hash);
+        }
+      }
     }
-    if (match && ref.id) redundant.set(ref.id, ref);
-    refs.set(photoKey(entry), match || ref);
+    refs.set(photoKey(entry), ref);
+  }
+  for (const [key, ref] of refs) {
+    const canonical = ref.hash && unique.get(ref.hash);
+    if (!canonical || canonical === ref) library.push(ref);
+    else {
+      refs.set(key, canonical);
+      if (ref.id) redundant.set(ref.id, ref);
+    }
   }
   const normalized = project.faces.map((face) => ({
     ...face,
