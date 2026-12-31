@@ -218,6 +218,86 @@ try {
   await direct.goBack();
   await direct.waitForSelector(".preview canvas");
   await direct.close();
+
+  // Validated search params, unknown-path redirects, and root loader error recovery.
+  const searchContext = await browser.newContext({ viewport: { width: 1024, height: 812 } });
+  const searchPage = await searchContext.newPage();
+  searchPage.setDefaultTimeout(5000);
+  const searchErrors: Error[] = [];
+  searchPage.on("pageerror", (error) => searchErrors.push(error));
+  await searchPage.goto(new URL("/unknown/deep", url).href);
+  await searchPage.getByRole("button", { name: "Open example" }).waitFor();
+  assert.equal(new URL(searchPage.url()).pathname, "/");
+  await searchPage.getByRole("button", { name: "Open example" }).click();
+  await searchPage.waitForSelector("#hex");
+  await searchPage.goto(new URL("/does/not/exist", url).href);
+  await searchPage.waitForSelector("#hex");
+  assert.equal(new URL(searchPage.url()).pathname, "/");
+
+  await searchPage.getByRole("link", { name: "Print", exact: true }).click();
+  await searchPage.waitForSelector("#layout canvas");
+  assert.equal(new URL(searchPage.url()).search, "");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 1 of 3");
+  await searchPage.locator(".space").getByRole("button", { name: "Next print" }).click();
+  assert.equal(new URL(searchPage.url()).search, "?page=2");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 2 of 3");
+  await searchPage.reload();
+  await searchPage.waitForSelector("#layout canvas");
+  assert.equal(new URL(searchPage.url()).search, "?page=2");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 2 of 3");
+
+  // Assembly guide search param composes with /print?page=2 across refresh and Back/Forward.
+  await searchPage.click("#help");
+  await searchPage.waitForSelector("#diagram canvas");
+  assert.equal(new URL(searchPage.url()).search, "?page=2&guide=true");
+  await searchPage.reload();
+  await searchPage.waitForSelector("#diagram canvas");
+  assert.equal(new URL(searchPage.url()).search, "?page=2&guide=true");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 2 of 3");
+  await searchPage.goBack();
+  await searchPage.locator("dialog[open]").waitFor({ state: "hidden" });
+  assert.equal(new URL(searchPage.url()).search, "?page=2");
+  await searchPage.goForward();
+  await searchPage.waitForSelector("#diagram canvas");
+  assert.equal(new URL(searchPage.url()).search, "?page=2&guide=true");
+  await searchPage.click('[title="Close"]');
+  await searchPage.locator("dialog[open]").waitFor({ state: "hidden" });
+  assert.equal(new URL(searchPage.url()).search, "?page=2");
+
+  // Returning to page 1 strips default search params and keeps Back/Forward working.
+  await searchPage.locator(".space").getByRole("button", { name: "Previous print" }).click();
+  assert.equal(new URL(searchPage.url()).search, "");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 1 of 3");
+  await searchPage.goBack();
+  assert.equal(new URL(searchPage.url()).search, "?page=2");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 2 of 3");
+  await searchPage.goForward();
+  assert.equal(new URL(searchPage.url()).search, "");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 1 of 3");
+
+  // Malformed and out-of-range search params degrade safely.
+  await searchPage.goto(new URL("/print?page=nope&guide=invalid", url).href);
+  await searchPage.waitForSelector("#layout canvas");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 1 of 3");
+  assert.equal(await searchPage.locator("dialog[open]").count(), 0);
+  await searchPage.goto(new URL("/print?page=99", url).href);
+  await searchPage.waitForSelector("#layout canvas");
+  assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 3 of 3");
+
+  // Root loader errors surface errorComponent and recover via router.invalidate().
+  await searchPage.evaluate(() => {
+    localStorage.setItem("fotoflex.workspace", "{broken");
+  });
+  await searchPage.goto(url);
+  await searchPage.getByRole("alert").waitFor();
+  await searchPage.evaluate(() => {
+    localStorage.removeItem("fotoflex.workspace");
+  });
+  await searchPage.getByRole("button", { name: "Retry" }).click();
+  await searchPage.getByRole("button", { name: "Open example" }).waitFor();
+  assert.deepEqual(searchErrors, []);
+  await searchContext.close();
+
   const six = await browser.newPage({ viewport: { width: 360, height: 800 } });
   await six.goto(url);
   await six.getByRole("button", { name: "Start blank" }).click();

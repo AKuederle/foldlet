@@ -1,15 +1,38 @@
-import { createRootRoute, Navigate } from "@tanstack/react-router";
-import { createAtom } from "@tanstack/react-store";
+import {
+  createRootRouteWithContext,
+  Navigate,
+  stripSearchParams,
+  useRouter,
+} from "@tanstack/react-router";
+import type { QueryClient } from "@tanstack/react-query";
+import type { Atom } from "@tanstack/react-store";
+import { z } from "zod";
 import type { WorkspaceProject, PhotoRef } from "../domain";
 import { initial, restoreFaces, referenceOf } from "../projects";
 import { App, Opening } from "../App";
-export const Route = createRootRoute({
+
+export interface RouterContext {
+  queryClient: QueryClient;
+  workspace: Atom<WorkspaceProject[]>;
+}
+
+const rootSearchSchema = z.object({
+  guide: z.boolean().default(false).catch(false),
+});
+
+export const Route = createRootRouteWithContext<RouterContext>()({
+  validateSearch: rootSearchSchema,
+  search: {
+    middlewares: [stripSearchParams({ guide: false })],
+  },
   component: App,
+  errorComponent: RootError,
   notFoundComponent: () => <Navigate to="/" replace />,
   pendingComponent: Opening,
   pendingMs: 150,
   staleTime: Infinity,
-  async loader() {
+  preloadStaleTime: Infinity,
+  async loader({ context }) {
     const projects: WorkspaceProject[] = initial();
     const missing: PhotoRef[] = [];
     if (projects.length)
@@ -17,10 +40,19 @@ export const Route = createRootRoute({
         ...projects[0],
         faces: await restoreFaces(projects[0].faces, (item) => missing.push(referenceOf(item))),
       };
-    // Keep a single editable workspace across all child routes.
-    // The atom closes over its initial value, so seed large images after creation.
-    const workspace = createAtom<WorkspaceProject[]>([]);
-    workspace.set(projects);
-    return { workspace, missing };
+    context.workspace.set(projects);
+    return { missing };
   },
 });
+
+function RootError({ error }: { error: unknown }) {
+  const router = useRouter();
+  return (
+    <div className="loading" role="alert">
+      <div>
+        <p>{error instanceof Error ? error.message : "Could not open fotoflex."}</p>
+        <button onClick={() => router.invalidate()}>Retry</button>
+      </div>
+    </div>
+  );
+}

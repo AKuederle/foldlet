@@ -21,7 +21,14 @@ import { ConnectFolder, ConnectedFolder } from "./Folder";
 import { original } from "./sources";
 import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { getRouteApi, useNavigate, Link, Outlet, useMatches } from "@tanstack/react-router";
+import {
+  getRouteApi,
+  linkOptions,
+  useNavigate,
+  Link,
+  Outlet,
+  useMatches,
+} from "@tanstack/react-router";
 import {
   BookOpen,
   Printer,
@@ -144,11 +151,29 @@ export function Opening() {
   );
 }
 
-const views = [
-  { path: "/", label: "Design", Icon: Hexagon },
-  { path: "/preview", label: "3D preview", Icon: Box },
-  { path: "/print", label: "Print", Icon: Printer },
-] as const;
+const views = linkOptions([
+  {
+    to: "/",
+    label: "Design",
+    Icon: Hexagon,
+    activeOptions: { exact: true, includeSearch: false },
+    resetScroll: false,
+  },
+  {
+    to: "/preview",
+    label: "3D preview",
+    Icon: Box,
+    activeOptions: { exact: true, includeSearch: false },
+    resetScroll: false,
+  },
+  {
+    to: "/print",
+    label: "Print",
+    Icon: Printer,
+    activeOptions: { exact: true, includeSearch: false },
+    resetScroll: false,
+  },
+]);
 export const Photo = React.memo(function Photo({
   face,
   thumb = false,
@@ -176,10 +201,24 @@ export const Photo = React.memo(function Photo({
   }, [face, thumb, wedge, highlightKey, selecting, canvasWidth, canvasHeight]);
   return <canvas ref={ref} width={canvasWidth} height={canvasHeight} {...props} />;
 });
-export function Page({ p, model, guide = false }: { p: Project; model: Model; guide?: boolean }) {
+export function Page({
+  p,
+  model,
+  guide = false,
+  page: controlledPage,
+  onPageChange,
+}: {
+  p: Project;
+  model: Model;
+  guide?: boolean;
+  page?: number;
+  onPageChange?: (page: number) => void;
+}) {
   const count = finishedSize(p).pages.length;
   const [selected, select] = useState(0);
-  const page = Math.max(0, Math.min(selected, count - 1));
+  const current = controlledPage ?? selected;
+  const setPage = onPageChange ?? select;
+  const page = Math.max(0, Math.min(current, count - 1));
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const canvas = sheet(p, model, 140, guide, page);
@@ -190,7 +229,11 @@ export function Page({ p, model, guide = false }: { p: Project; model: Model; gu
       <div ref={ref} id={guide ? "diagram" : "layout"} />
       {count > 1 && (
         <div className="pagePicker">
-          <button aria-label="Previous print" disabled={!page} onClick={() => select(page - 1)}>
+          <button
+            aria-label="Previous print"
+            disabled={!page}
+            onClick={() => setPage(page - 1)}
+          >
             <ChevronLeft />
           </button>
           <span aria-live="polite">
@@ -199,7 +242,7 @@ export function Page({ p, model, guide = false }: { p: Project; model: Model; gu
           <button
             aria-label="Next print"
             disabled={page === count - 1}
-            onClick={() => select(page + 1)}
+            onClick={() => setPage(page + 1)}
           >
             <ChevronRight />
           </button>
@@ -233,8 +276,9 @@ function Brand() {
 }
 const rootApi = getRouteApi("__root__");
 export function App() {
-  const { workspace, missing } = rootApi.useLoaderData();
-  const [projects, store] = useAtom<WorkspaceProject[]>(workspace);
+  const { workspace } = rootApi.useRouteContext();
+  const { missing } = rootApi.useLoaderData();
+  const [projects, store] = useAtom(workspace);
   useEffect(() => {
     missing.forEach(reportMissing);
   }, [missing]);
@@ -311,7 +355,8 @@ function Editor({
   restore: Restore;
 }) {
   const navigate = useNavigate(),
-    view = useMatches().at(-1)!.routeId,
+    view = useMatches({ select: (matches) => matches.at(-1)?.routeId }),
+    guide = rootApi.useSearch({ select: (search) => search.guide }),
     printing = view === "/print";
   const [modal, show] = useState<
       | ""
@@ -321,8 +366,8 @@ function Editor({
       | "Projects"
       | "New project"
       | "Face options"
-      | "Assembly guide"
     >(""),
+    activeModal = modal || (guide ? "Assembly guide" : ""),
     [pending, setPending] = useState<Swap | null>(null),
     [selection, setSelection] = useState<number[] | null>(null),
     [draft, setDraft] = useState<{
@@ -396,7 +441,7 @@ function Editor({
   const { forget, record, undo, redo, canUndo, canRedo, undoToast } = useHistory(
     p,
     change,
-    !printing && !modal,
+    !printing && !activeModal,
     (restored) => {
       setSelection(null);
       const row = document.activeElement?.closest("#rows .row");
@@ -445,18 +490,18 @@ function Editor({
   useEffect(() => {
     if (!pending && !selection) return;
     function cancel(e: KeyboardEvent) {
-      if (e.key === "Escape" && !modal) {
+      if (e.key === "Escape" && !activeModal) {
         setPending(null);
         setSelection(null);
       }
     }
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
-  }, [pending, selection, modal]);
+  }, [pending, selection, activeModal]);
   useEffect(() => {
     setPending(null);
     setHover(null);
-  }, [view, n, p.id, modal]);
+  }, [view, n, p.id, activeModal]);
   useLayoutEffect(() => {
     if (!pending) return;
     const source = faces[pending.index];
@@ -541,7 +586,7 @@ function Editor({
     clearTimeout(hold.current?.timer);
     hold.current = null;
   }
-  useEffect(() => cancelHold, [view, modal, index, p.id]);
+  useEffect(() => cancelHold, [view, activeModal, index, p.id]);
   function tileControls(i?: number): React.DOMAttributes<HTMLElement> {
     return {
       ...desktopEvents(i),
@@ -597,18 +642,18 @@ function Editor({
     }
     return null;
   }
-  const actionsNow = { p, record, modal, undo, cancelDraft, view, undoToast };
+  const actionsNow = { p, record, modal: activeModal, undo, cancelDraft, view, undoToast };
   const latest = useRef(actionsNow);
   latest.current = actionsNow;
   // Native modal dialogs make every element outside them inert. Move the
   // shared toast host without remounting Sonner or losing pending actions.
   const [toastHost] = useState(() => document.createElement("div"));
   useLayoutEffect(() => {
-    const target = photoDialog.current ?? (modal ? dialog.current : document.body);
+    const target = photoDialog.current ?? (activeModal ? dialog.current : document.body);
     toastHost.style.position = "fixed";
     target!.appendChild(toastHost);
     return () => toastHost.remove();
-  }, [modal, toastHost]);
+  }, [activeModal, toastHost]);
   useEffect(() => {
     const known = new Set(p.library.map((t) => t.id));
     const added = [];
@@ -620,13 +665,14 @@ function Editor({
     if (added.length) change({ library: [...added, ...p.library] });
   }, [faces]);
   useEffect(() => {
-    if (modal && modal !== "photo") dialog.current!.showModal();
-    else dialog.current?.close();
-  }, [modal]);
+    if (activeModal && activeModal !== "photo") {
+      if (!dialog.current!.open) dialog.current!.showModal();
+    } else dialog.current?.close();
+  }, [activeModal]);
   useEffect(() => {
-    if (modal === "Face options" && !document.activeElement?.closest(".faceScroll"))
+    if (activeModal === "Face options" && !document.activeElement?.closest(".faceScroll"))
       dialog.current!.querySelector("[data-current=true]")?.scrollIntoView({ block: "nearest" });
-  }, [modal, faces.length]);
+  }, [activeModal, faces.length]);
   useEffect(() => {
     function prepare() {
       const [, w, h] = formats[format];
@@ -663,6 +709,11 @@ function Editor({
       };
   }, [undoToast]);
 
+  function closeModal() {
+    if (modal) show("");
+    else if (guide)
+      navigate({ to: ".", search: (prev) => ({ ...prev, guide: false }), resetScroll: false });
+  }
   function showDesign() {
     if (view !== "/") navigate({ to: "/" });
     if (matchMedia("(max-width:680px)").matches) window.scrollTo(0, 0);
@@ -935,7 +986,13 @@ function Editor({
             </button>
           </div>
         )}
-        <button id="help" aria-label="Assembly guide" onClick={() => show("Assembly guide")}>
+        <button
+          id="help"
+          aria-label="Assembly guide"
+          onClick={() =>
+            navigate({ to: ".", search: (prev) => ({ ...prev, guide: true }), resetScroll: false })
+          }
+        >
           <BookOpen />
           Assembly guide
         </button>
@@ -1039,13 +1096,8 @@ function Editor({
         </aside>
         <section id="stage" data-workspace={!printing}>
           <nav aria-label="Workspace">
-            {views.map(({ path, label, Icon }) => (
-              <Link
-                key={path}
-                to={path}
-                activeOptions={{ exact: true, includeSearch: false }}
-                resetScroll={false}
-              >
+            {views.map(({ label, Icon, ...link }) => (
+              <Link key={link.to} {...link}>
                 <Icon />
                 {label}
               </Link>
@@ -1120,13 +1172,17 @@ function Editor({
       )}
       <dialog
         className={
-          modal === "Select photo" ? "sourcePicker" : modal === "Face options" ? "faceSheet" : ""
+          activeModal === "Select photo"
+            ? "sourcePicker"
+            : activeModal === "Face options"
+              ? "faceSheet"
+              : ""
         }
         ref={dialog}
-        onCancel={(e) => (deleting ? e.preventDefault() : show(""))}
-        aria-label={modal}
+        onCancel={(e) => (deleting ? e.preventDefault() : closeModal())}
+        aria-label={activeModal}
       >
-        {modal === "New project" ? (
+        {activeModal === "New project" ? (
           <Setup
             cancel={() => show("Projects")}
             start={(...args) => {
@@ -1137,8 +1193,8 @@ function Editor({
           />
         ) : (
           <div className="between">
-            <h2>{modal === "Face options" ? "Edit faces" : modal}</h2>
-            <button title="Close" disabled={deleting} onClick={() => show("")}>
+            <h2>{activeModal === "Face options" ? "Edit faces" : activeModal}</h2>
+            <button title="Close" disabled={deleting} onClick={closeModal}>
               <X />
             </button>
           </div>
@@ -1308,14 +1364,16 @@ function Editor({
               )}
             </ProjectPhotos>
           )}
-          {modal === "Assembly guide" && <AssemblyGuide p={p} model={model} fits={size.fits} />}
+          {activeModal === "Assembly guide" && (
+            <AssemblyGuide p={p} model={model} fits={size.fits} />
+          )}
         </div>
       </dialog>
       <div ref={paper} id="paper" />
       {createPortal(
         <Toaster
           theme="light"
-          mobileOffset={{ top: !modal ? 126 : modal === "Face options" ? 8 : 72 }}
+          mobileOffset={{ top: !activeModal ? 126 : activeModal === "Face options" ? 8 : 72 }}
         />,
         toastHost,
       )}

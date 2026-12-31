@@ -1,17 +1,42 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
+import { z } from "zod";
 import { Page, AssemblyDownload, useWorkspace } from "../App";
 import { PrintSize } from "../PrintSize";
 import { formats } from "../print";
 import { Printer, Download } from "lucide-react";
-export const Route = createFileRoute("/print")({ component: PrintView });
+
+const printSearchSchema = z.object({
+  page: z.int().min(1).default(1).catch(1),
+});
+
+export const Route = createFileRoute("/print")({
+  validateSearch: printSearchSchema,
+  search: {
+    middlewares: [stripSearchParams({ page: 1 })],
+  },
+  component: PrintView,
+});
+
 function PrintView() {
   const { p, model, size, change, download } = useWorkspace();
+  const page = Route.useSearch({ select: (search) => search.page });
+  const navigate = Route.useNavigate();
   const { format } = p;
   return (
     <>
       <div className="space">
         {size.fits ? (
-          <Page key={p.printStyle} p={p} model={model} />
+          <Page
+            p={p}
+            model={model}
+            page={page - 1}
+            onPageChange={(next) =>
+              navigate({
+                search: (prev) => ({ ...prev, page: next + 1 }),
+                resetScroll: false,
+              })
+            }
+          />
         ) : (
           <div className="invalidSize">
             {size.value > size.max
