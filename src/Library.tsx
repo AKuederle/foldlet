@@ -264,6 +264,8 @@ export function ProjectPhotos({
       </div>
     </div>
   );
+  // Keep the connection alive when switching between grid and detail.
+  const connection = <div hidden={!!item}>{children}</div>;
   if (!item)
     return (
       <>
@@ -292,7 +294,7 @@ export function ProjectPhotos({
           </div>
           {confirmation}
         </div>
-        {children}
+        {connection}
         {!items.length && <p>Photos you add or place on a tile appear here.</p>}
         <div className="projectGrid">
           {items.map((t) => {
@@ -367,39 +369,42 @@ export function ProjectPhotos({
   const active = used.filter((i) => i < project.n),
     inactive = used.filter((i) => i >= project.n);
   return (
-    <div className="photoView">
-      <button
-        className="allPhotos"
-        onClick={() => {
-          select(null);
-          ask(false);
-        }}
-      >
-        <ArrowLeft />
-        All photos
-      </button>
-      <PhotoPreview item={item} />
-      <strong>{item.name}</strong>
-      <p className="photoUsage">
-        {!used.length && "Not placed on any face"}
-        {!!active.length && (
-          <span>
-            <Eye /> Active · {active.map(faceLetter).join(", ")}
-          </span>
-        )}
-        {!!inactive.length && (
-          <span>
-            <EyeOff /> Inactive · {inactive.map(faceLetter).join(", ")}
-          </span>
-        )}
-      </p>
-      {confirmation || (
-        <button className="danger" onClick={() => ask(true)}>
-          <Trash2 />
-          Delete photo
+    <>
+      <div className="photoView">
+        <button
+          className="allPhotos"
+          onClick={() => {
+            select(null);
+            ask(false);
+          }}
+        >
+          <ArrowLeft />
+          All photos
         </button>
-      )}
-    </div>
+        <PhotoPreview item={item} />
+        <strong>{item.name}</strong>
+        <p className="photoUsage">
+          {!used.length && "Not placed on any face"}
+          {!!active.length && (
+            <span>
+              <Eye /> Active · {active.map(faceLetter).join(", ")}
+            </span>
+          )}
+          {!!inactive.length && (
+            <span>
+              <EyeOff /> Inactive · {inactive.map(faceLetter).join(", ")}
+            </span>
+          )}
+        </p>
+        {confirmation || (
+          <button className="danger" onClick={() => ask(true)}>
+            <Trash2 />
+            Delete photo
+          </button>
+        )}
+      </div>
+      {connection}
+    </>
   );
 }
 

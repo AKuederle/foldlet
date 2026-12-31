@@ -114,6 +114,8 @@ try {
   await click("Disconnect folder");
   await connect("blocked");
   await page.getByText(/allow CORS/).waitFor();
+  await click("Preview Cloud peak.jpg");
+  await click("All photos");
   assert.match(await page.getByLabel("Public folder link").inputValue(), /\/blocked$/);
   await click("Cancel connection");
   assert.doesNotMatch(
