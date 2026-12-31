@@ -4,7 +4,7 @@
   "description": "",
   "scripts": {
     "build": "vp build",
-    "postbuild": "cp dist/index.html dist/404.html",
+    "postbuild": "node -e \"require('node:fs').copyFileSync('dist/index.html','dist/404.html')\"",
     "dev": "vp dev",
     "preview": "vp preview",
     "test": "npm run typecheck && node check.ts",

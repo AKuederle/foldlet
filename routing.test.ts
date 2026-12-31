@@ -232,6 +232,18 @@ try {
   await six.waitForSelector("#layout canvas");
   assert(await six.getByRole("radio", { name: "20 cm" }).isChecked());
   assert(await six.locator("#go").isEnabled());
+  await six.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await six.context().setOffline(true);
+  for (const [path, selector] of [
+    ["/print", "#layout canvas"],
+    ["/preview", ".preview canvas"],
+  ]) {
+    await six.goto(new URL(path, url).href);
+    await six.waitForSelector(selector);
+    await six.reload();
+    await six.waitForSelector(selector);
+    assert.equal(new URL(six.url()).pathname, path);
+  }
 } finally {
   await browser.close();
 }
