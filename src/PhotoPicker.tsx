@@ -25,7 +25,6 @@ import {
   refreshFolder,
   sameEntry,
   deviceFolder,
-  scanFolder,
 } from "./sources";
 import { ConnectFolder } from "./Folder";
 import { PhotoPreview, Thumbnail, type LibraryItem, type usePhotoUpload } from "./Library";
@@ -192,7 +191,7 @@ function FolderGroup({ tile, connect, folder, busy, saved, selected, grid }: Lin
   const events = useLongPress();
   const eligible = folder.photos.filter((item) => !saved(item));
   const all = eligible.every((item) => selected.values.has(item));
-  const manual = folder.label === "Device folder" && !folder.root.handle;
+  const manual = !folder.root.handle;
   async function refresh(files?: FileList | null) {
     setError("");
     setLoading(true);
@@ -202,18 +201,6 @@ function FolderGroup({ tile, connect, folder, busy, saved, selected, grid }: Lin
         throw Error("Choose the same folder to refresh it.");
       const next = await refreshFolder(folder, replacement);
       connect(next, folder);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }
-  async function chooseDrive() {
-    setError("");
-    setLoading(true);
-    try {
-      const source = await folder.choose!(folder.signal, folder.root.key);
-      connect(await scanFolder(source, folder.signal));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -251,12 +238,6 @@ function FolderGroup({ tile, connect, folder, busy, saved, selected, grid }: Lin
                     ? "Deselect all"
                     : "Select all " + eligible.length + " remaining"}
               </Menu.Item>
-              {folder.choose && (
-                <Menu.Item onSelect={chooseDrive}>
-                  <ImagePlus />
-                  Choose files in Drive
-                </Menu.Item>
-              )}
               <Menu.Item onSelect={() => (manual ? directory.current?.click() : refresh())}>
                 <RefreshCw />
                 Refresh folder

@@ -1,5 +1,4 @@
 import { six } from "./domain";
-import { original } from "./sources";
 import type { PhotoRef, Photo, Tile, Project, WorkspaceProject, Store } from "./domain";
 import type { PhotoFolder, Connect, Listed } from "./sources";
 import type { PreviewRef } from "./thumbnails";
@@ -111,7 +110,7 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
       if (!images.length) return toast.error("Choose image files to add.");
       for (const image of images) {
         try {
-          const file = image instanceof File ? image : await original(image, image.source.signal);
+          const file = image instanceof File ? image : image.file;
           const { photo, created, repaired } = await importPhoto(
             [...target.library, ...added],
             image.name,

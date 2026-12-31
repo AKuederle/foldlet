@@ -11,14 +11,7 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
-    "types": [
-      "node",
-      "vite-plus/client",
-      "wicg-file-system-access",
-      "google.picker",
-      "google.accounts",
-      "gapi"
-    ],
+    "types": ["node", "vite-plus/client", "wicg-file-system-access"],
     "paths": { "@/*": ["./src/*"] },
     "skipLibCheck": true
   },
