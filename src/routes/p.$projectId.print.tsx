@@ -1,25 +1,26 @@
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
-import { z } from "zod";
+
 import { Page, AssemblyDownload, useWorkspace } from "../App";
 import { PrintSize } from "../PrintSize";
 import { formats } from "../print";
 import { Printer, Download } from "lucide-react";
 
-const printSearchSchema = z.object({
-  page: z.int().min(1).default(1).catch(1),
-});
-
-export const Route = createFileRoute("/print")({
-  validateSearch: printSearchSchema,
+export const Route = createFileRoute("/p/$projectId/print")({
+  validateSearch: (input): { page?: number } => ({
+    page:
+      typeof input.page === "number" && Number.isSafeInteger(input.page) && input.page > 0
+        ? input.page
+        : 1,
+  }),
   search: {
-    middlewares: [stripSearchParams({ page: 1 })],
+    middlewares: [stripSearchParams<{ guide?: boolean; page?: number }>({ page: 1 })],
   },
   component: PrintView,
 });
 
 function PrintView() {
   const { p, model, size, change, download } = useWorkspace();
-  const page = Route.useSearch({ select: (search) => search.page });
+  const page = Route.useSearch({ select: (search) => search.page ?? 1 });
   const navigate = Route.useNavigate();
   const { format } = p;
   function showSheet(sheet: number, replace = false) {

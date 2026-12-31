@@ -16,5 +16,5 @@
     "skipLibCheck": true
   },
   "include": ["*.ts", "src"],
-  "exclude": ["src/offline.ts", "src/heic.worker.ts"]
+  "exclude": ["src/offline.ts", "src/heic.worker.ts", "src/thumbnail.worker.ts", "src/archive.worker.ts"]
 }

@@ -1,3 +1,4 @@
+import * as S from "effect/Schema";
 import { openStored } from "./src/placements.ts";
 import { snapshotOf, create, samples, reset } from "./src/projects.ts";
 import assert from "node:assert/strict";
@@ -5,6 +6,16 @@ import type { Page } from "playwright";
 import { workspaceSchema, type SavedProject, type StoredProject } from "./src/domain.ts";
 import { sampleFace } from "./src/triangles.ts";
 import { readFileSync } from "node:fs";
+
+// Exercise the real chooser and directory entries in a browser without native handles.
+export async function chooseFolder(page: Page, folder: string, label = "Connect folder") {
+  await page.evaluate(() => {
+    Reflect.deleteProperty(window, "showDirectoryPicker");
+  });
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: label, exact: true }).click();
+  await (await chooser).setFiles(folder);
+}
 
 export type WorkspaceRecord = {
   rev: number;
@@ -25,10 +36,18 @@ export async function rawWorkspaceRecord(page: Page): Promise<WorkspaceRecord | 
             return;
           }
           const tx = db.transaction("workspace", "readonly");
-          const get = tx.objectStore("workspace").get("current");
+          const get = tx.objectStore("workspace").getAll();
           get.onsuccess = () => {
             db.close();
-            resolve((get.result as WorkspaceRecord | undefined) ?? null);
+            const records = get.result.sort((a, b) => b.modified - a.modified);
+            resolve(
+              records.length
+                ? {
+                    rev: records[0].rev,
+                    projects: records.map((row) => row.project),
+                  }
+                : null,
+            );
           };
           get.onerror = () => {
             db.close();
@@ -46,7 +65,7 @@ export async function rawWorkspace(page: Page): Promise<any[]> {
 
 export async function savedProjects(page: Page): Promise<SavedProject[]> {
   const raw: unknown = await rawWorkspace(page);
-  const projects = workspaceSchema.parse(raw);
+  const projects = S.decodeUnknownSync(workspaceSchema)(raw);
   assert.deepEqual(raw, projects, "Workspace contains fields outside the saved project schema");
   return projects.map(openStored);
 }
@@ -85,7 +104,12 @@ export async function updateWorkspace(
         req.onsuccess = () => {
           const db = req.result;
           const tx = db.transaction("workspace", "readwrite");
-          tx.objectStore("workspace").put(value, "current");
+          const store = tx.objectStore("workspace");
+          store.clear();
+          const now = Date.now();
+          value.projects.forEach((project, i) => {
+            store.put({ rev: value.rev, modified: now - i, project }, "project:" + project.id);
+          });
           tx.oncomplete = () => {
             db.close();
             resolve();

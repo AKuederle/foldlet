@@ -1,30 +1,20 @@
-import { openStored } from "../placements";
 import {
   createRootRouteWithContext,
   Navigate,
   stripSearchParams,
   useRouter,
 } from "@tanstack/react-router";
-import type { QueryClient } from "@tanstack/react-query";
-import type { Atom } from "@tanstack/react-store";
-import { z } from "zod";
-import { schemaVersion, type WorkspaceProject, type PhotoRef } from "../domain";
-import { initial, restoreProject, referenceOf } from "../projects";
+import type { createApplication } from "../session";
 import { App, Opening } from "../App";
 
 export interface RouterContext {
-  queryClient: QueryClient;
-  workspace: Atom<WorkspaceProject[]>;
+  app: ReturnType<typeof createApplication>;
 }
 
-const rootSearchSchema = z.object({
-  guide: z.boolean().default(false).catch(false),
-});
-
 export const Route = createRootRouteWithContext<RouterContext>()({
-  validateSearch: rootSearchSchema,
+  validateSearch: (input): { guide?: boolean } => ({ guide: input.guide === true }),
   search: {
-    middlewares: [stripSearchParams({ guide: false })],
+    middlewares: [stripSearchParams<{ guide?: boolean }>({ guide: false })],
   },
   component: App,
   errorComponent: RootError,
@@ -33,17 +23,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   pendingMs: 150,
   staleTime: Infinity,
   preloadStaleTime: Infinity,
-  async loader({ context }) {
-    const unopened = await initial();
-    const projects: WorkspaceProject[] = [...unopened];
-    const missing: PhotoRef[] = [];
-    if (unopened[0]?.stored.schemaVersion === schemaVersion) {
-      const first = openStored(unopened[0].stored);
-      projects[0] = await restoreProject(first, (item) => missing.push(referenceOf(item)));
-    }
-    context.workspace.set(projects);
-    return { missing };
-  },
+  loader: ({ context, abortController }) => context.app.catalog(abortController.signal),
 });
 
 function RootError({ error }: { error: unknown }) {

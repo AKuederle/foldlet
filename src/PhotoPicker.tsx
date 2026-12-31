@@ -178,33 +178,55 @@ function PhotoGrid({
 
 type LinkedProps = Pick<PickerProps, "tile" | "connect"> & {
   folder: PhotoFolder;
+  visible: boolean;
+  setRefreshing: (busy: boolean) => void;
   busy: boolean;
   saved: (item: Listed) => PhotoRef | undefined;
   selected: ReturnType<typeof useSelection<Listed>>;
   grid: (items: Entry[]) => React.ReactNode;
 };
-function FolderGroup({ tile, connect, folder, busy, saved, selected, grid }: LinkedProps) {
+function FolderGroup({
+  tile,
+  connect,
+  folder,
+  visible,
+  busy,
+  saved,
+  selected,
+  grid,
+  setRefreshing,
+}: LinkedProps) {
   const [expanded, expand] = useState(true);
   const [menu, showMenu] = useState(false);
   const [loading, setLoading] = useState(false);
+  const refreshTask = useRef<AbortController>(null);
+  useEffect(() => () => refreshTask.current?.abort(), []);
   const [error, setError] = useState("");
   const directory = useRef<HTMLInputElement>(null);
   const events = useLongPress();
+  // Keep the scan and its result across tab changes without rendering hidden thumbnails.
+  if (!visible) return null;
   const eligible = folder.photos.filter((item) => !saved(item));
   const all = eligible.every((item) => selected.values.has(item));
-  const manual = !folder.root.handle;
+  const manual = folder.refresh !== "rescan";
   async function refresh(files?: FileList | null) {
     setError("");
+    const task = new AbortController();
+    refreshTask.current = task;
+    setRefreshing(true);
     setLoading(true);
     try {
-      const replacement = files ? deviceFolder(files) : undefined;
+      const replacement =
+        files && folder.refresh !== "rescan" ? deviceFolder(files, folder.refresh) : undefined;
       if (replacement && replacement.root.name !== folder.root.name)
         throw Error("Choose the same folder to refresh it.");
-      const next = await refreshFolder(folder, replacement);
-      connect(next, folder);
+      const next = await refreshFolder(folder, replacement, task.signal);
+      if (task.signal.aborted) next.disconnect();
+      else connect(next, folder);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      setRefreshing(false);
       setLoading(false);
     }
   }
@@ -241,7 +263,7 @@ function FolderGroup({ tile, connect, folder, busy, saved, selected, grid }: Lin
               </Menu.Item>
               <Menu.Item onSelect={() => (manual ? directory.current?.click() : refresh())}>
                 <RefreshCw />
-                Refresh folder
+                {folder.refresh === "files" ? "Reselect photos" : "Refresh folder"}
               </Menu.Item>
               <Menu.Item className="danger" onSelect={() => connect(null, folder)}>
                 <Unlink />
@@ -256,7 +278,7 @@ function FolderGroup({ tile, connect, folder, busy, saved, selected, grid }: Lin
           hidden
           type="file"
           multiple
-          {...{ webkitdirectory: "" }}
+          {...(folder.refresh === "files" ? { accept: imageAccept } : { webkitdirectory: "" })}
           ref={directory}
           onChange={(e) => {
             if (e.target.files?.length) void refresh(e.target.files);
@@ -315,7 +337,8 @@ export function PhotoPicker({
   const item = items.find((t) => key(t) === selected);
   const projectSelection = useSelection<string>(),
     linkedSelection = useSelection<Listed>();
-  const busy = uploads.busy || deleting;
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = uploads.busy || deleting || refreshing;
   const byPhoto = useMemo(() => {
     const map = new Map<string, number[]>();
     project.faces.forEach((face, index) => {
@@ -622,15 +645,15 @@ export function PhotoPicker({
                 ? "Link a folder in Project photos to see its photos here."
                 : "Only photos you add or use are saved in this project."}
             </small>
-            {tab === "linked" &&
-              folders.map((folder) => (
-                <FolderGroup
-                  key={folder.id}
-                  connect={updateFolder}
-                  {...{ folder, busy, saved, tile, grid }}
-                  selected={linkedSelection}
-                />
-              ))}
+            {folders.map((folder) => (
+              <FolderGroup
+                key={folder.id}
+                visible={tab === "linked"}
+                connect={updateFolder}
+                {...{ folder, busy, saved, tile, grid, setRefreshing }}
+                selected={linkedSelection}
+              />
+            ))}
           </div>
           {!tile && folders.length > 0 && (
             <div className="pickerFooter">
@@ -643,7 +666,7 @@ export function PhotoPicker({
                 }}
               >
                 <ImagePlus />
-                {busy ? "Adding…" : "Add to project (" + imports.length + ")"}
+                {uploads.busy ? "Adding…" : "Add to project (" + imports.length + ")"}
               </button>
             </div>
           )}

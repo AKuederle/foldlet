@@ -8,7 +8,8 @@
     "dev": "vp dev",
     "preview": "vp preview",
     "test": "npm run typecheck && node check.ts",
-    "typecheck": "tsc && tsc -p tsconfig.worker.json"
+    "typecheck": "tsc && tsc -p tsconfig.worker.json",
+    "test:tear": "tsc -p tear && npm run build && node tear/run.ts"
   },
   "keywords": [],
   "author": "",
@@ -20,10 +21,10 @@
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-router": "^1.172.1",
-    "@tanstack/react-store": "^0.11.4",
     "@vitejs/plugin-react": "^6.4.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "effect": "^3.22.6",
     "fflate": "^0.8.4",
     "libheif-js": "^1.23.7",
     "lucide-react": "^1.97.0",
@@ -34,8 +35,7 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
-    "vite-plus": "^1.12.0",
-    "zod": "^4.6.7"
+    "vite-plus": "^1.12.0"
   },
   "devDependencies": {
     "@tanstack/router-plugin": "^1.170.3",

@@ -19,14 +19,17 @@ import {
 import { defaultDiameter, defaultFormat } from "./print.ts";
 import { serializeFace } from "./placements.ts";
 import { blankFace, sampleFace } from "./triangles.ts";
-import { convertIfHeic, isHeicBytes, isSupportedImage } from "./heic.ts";
+import { isSupportedImage } from "./heic.ts";
+import { ImageImporter, imageHash, MediaService, THUMB_MAX_SIDE } from "./media.ts";
+import { runtime } from "./runtime.ts";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import {
   blockedMessage,
   discardBlobs,
   flushPendingSave,
   isStaged,
   loadWorkspace,
-  markRedundant,
   onCommit,
   onDiscard,
   readPhoto,
@@ -54,11 +57,22 @@ export {
   WorkspaceConflict,
 };
 
-export const THUMB_MAX_SIDE = 320;
+export function convertIfHeic(
+  blob: Blob,
+  options?: { maxSide?: number; signal?: AbortSignal },
+): Promise<Blob> {
+  return runtime.runPromise(
+    Effect.flatMap(ImageImporter, (importer) => importer.normalize(blob, options?.maxSide)),
+    { signal: options?.signal },
+  );
+}
 
 // Coordinate overlapping imports of identical bytes within one project so
 // concurrent folder/desktop actions consolidate onto a single staged ID.
-const stagedByProjectHash = new Map<string, { ref: PhotoRef; claims: number }>();
+const stagedByProjectHash = new Map<
+  string,
+  { ref: PhotoRef; claims: number; repaired: boolean; libraryOwned: boolean }
+>();
 const stagedKeyById = new Map<string, string>();
 const inFlightImports = new Map<
   string,
@@ -117,6 +131,18 @@ export function drawThumbnailBlob(
   });
 }
 
+// Every importer acquires a claim. Only one survives publication, even when
+// the same file was dropped twice or was also imported by a folder action.
+export function adoptImports(images: PhotoRef[]) {
+  for (const image of images) {
+    const key = image.id && stagedKeyById.get(image.id);
+    const entry = key && stagedByProjectHash.get(key);
+    if (!entry) continue;
+    if (entry.libraryOwned) entry.claims--;
+    else entry.libraryOwned = true;
+  }
+}
+
 // Cancel unpublished temporary imports without disturbing blobs adopted or
 // already committed by another concurrent placement.
 export async function discardImports(images: PhotoRef[]) {
@@ -131,23 +157,6 @@ export async function discardImports(images: PhotoRef[]) {
         entry.claims--;
         continue;
       }
-      stagedByProjectHash.delete(projectHashKey);
-      stagedKeyById.delete(id);
-    }
-    idsToDrop.push(id);
-  }
-  if (!idsToDrop.length) return;
-  await discardBlobs(idsToDrop);
-}
-
-// Explicit project-photo deletion removes committed originals and thumbnails.
-export async function deleteStoredPhotos(images: PhotoRef[]) {
-  const idsToDrop: string[] = [];
-  for (const image of images) {
-    const id = image?.id;
-    if (!id) continue;
-    const projectHashKey = stagedKeyById.get(id);
-    if (projectHashKey) {
       stagedByProjectHash.delete(projectHashKey);
       stagedKeyById.delete(id);
     }
@@ -193,11 +202,7 @@ export function example() {
     ],
   };
 }
-export async function decode<T extends PhotoRef>(
-  data: T,
-  file?: Blob,
-  options?: { isNew?: boolean },
-) {
+export async function decode<T extends PhotoRef>(data: T, file?: Blob) {
   // Materialize device File handles into owned in-memory Blob bytes immediately
   // so Android content:// permissions cannot expire before the IDB commit.
   const owned =
@@ -215,8 +220,11 @@ export async function decode<T extends PhotoRef>(
   }
   if (owned) {
     if (!data.id) throw Error("Imported photos need an ID");
-    const thumb = (await drawThumbnailBlob(img, owned.type).catch(() => null)) ?? owned;
-    stagePhoto(data.id, owned, thumb, options?.isNew ?? true);
+    const thumb =
+      (await runtime.runPromise(Effect.flatMap(MediaService, (media) => media.resize(owned)))) ??
+      (await drawThumbnailBlob(img, owned.type).catch(() => null)) ??
+      owned;
+    stagePhoto(data.id, owned, thumb);
   }
   return { ...data, img };
 }
@@ -251,12 +259,12 @@ export function snapshotOf(project: WorkspaceProject): StoredProject {
   };
 }
 
-export function save(projects: WorkspaceProject[], signal?: AbortSignal) {
-  return saveNow(projects.map(snapshotOf), signal);
+export function save(project: WorkspaceProject, signal?: AbortSignal) {
+  return saveNow(snapshotOf(project), signal);
 }
 
-export function autosave(projects: WorkspaceProject[]) {
-  scheduleSave(projects.map(snapshotOf));
+export function autosave(project: WorkspaceProject) {
+  scheduleSave(snapshotOf(project));
 }
 
 // A single project can use the same photo across many groups.
@@ -317,9 +325,15 @@ export async function restoreFaces(
         URL.revokeObjectURL(url);
       }
     }
-    for (let i = 0; i < local.length; i += 3) {
-      await Promise.all(local.slice(i, i + 3).map(restorePhoto));
-    }
+    await runtime.runPromise(
+      Effect.flatMap(MediaService, (media) =>
+        Effect.forEach(
+          local,
+          (entry) => media.foreground(Effect.promise(() => restorePhoto(entry))),
+          { concurrency: 3, discard: true },
+        ),
+      ),
+    );
   }
   await Promise.all(staticTasks);
   return faces.map((face) => ({
@@ -354,14 +368,7 @@ export function clearPhotos(faces: Face[], keys: ReadonlySet<string>): Face[] {
   }));
 }
 
-export async function checksum(bytes: Uint8Array<ArrayBuffer>) {
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-export async function imageHash(blob: Blob) {
-  return checksum(new Uint8Array(await blob.arrayBuffer()));
-}
+export { checksum, imageHash } from "./media.ts";
 
 export function matchesHash(item: PhotoRef, hash: string | undefined) {
   return !!hash && (item.hash === hash || (item.id !== undefined && item.sourceHash === hash));
@@ -371,59 +378,93 @@ export function matchesHash(item: PhotoRef, hash: string | undefined) {
 // digest when HEIC/HEIF photos are converted to portable JPEG/PNG on import.
 // IDs are private storage keys owned by
 // one project, so deleting a duplicate cannot remove another project's file.
-export async function importPhoto(
-  library: PhotoRef[],
+export function importPhoto(
+  library: PhotoRef[] | (() => PhotoRef[]),
   name: string,
   file: Blob,
-  projectId?: string,
+  projectId: string,
+  signal?: AbortSignal,
 ) {
-  const rawBytes = new Uint8Array(await file.arrayBuffer());
-  const rawHash = await checksum(rawBytes);
-  const heic = isHeicBytes(rawBytes);
-  // Skip conversion for saved originals. Staged imports must claim their shared blob below.
-  const existingMatch = heic
-    ? library.find((item) => matchesHash(item, rawHash) && !(item.id && isStaged(item.id)))
-    : undefined;
-  if (existingMatch) {
-    const existing = await decode({ ...reset, ...existingMatch }).catch(() => null);
-    if (existing) return { photo: existing, created: false, repaired: false, claimed: false };
-    if (!existingMatch.id) throw Error("Sample unavailable");
-  }
-  const normalized = heic ? await convertIfHeic(new Blob([rawBytes], { type: file.type })) : null;
-  const bytes = normalized ? new Uint8Array(await normalized.arrayBuffer()) : rawBytes;
-  const hash = normalized ? await checksum(bytes) : rawHash;
-  const sourceHash = normalized ? rawHash : undefined;
-  const type = normalized ? normalized.type : file.type;
-  const projectHashKey = projectId ? `${projectId}:${hash}` : undefined;
-
-  if (projectHashKey) {
-    const running = inFlightImports.get(projectHashKey);
-    if (running) {
-      const first = await running;
-      const entry = pruneStagedIndex(projectHashKey);
-      if (entry) entry.claims++;
-      return {
-        photo: { ...reset, ...referenceOf(first.photo), img: first.photo.img },
-        created: false,
-        repaired: first.repaired,
-        claimed: !!entry,
-      };
+  // Another drop can commit while this one is reading or converting its file.
+  const currentLibrary = () => (typeof library === "function" ? library() : library);
+  const acquire = Effect.gen(function* () {
+    const importer = yield* ImageImporter;
+    const { sourceHash, prepare } = yield* importer.capture(file);
+    const existingMatch = sourceHash
+      ? currentLibrary().find(
+          (item) => matchesHash(item, sourceHash) && !(item.id && isStaged(item.id)),
+        )
+      : undefined;
+    if (existingMatch) {
+      const existing = yield* Effect.tryPromise(() => decode({ ...reset, ...existingMatch })).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (existing) return { photo: existing, created: false, repaired: false, claimed: false };
+      if (!existingMatch.id) return yield* Effect.fail(new Error("Sample unavailable"));
     }
-    const existing = pruneStagedIndex(projectHashKey);
-    if (existing) {
-      existing.claims++;
-      try {
-        const decoded = await decode({ ...reset, ...existing.ref });
-        return {
-          photo: decoded,
-          created: false,
-          repaired: false,
-          claimed: true,
-        };
-      } catch (error) {
-        await discardImports([existing.ref]).catch(() => {});
-        throw error;
-      }
+    const { blob, hash } = yield* prepare;
+    // Once staging starts the producer must finish even if this caller leaves.
+    // The scope owns one lease until the caller accepts the prepared photo.
+    return yield* Effect.acquireUseRelease(
+      Effect.tryPromise(() =>
+        stageImport(currentLibrary(), name, projectId, blob, hash, sourceHash, existingMatch),
+      ),
+      (result) => {
+        if (signal?.aborted) return Effect.interrupt;
+        if (!result.repaired) return Effect.succeed(result);
+        // Only the first accepted repair transfers its lease to the library.
+        // Concurrent importers still own their leases until they settle.
+        if (result.claimed) adoptImports([result.photo]);
+        return Effect.succeed({ ...result, claimed: false });
+      },
+      (result, exit) =>
+        Exit.isFailure(exit) && result.claimed
+          ? Effect.promise(() => discardImports([result.photo]))
+          : Effect.void,
+    );
+  });
+  return runtime.runPromise(
+    Effect.flatMap(MediaService, (media) => media.foreground(acquire)),
+    { signal },
+  );
+}
+
+async function stageImport(
+  library: PhotoRef[],
+  name: string,
+  projectId: string,
+  blob: Blob,
+  hash: string,
+  sourceHash?: string,
+  existingMatch?: PhotoRef,
+) {
+  const projectHashKey = `${projectId}:${hash}`;
+  const running = inFlightImports.get(projectHashKey);
+  if (running) {
+    const first = await running;
+    const entry = pruneStagedIndex(projectHashKey);
+    if (entry) entry.claims++;
+    return {
+      photo: { ...reset, ...referenceOf(first.photo), img: first.photo.img },
+      created: false,
+      repaired: first.repaired,
+      claimed: !!entry,
+    };
+  }
+  const existing = pruneStagedIndex(projectHashKey);
+  if (existing) {
+    existing.claims++;
+    try {
+      const decoded = await decode({ ...reset, ...existing.ref });
+      return {
+        photo: decoded,
+        created: false,
+        repaired: existing.repaired,
+        claimed: true,
+      };
+    } catch (error) {
+      await discardImports([existing.ref]).catch(() => {});
+      throw error;
     }
   }
 
@@ -447,18 +488,20 @@ export async function importPhoto(
               : {}),
         }
       : { id: crypto.randomUUID(), name, hash, ...(sourceHash ? { sourceHash } : {}) };
-    const image = await decode({ ...reset, ...item }, new Blob([bytes], { type }), {
-      isNew: !match,
-    });
-    const claimed = !match && !!item.id;
-    if (projectHashKey && claimed && item.id) {
-      stagedByProjectHash.set(projectHashKey, { ref: referenceOf(item), claims: 1 });
+    const image = await decode({ ...reset, ...item }, blob);
+    const claimed = !!item.id;
+    if (claimed && item.id) {
+      stagedByProjectHash.set(projectHashKey, {
+        ref: referenceOf(item),
+        claims: 1,
+        repaired: !!match,
+        libraryOwned: false,
+      });
       stagedKeyById.set(item.id, projectHashKey);
     }
     return { photo: image, created: !match, repaired: !!match, claimed };
   };
 
-  if (!projectHashKey) return run();
   const promise = run();
   inFlightImports.set(projectHashKey, promise);
   try {
@@ -570,10 +613,7 @@ export async function restoreProject(
   for (const [key, ref] of refs) {
     const canonical = ref.hash && unique.get(ref.hash);
     if (!canonical || canonical === ref) library.push(ref);
-    else {
-      refs.set(key, canonical);
-      if (ref.id) markRedundant(ref.id);
-    }
+    else refs.set(key, canonical);
   }
   const normalized = project.faces.map((face) => ({
     ...face,

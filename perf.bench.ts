@@ -181,8 +181,8 @@ async function seedProjects(page: Page, photoFiles: string[]) {
     fixture("Large Beta", base.library.slice(PHOTO_COUNT), 6, 2),
   ]);
 
-  // Reload so all faces decode cleanly through the normal app startup path.
-  await page.reload();
+  // The fixtures replaced the seed ID. Enter through the catalog to open Large Alpha.
+  await page.goto(url);
   await page.waitForSelector("#hex");
   await page.waitForTimeout(150);
   await verifyFaces(page, FACE_COUNT);

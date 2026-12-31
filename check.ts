@@ -1,3 +1,4 @@
+import "./history.test.ts";
 import { moveFace } from "./src/placements.ts";
 import { snapshotOf } from "./src/projects.ts";
 import { flatStrip, openChain } from "./src/strip.ts";
@@ -106,7 +107,7 @@ import { sheet, geometry, packing, finishedSize, formats, formatGroups } from ".
 import {
   autosave,
   create,
-  deleteStoredPhotos,
+  adoptImports,
   discardImports,
   example,
   flushPendingSave,
@@ -119,7 +120,7 @@ import {
   StorageError,
   WorkspaceConflict,
 } from "./src/projects.ts";
-import { resetStorageForTesting, stagePhoto } from "./src/storage.ts";
+import { resetStorageForTesting, stagePhoto, saveState } from "./src/storage.ts";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.ts";
 import {
   orientCrop,
@@ -331,11 +332,13 @@ assert.equal(moveFace({ ...blocked, selected: 0 }, 1), null);
 const skipped = assign(disconnected, [1, 5], original);
 assert.deepEqual(members(moveFace({ ...skipped, selected: 0 }, 1)!, 2), [2, 4]);
 
-// The browser serializes local framing and group membership into IndexedDB v3,
+// The browser serializes local framing and group membership into IndexedDB v4,
 // migrates legacy localStorage once, and recovers from closed connections.
 function createFakeIndexedDB() {
   const stores = new Map<string, Map<string, unknown>>();
   let openCount = 0;
+  let photoWrites = 0;
+  let afterPut: (() => void) | undefined;
   let forceNextPutError: Error | null = null;
   let activeConnection: { closed: boolean; onclose: (() => void) | null } | null = null;
 
@@ -401,6 +404,12 @@ function createFakeIndexedDB() {
               const map = stores.get(name)!;
               return {
                 transaction: tx,
+                getAll() {
+                  const request = this.get("unused");
+                  const result = { ...request, result: [...map.values()] };
+                  request.onsuccess = () => result.onsuccess?.();
+                  return result;
+                },
                 get(key: string) {
                   pendingOps++;
                   const r = {
@@ -439,7 +448,11 @@ function createFakeIndexedDB() {
                       tx.abort();
                       return;
                     }
+                    if (name === "photos") photoWrites++;
                     map.set(key, value);
+                    const callback = afterPut;
+                    afterPut = undefined;
+                    callback?.();
                     r.onsuccess?.();
                     finish();
                   });
@@ -482,8 +495,14 @@ function createFakeIndexedDB() {
   return {
     idb,
     stores,
+    get photoWrites() {
+      return photoWrites;
+    },
     get openCount() {
       return openCount;
+    },
+    onNextPut(callback: () => void) {
+      afterPut = callback;
     },
     setNextPutError(err: Error | null) {
       forceNextPutError = err;
@@ -519,84 +538,106 @@ function createFakeIndexedDB() {
       tiles: six(f.tiles.map((t) => ({ ...t, img: image(1, 1) }))),
     })),
   };
-  await save([editableProject]);
+  await save(editableProject);
   const expected = JSON.parse(JSON.stringify([snapshotOf(project)]));
   const workspaceKey = "fotoflex.workspace";
-  const record = fake.stores.get("workspace")!.get("current") as { rev: number; projects: unknown };
-  assert.equal(record.rev, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(record.projects)), expected);
+  const catalog = () => fake.stores.get("workspace")!;
+  const key = "project:" + project.id;
+  const stored = () => catalog().get(key) as { rev: number; project: (typeof expected)[0] };
+  assert.equal(stored().rev, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(stored().project)), expected[0]);
   assert.deepEqual((await initial()).map(snapshotOf), expected);
 
   // Mobile Chrome unexpected IDB close must reopen and save without failing.
   const opensBeforeClose = fake.openCount;
   fake.simulateMobileClose();
-  await save([{ ...editableProject, name: "Recovered after close" }]);
+  await save({ ...editableProject, name: "Recovered after close" });
   assert.equal(fake.openCount, opensBeforeClose + 1);
   assert.equal((await initial())[0].name, "Recovered after close");
 
   // WorkspaceConflict aborts atomically: staged photos must not leak into IDB.
-  const currentRecord = fake.stores.get("workspace")!.get("current") as {
-    rev: number;
-    projects: unknown[];
-  };
-  fake.stores.get("workspace")!.set("current", {
-    rev: currentRecord.rev + 1,
-    projects: [{ ...expected[0], name: "Other tab edit" }],
+  catalog().set(key, {
+    ...stored(),
+    rev: stored().rev + 1,
+    project: { ...expected[0], name: "Other tab edit" },
   });
+  // Independent project revisions let another project commit despite stale catalog data.
+  await save({ ...editableProject, id: "another", name: "Independent" });
+  assert.equal(catalog().has("project:another"), true);
+  assert.equal(stored().project.name, "Other tab edit");
+  catalog().delete("project:another");
   stagePhoto("conflict-photo", new Blob(["abc"]), new Blob(["t"]));
   await assert.rejects(
-    save([
-      {
-        ...editableProject,
-        name: "Local stale edit",
-        library: [{ id: "conflict-photo", name: "a.jpg" }],
-      },
-    ]),
+    save({
+      ...editableProject,
+      name: "Local stale edit",
+      library: [{ id: "conflict-photo", name: "a.jpg" }],
+    }),
     WorkspaceConflict,
   );
   assert.equal(fake.stores.get("photos")!.has("conflict-photo"), false);
-  assert.equal(
-    (fake.stores.get("workspace")!.get("current") as { projects: { name: string }[] }).projects[0]
-      .name,
-    "Other tab edit",
-  );
+  assert.equal(stored().project.name, "Other tab edit");
 
   // Reload to adopt latest rev, then verify QuotaExceededError rolls back atomically.
   await initial();
   stagePhoto("quota-photo", new Blob(["big"]), new Blob(["t"]));
   fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
   await assert.rejects(
-    save([
-      {
-        ...editableProject,
-        name: "Quota edit",
-        library: [{ id: "quota-photo", name: "big.jpg" }],
-      },
-    ]),
+    save({
+      ...editableProject,
+      name: "Quota edit",
+      library: [{ id: "quota-photo", name: "big.jpg" }],
+    }),
     (err: unknown) => err instanceof StorageError && err.kind === "quota",
   );
   assert.equal(fake.stores.get("photos")!.has("quota-photo"), false);
 
   // Coalescing autosave writes the latest scheduled state cleanly.
-  autosave([{ ...editableProject, name: "Draft 1" }]);
-  autosave([{ ...editableProject, name: "Draft 2" }]);
-  autosave([{ ...editableProject, name: "Draft 3" }]);
+  autosave({ ...editableProject, name: "Draft 1" });
+  autosave({ ...editableProject, name: "Draft 2" });
+  autosave({ ...editableProject, name: "Draft 3" });
   await flushPendingSave();
   assert.equal((await initial())[0].name, "Draft 3");
 
+  const beforeWrites = fake.photoWrites;
+  stagePhoto("queued", new Blob(["bytes"]), new Blob(["thumb"]));
+  const queued = { ...editableProject, library: [{ id: "queued", name: "queued.jpg" }] };
+  fake.onNextPut(() => autosave({ ...queued, name: "During import" }));
+  autosave(queued);
+  await flushPendingSave();
+  assert.equal(fake.photoWrites - beforeWrites, 1, "queued edits must not rewrite originals");
+  assert.equal(stored().project.name, "During import");
+
+  // Switching away must observe failures from edits accepted during the flush.
+  fake.onNextPut(() => {
+    fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+    autosave({ ...editableProject, name: "Latest during flush" });
+  });
+  autosave({ ...editableProject, name: "First during flush" });
+  await assert.rejects(flushPendingSave(), StorageError);
+  await retrySave();
+  assert.equal((await initial())[0].name, "Latest during flush");
+
+  fake.setNextPutError(new DOMException("Transaction aborted", "AbortError"));
+  autosave({ ...editableProject, name: "Unexpected abort" });
+  await assert.rejects(flushPendingSave(), StorageError);
+  assert.equal(saveState.get().status, "error");
+  await retrySave();
+  assert.equal((await initial())[0].name, "Unexpected abort");
+
   // A pending autosave scheduled before an explicit save must not overwrite it afterward.
-  autosave([{ ...editableProject, name: "Older autosave" }]);
-  await save([{ ...editableProject, name: "Newer explicit save" }]);
+  autosave({ ...editableProject, name: "Older autosave" });
+  await save({ ...editableProject, name: "Newer explicit save" });
   await flushPendingSave();
   assert.equal((await initial())[0].name, "Newer explicit save");
 
   // A failed explicit save (e.g. failed delete/restore) must not replace the retry target.
   fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
-  autosave([{ ...editableProject, name: "Unsaved edit" }]);
-  await flushPendingSave();
+  autosave({ ...editableProject, name: "Unsaved edit" });
+  await assert.rejects(flushPendingSave(), StorageError);
   fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
   await assert.rejects(
-    save([{ ...editableProject, name: "Rejected explicit save" }]),
+    save({ ...editableProject, name: "Rejected explicit save" }),
     (err: unknown) => err instanceof StorageError && err.kind === "quota",
   );
   await retrySave();
@@ -605,19 +646,20 @@ function createFakeIndexedDB() {
   // A retry queued behind an in-flight explicit save must not overwrite the explicit save
   // if that explicit save succeeds; a later autosave C after retry + save(B) must still win.
   fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
-  autosave([{ ...editableProject, name: "Failed autosave A" }]);
-  await flushPendingSave();
-  const explicit = save([{ ...editableProject, name: "Explicit save B" }]);
+  autosave({ ...editableProject, name: "Failed autosave A" });
+  await assert.rejects(flushPendingSave(), StorageError);
+  const explicit = save({ ...editableProject, name: "Explicit save B" });
   const queuedRetry = retrySave();
   await Promise.all([explicit, queuedRetry]);
+  assert.equal(saveState.get().status, "saved");
   assert.equal((await initial())[0].name, "Explicit save B");
 
   fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
-  autosave([{ ...editableProject, name: "Failed autosave A2" }]);
-  await flushPendingSave();
+  autosave({ ...editableProject, name: "Failed autosave A2" });
+  await assert.rejects(flushPendingSave(), StorageError);
   const retryFirst = retrySave();
-  const explicitSecond = save([{ ...editableProject, name: "Explicit save B2" }]);
-  autosave([{ ...editableProject, name: "Latest autosave C2" }]);
+  const explicitSecond = save({ ...editableProject, name: "Explicit save B2" });
+  autosave({ ...editableProject, name: "Latest autosave C2" });
   await Promise.all([retryFirst, explicitSecond]);
   await flushPendingSave();
   assert.equal((await initial())[0].name, "Latest autosave C2");
@@ -625,21 +667,24 @@ function createFakeIndexedDB() {
   // If a newer edit arrives while a failing autosave + queued retry are running,
   // the retry completing must automatically drain the newer edit without a manual flush.
   fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
-  autosave([{ ...editableProject, name: "Failing A3" }]);
+  autosave({ ...editableProject, name: "Failing A3" });
   await Promise.resolve();
   const retryA3 = retrySave();
-  autosave([{ ...editableProject, name: "Pending B3" }]);
+  autosave({ ...editableProject, name: "Pending B3" });
   await retryA3;
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal((await initial())[0].name, "Pending B3");
 
   // Malformed workspace records must reject instead of opening as empty.
-  const validSnapshot = fake.stores.get("workspace")!.get("current");
-  fake.stores.get("workspace")!.set("current", { projects: expected });
+  const validSnapshot = stored();
+  catalog().set(key, { project: expected[0] });
   await assert.rejects(initial, /corrupted/);
-  assert.deepEqual(fake.stores.get("workspace")!.get("current"), { projects: expected });
-  fake.stores.get("workspace")!.set("current", validSnapshot);
+  assert.deepEqual(catalog().get(key), { project: expected[0] });
+  catalog().clear();
+  catalog().set("current", { rev: 42, projects: [validSnapshot.project] });
   assert.equal((await initial())[0].name, "Pending B3");
+  assert.equal(stored().rev, 42);
+  assert.equal(catalog().has("current"), false);
 
   // Legacy localStorage migration: invalid or newer snapshots are rejected untouched;
   // valid legacy snapshots migrate once into IDB and remove the localStorage key.
@@ -661,7 +706,7 @@ function createFakeIndexedDB() {
   ]) {
     const snapshot = JSON.stringify([invalid]);
     storage.set(workspaceKey, snapshot);
-    await assert.rejects(initial, { name: "ZodError" });
+    await assert.rejects(initial, { name: "ParseError" });
     assert.equal(storage.get(workspaceKey), snapshot);
   }
   const localPhoto = { id: "local", name: "Family album 2026.jpg" };
@@ -698,17 +743,18 @@ function createFakeIndexedDB() {
     assert.equal(first.created, true);
     assert.equal(second.created, false);
     // If the creator cancels after another placement adopted/committed the shared import,
-    // discardImports must keep the committed original intact; explicit deleteStoredPhotos removes it.
-    await save([
-      {
-        ...editableProject,
-        library: [{ id: first.photo.id!, name: first.photo.name, hash: first.photo.hash }],
-      },
-    ]);
+    // discardImports must keep the committed original intact; only a committed deletion removes it.
+    await save({
+      ...editableProject,
+      library: [{ id: first.photo.id!, name: first.photo.name, hash: first.photo.hash }],
+    });
     assert.equal(fake.stores.get("photos")!.has(first.photo.id!), true);
     await discardImports([{ id: first.photo.id!, name: first.photo.name }]);
     assert.equal(fake.stores.get("photos")!.has(first.photo.id!), true);
-    await deleteStoredPhotos([{ id: first.photo.id!, name: first.photo.name }]);
+    fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+    await assert.rejects(save(editableProject), StorageError);
+    assert.equal(fake.stores.get("photos")!.has(first.photo.id!), true);
+    await save(editableProject);
     assert.equal(fake.stores.get("photos")!.has(first.photo.id!), false);
 
     // If the creator cancels BEFORE commit while another overlapping import holds a claim,
@@ -720,14 +766,12 @@ function createFakeIndexedDB() {
     ]);
     assert.equal(drop1.photo.id, drop2.photo.id);
     await discardImports([drop1.photo]);
-    await save([
-      {
-        ...editableProject,
-        library: [{ id: drop2.photo.id!, name: drop2.photo.name, hash: drop2.photo.hash }],
-      },
-    ]);
+    await save({
+      ...editableProject,
+      library: [{ id: drop2.photo.id!, name: drop2.photo.name, hash: drop2.photo.hash }],
+    });
     assert.equal(fake.stores.get("photos")!.has(drop2.photo.id!), true);
-    await deleteStoredPhotos([drop2.photo]);
+    await save(editableProject);
     assert.equal(fake.stores.get("photos")!.has(drop2.photo.id!), false);
 
     // Cancelling a batch containing two identical staged photos releases both claims so
@@ -743,7 +787,58 @@ function createFakeIndexedDB() {
     const readded = await importPhoto([], "d3.jpg", fileD, "proj-concurrent");
     assert.equal(readded.created, true);
     assert.notEqual(readded.photo.id, dup1.photo.id);
+    const duplicate = await importPhoto([], "repeat.jpg", fileD, "proj-concurrent");
+    adoptImports([readded.photo, duplicate.photo]);
+    fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+    await assert.rejects(save({ ...editableProject, library: [readded.photo] }), StorageError);
+    await save(editableProject);
     await discardImports([readded.photo]);
+    const renamed = await importPhoto([], "renamed.jpg", fileD, "proj-concurrent");
+    assert.equal(renamed.created, true);
+    assert.equal(renamed.photo.name, "renamed.jpg");
+    await discardImports([renamed.photo]);
+
+    // A staged import needs a finalizer if cancellation races the non-abortable
+    // browser decoder. A later retry should acquire a fresh import.
+    const cancelledImport = new AbortController();
+    const cancelling = new Blob(["cancelled-import"], { type: "image/jpeg" });
+    const decodeImage = Image.prototype.decode;
+    Image.prototype.decode = async function () {
+      cancelledImport.abort();
+    };
+    try {
+      await assert.rejects(
+        importPhoto([], "stop.jpg", cancelling, "proj-concurrent", cancelledImport.signal),
+      );
+    } finally {
+      Image.prototype.decode = decodeImage;
+    }
+    const retry = await importPhoto([], "retry.jpg", cancelling, "proj-concurrent");
+    assert.equal(retry.created, true);
+    await discardImports([retry.photo]);
+
+    // Cancelling a repair must not leave bytes that hide a missing original.
+    const missing = { id: "missing-repair", name: "lost.jpg", hash: retry.photo.hash };
+    const stopRepair = new AbortController();
+    Image.prototype.decode = async () => {
+      stopRepair.abort();
+    };
+    try {
+      await assert.rejects(
+        importPhoto([missing], "lost.jpg", cancelling, "proj-concurrent", stopRepair.signal),
+      );
+    } finally {
+      Image.prototype.decode = decodeImage;
+    }
+    const repaired = await importPhoto([missing], "lost.jpg", cancelling, "proj-concurrent");
+    assert.equal(repaired.repaired, true);
+    assert.equal(repaired.photo.id, missing.id);
+    await importPhoto([missing], "lost.jpg", cancelling, "proj-concurrent");
+    await discardImports([repaired.photo]);
+    const fresh = await importPhoto([], "lost.jpg", cancelling, "proj-concurrent");
+    assert.equal(fresh.created, true);
+    assert.notEqual(fresh.photo.id, missing.id);
+    await discardImports([fresh.photo]);
   } finally {
     if (origImage)
       Object.defineProperty(globalThis, "Image", { configurable: true, value: origImage });
@@ -1063,7 +1158,7 @@ for (const n of [3, 4, 6] as const) {
 Reflect.deleteProperty(globalThis, "document");
 
 // Local files with identical metadata still need independent previews.
-import { scanFolder, source } from "./src/sources.ts";
+import { refreshFolder, scanFolder, source } from "./src/sources.ts";
 import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
 {
   const a = new File(["a"], "same.jpg"),
@@ -1111,6 +1206,24 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
     assert(cancelled.signal.aborted);
     assert.equal(photoQueries.getQueryCache().getAll().length, 0);
 
+    // A native handle can return a File that becomes unreadable between
+    // listing and hashing. Do not lose the old folder or its selections.
+    const originalFolder = await scanFolder(
+      source("Device", { key: "", name: "Album" }, () => [{ key: a.name, name: a.name, file: a }]),
+      new AbortController().signal,
+    );
+    b.arrayBuffer = async () => {
+      throw new DOMException("File moved", "NotReadableError");
+    };
+    const replacement = source("Device", originalFolder.root, () => [
+      { key: b.name, name: b.name, file: b },
+    ]);
+    await assert.rejects(refreshFolder(originalFolder, replacement), /previous listing/);
+    assert(replacement.signal.aborted);
+    assert(!originalFolder.signal.aborted);
+    originalFolder.disconnect();
+    Reflect.deleteProperty(b, "arrayBuffer");
+
     // Reject oversized trees before decoding previews.
     const beforeScan = loads;
     const tree = (count: number) =>
@@ -1149,7 +1262,7 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
   }
 }
 
-// Hold browser image loads open to check batch boundaries and failure isolation.
+// Hold browser image loads open to check rolling concurrency and failure isolation.
 {
   const started: DeferredImage[] = [];
   const failures: string[] = [];
@@ -1178,7 +1291,7 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
     started[0].onload!();
     started[1].onerror!();
     await flush();
-    assert.equal(started.length, 3);
+    assert.equal(started.length, 5); // both free slots refill while the third is still loading
     started[2].onload!();
     await flush();
     assert.equal(started.length, 6);
@@ -1217,7 +1330,7 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
   };
   stub("indexedDB", {
     open() {
-      const req = { result: { transaction: () => tx }, onsuccess() {} };
+      const req = { result: { transaction: () => tx, close() {} }, onsuccess() {} };
       queueMicrotask(() => req.onsuccess());
       return req;
     },

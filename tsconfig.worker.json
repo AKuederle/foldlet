@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "types": [], "lib": ["ES2024", "WebWorker"] },
-  "include": ["src/offline.ts", "src/heic.worker.ts", "src/heic-libheif.d.ts"],
+  "include": ["src/offline.ts", "src/heic.worker.ts", "src/thumbnail.worker.ts", "src/archive.worker.ts", "src/heic-libheif.d.ts"],
   "exclude": []
 }

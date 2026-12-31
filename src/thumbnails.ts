@@ -1,35 +1,24 @@
 import type { Listed } from "./sources.ts";
 export type PreviewRef = { file: File; id?: never } | { id: string; file?: never };
 import { QueryClient, queryOptions } from "@tanstack/react-query";
-import { drawThumbnailBlob, onDiscard, photo, THUMB_MAX_SIDE, thumbnail } from "./projects.ts";
-import { convertIfHeic, isHeicBlob } from "./heic.ts";
+import { drawThumbnailBlob, onDiscard, photo, thumbnail } from "./projects.ts";
+import * as Effect from "effect/Effect";
+import { MediaService, ImageImporter, THUMB_MAX_SIDE } from "./media.ts";
+import { runtime } from "./runtime.ts";
 
-function queue(limit: number) {
-  let activeDecodes = 0;
-  const decodeQueue: (() => void)[] = [];
+const createThumbnail = (blob: Blob) =>
+  Effect.gen(function* () {
+    const media = yield* MediaService;
+    const importer = yield* ImageImporter;
+    const normalized = yield* importer.normalize(blob, THUMB_MAX_SIDE);
+    if (normalized !== blob) return normalized;
+    return (
+      (yield* media.resize(blob)) ??
+      (yield* Effect.uninterruptible(Effect.tryPromise(() => fallbackThumbnail(blob))))
+    );
+  });
 
-  return function runTask<T>(task: () => Promise<T>): Promise<T> {
-    return new Promise((resolve, reject) => {
-      const run = () => {
-        activeDecodes++;
-        Promise.resolve()
-          .then(task)
-          .then(resolve, reject)
-          .finally(() => {
-            activeDecodes--;
-            const next = decodeQueue.shift();
-            if (next) next();
-          });
-      };
-      if (activeDecodes < limit) run();
-      else decodeQueue.push(run);
-    });
-  };
-}
-const withDecodeSlot = queue(4);
-
-async function createThumbnailFromBlob(blob: Blob) {
-  if (await isHeicBlob(blob)) return convertIfHeic(blob, { maxSide: THUMB_MAX_SIDE });
+async function fallbackThumbnail(blob: Blob) {
   if (typeof createImageBitmap === "function") {
     try {
       const bitmap = await createImageBitmap(blob);
@@ -76,19 +65,23 @@ export function previewOptions(item: PreviewRef, full = false) {
     gcTime: full ? 15_000 : 120_000,
     retry: false,
     async queryFn({ signal }) {
-      let blob = !full && !file && (await thumbnail(id));
-      if (!blob) {
-        const original = file ?? (await photo(id));
-        if (!original) throw new Error("Missing photo");
-        blob = full
-          ? file
-            ? await convertIfHeic(original)
-            : original
-          : await withDecodeSlot(() => {
-              signal.throwIfAborted();
-              return createThumbnailFromBlob(original);
-            });
-      }
+      const blob = await runtime.runPromise(
+        Effect.flatMap(MediaService, (media) =>
+          media.foreground(
+            Effect.gen(function* () {
+              if (!full && !file) {
+                const cached = yield* Effect.tryPromise(() => thumbnail(id));
+                if (cached) return cached;
+              }
+              const original = file ?? (yield* Effect.tryPromise(() => photo(id!)));
+              if (!original) return yield* Effect.fail(new Error("Missing photo"));
+              if (!full) return yield* createThumbnail(original);
+              return file ? yield* (yield* ImageImporter).normalize(original) : original;
+            }),
+          ),
+        ),
+        { signal },
+      );
       signal.throwIfAborted();
       const url = URL.createObjectURL(blob);
       if (full) {
@@ -129,13 +122,14 @@ export function folderPreviewOptions(item: Listed) {
     retryOnMount: false,
     staleTime: Infinity,
     gcTime: Infinity,
-    queryFn: () =>
-      withDecodeSlot(async () => {
-        signal.throwIfAborted();
-        const blob = await createThumbnailFromBlob(item.file);
-        signal.throwIfAborted();
-        if (!blob.type.startsWith("image/")) throw Error("No preview");
-        return URL.createObjectURL(blob);
-      }),
+    queryFn: async () => {
+      const blob = await runtime.runPromise(
+        Effect.flatMap(MediaService, (media) => media.prefetch(createThumbnail(item.file))),
+        { signal },
+      );
+      signal.throwIfAborted();
+      if (!blob.type.startsWith("image/")) throw Error("No preview");
+      return URL.createObjectURL(blob);
+    },
   });
 }

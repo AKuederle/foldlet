@@ -3,7 +3,7 @@ import { copyFileSync, appendFileSync, mkdtempSync, mkdirSync, rmSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { seedSixFaces, savedProjects } from "./test-workspace.ts";
+import { chooseFolder, seedSixFaces, savedProjects } from "./test-workspace.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "fotoflex-picker-"));
 const browser = await chromium.launch();
@@ -29,8 +29,7 @@ try {
     copyFileSync("public/Desert.jpg", join(folder, name + ".jpg"));
     appendFileSync(join(folder, "summer", "same.jpg"), name);
     appendFileSync(join(folder, name + ".jpg"), name);
-    await button("Link folder").click();
-    await page.locator(".folderChoice input[webkitdirectory]").setInputFiles(folder);
+    await chooseFolder(page, folder, "Link folder");
     await button("Options for " + name).waitFor();
   }
   assert.equal((await library()).length, 6);
@@ -87,7 +86,35 @@ try {
   await button("Options for Mountains").click();
   const replacement = page.waitForEvent("filechooser");
   await menu("Refresh folder").click();
+  // Hold a refresh between listing and hashing. An import from the old
+  // selection would be cancelled when the refreshed source replaces it.
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    const paused = new Promise<void>((resume) =>
+      window.addEventListener("resume-refresh", () => resume(), { once: true }),
+    );
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === "Mountains.jpg") {
+        File.prototype.arrayBuffer = read;
+        await paused;
+        throw new Error("Read failed");
+      }
+      return read.call(this);
+    };
+  });
   await (await replacement).setFiles(join(tmp, "Mountains"));
+  await page.getByText("Refreshing…").waitFor();
+  assert(await button("Add to project (1)").isDisabled());
+  await tab("Project photos").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("resume-refresh")));
+  await page.waitForFunction(() => !document.querySelector(".pickerFooter .primary:disabled"));
+  await tab("Linked folders").click();
+  await page.getByText(/previous listing is still available/).waitFor();
+  assert(await button("Add to project (1)").isEnabled());
+  await button("Options for Mountains").click();
+  const retry = page.waitForEvent("filechooser");
+  await menu("Refresh folder").click();
+  await (await retry).setFiles(join(tmp, "Mountains"));
   await button("Add to project (0)").waitFor();
   assert.equal(await added.count(), 0);
   assert.equal(await button("Select same.jpg").count(), 2);
@@ -104,6 +131,37 @@ try {
   assert.equal(await tab("Linked folders").getAttribute("aria-selected"), "true");
   assert.equal(await page.locator(".pickerSection").count(), 0);
   assert.equal((await library()).length, 8);
+  // A mobile host may support only individual files. Reselecting them must
+  // replace the temporary list without touching saved copies.
+  await page.evaluate(() => {
+    Reflect.deleteProperty(window, "showDirectoryPicker");
+  });
+  const before = await library();
+  const files = page.waitForEvent("filechooser");
+  await button("Link folder").click();
+  // Simulate a host that reports directory support but supplies flat files.
+  const input = (await files).element();
+  assert(await input.evaluate((node: HTMLInputElement) => node.webkitdirectory));
+  await input.evaluate((node: HTMLInputElement) => {
+    node.webkitdirectory = false;
+  });
+  await input.setInputFiles([
+    join(tmp, "Mountains", "Mountains.jpg"),
+    join(tmp, "Coast", "Coast.jpg"),
+  ]);
+  await button("Select Mountains.jpg").click();
+  await button("Options for Selected photos").click();
+  const cancel = page.waitForEvent("filechooser");
+  await menu("Reselect photos").click();
+  await (await cancel).element().dispatchEvent("cancel", { bubbles: true });
+  await button("Add to project (1)").waitFor();
+  await button("Options for Selected photos").click();
+  const reselect = page.waitForEvent("filechooser");
+  await menu("Reselect photos").click();
+  await (await reselect).setFiles([join(tmp, "Coast", "Coast.jpg")]);
+  await button("Add to project (0)").waitFor();
+  assert.equal(await button("Select Mountains.jpg").count(), 0);
+  assert.deepEqual(await library(), before);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

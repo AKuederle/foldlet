@@ -1,4 +1,4 @@
-import { useAtom } from "@tanstack/react-store";
+import { useSyncExternalStore } from "react";
 import { storageBlocked, blockedMessage } from "./projects";
 import { downloadFile } from "./download";
 import type { Project, Restore } from "./domain";
@@ -20,7 +20,7 @@ export function ProjectCopies({
   const [mode, setMode] = useState<Mode>("");
   const [backup, prepare] = useState<{ project: Project; file: File } | null>(null);
   const prepared = backup && backup.project === project ? backup.file : null;
-  const [blocked] = useAtom(storageBlocked);
+  const blocked = useSyncExternalStore(storageBlocked.subscribe, storageBlocked.get);
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   const [message, report] = useState("");
@@ -58,6 +58,7 @@ export function ProjectCopies({
   async function device(signal: AbortSignal) {
     if (!saving) return;
     const file = prepared ?? (await makeBackup(project, signal));
+    signal.throwIfAborted();
     downloadFile(file, file.name);
     return "Download requested. Check your downloads for " + file.name;
   }

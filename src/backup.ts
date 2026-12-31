@@ -1,8 +1,9 @@
 import { serializeFace, projectFace } from "./placements";
-import { z } from "zod";
+import * as S from "effect/Schema";
 import {
   six,
   groupId,
+  hash,
   cropSchema,
   variant,
   wedge,
@@ -16,87 +17,97 @@ import {
   type PhotoRef,
   type Restore,
 } from "./domain";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { checksum, decode, discardImports, photo, photoKey, projectPhotos } from "./projects";
-import { convertIfHeic } from "./heic";
+import { strFromU8, strToU8 } from "fflate";
+import * as Effect from "effect/Effect";
+import { runtime } from "./runtime";
+import { ArchiveService } from "./archiveService";
+import { check, invalid, maxPhotos, maxManifest } from "./archiveFormat";
+import {
+  convertIfHeic,
+  checksum,
+  decode,
+  discardImports,
+  photo,
+  photoKey,
+  projectPhotos,
+} from "./projects";
 import { draw } from "./render";
 import { formats } from "./print";
 
 export const maxBytes = 256 * 1024 * 1024;
-const maxPhotos = 1000;
-const maxManifest = 2 * 1024 * 1024;
-const invalid = "Invalid or incomplete .fotoflex project.";
-function check(condition: unknown): asserts condition {
-  if (!condition) throw Error(invalid);
-}
 function sizeCheck(size: number) {
   if (size > maxBytes) throw Error("This project exceeds the 256 MiB backup limit.");
 }
-const mime = z.string().regex(/^(?:image\/[a-z0-9.+-]+)?$/i);
-const archiveTile = cropSchema.extend({ photo: z.int().nonnegative(), group: groupId });
-// Reject oversized arrays before Zod walks their elements and collects issues.
-function limited<T extends z.ZodType>(item: T, max: number) {
-  return z.preprocess((value) => {
-    check(Array.isArray(value) && value.length <= max);
-    return value;
-  }, z.array(item));
+const mime = S.String.pipe(S.pattern(/^(?:image\/[a-z0-9.+-]+)?$/i));
+const archiveTile = S.Struct({ ...cropSchema.fields, photo: S.NonNegativeInt, group: groupId });
+// Reject oversized arrays before decoding their elements.
+function limited<T extends S.Schema.AnyNoContext>(item: T, max: number) {
+  return S.declare(
+    (value): value is readonly unknown[] => Array.isArray(value) && value.length <= max,
+  ).pipe(S.compose(S.Array(item), { strict: false }));
 }
-const archiveSchema = z.object({
-  version: z.literal(1),
-  name: z.string().max(60),
+const archiveFields = {
+  version: S.Literal(1),
+  name: S.String.pipe(S.maxLength(60)),
   n: variant,
-  index: z.int().nonnegative(),
-  format: z.int().nonnegative().lt(formats.length),
+  index: S.NonNegativeInt,
+  format: S.NonNegativeInt.pipe(S.lessThan(formats.length)),
   diameter: printDiameter,
-  printStyle,
-  preview: z.string(),
+  printStyle: S.optionalWith(printStyle, { default: () => "taping" as const }),
+  preview: S.String,
   library: limited(
-    z.object({
-      name: z.string().min(1).max(1024),
+    S.Struct({
+      name: S.NonEmptyString.pipe(S.maxLength(1024)),
       type: mime,
-      hash: z.string(),
-      sourceHash: z
-        .string()
-        .regex(/^[a-f0-9]{64}$/)
-        .optional(),
+      hash: S.String,
+      sourceHash: hash,
     }),
     maxPhotos,
   ),
-});
-const currentArchive = archiveSchema.extend({
-  schemaVersion: z.literal(schemaVersion),
+};
+const currentArchive = S.Struct({
+  ...archiveFields,
+  schemaVersion: S.Literal(schemaVersion),
   faces: limited(
-    z.object({
+    S.Struct({
       selected: wedge,
-      placements: limited(placementSchema.extend({ photo: z.int().nonnegative() }), 6).refine(
-        distinctTriangles,
+      placements: limited(S.Struct({ ...placementSchema.fields, photo: S.NonNegativeInt }), 6).pipe(
+        S.filter(distinctTriangles),
       ),
     }),
     1000,
   ),
 });
-const oldArchive = archiveSchema.extend({
-  schemaVersion: z.literal(1).optional(),
+const oldArchive = S.Struct({
+  ...archiveFields,
+  schemaVersion: S.optional(S.Literal(1)),
   faces: limited(
-    z.object({
+    S.Struct({
       selected: wedge,
-      tiles: limited(archiveTile.nullable(), 6).refine((tiles) => tiles.length === 6),
+      tiles: limited(S.NullOr(archiveTile), 6).pipe(S.itemsCount(6)),
     }),
     1000,
   ),
 });
-async function original(item: PhotoRef) {
+const decodeArchive = S.decodeUnknownSync(S.Union(currentArchive, oldArchive));
+async function original(item: PhotoRef, signal: AbortSignal) {
   if (item.id) return photo(item.id);
 
-  const response = await fetch(import.meta.env.BASE_URL + item.name);
+  const response = await fetch(import.meta.env.BASE_URL + item.name, { signal });
   if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) return null;
   return response.blob();
 }
 
+export function zipFiles(files: Record<string, Uint8Array>, signal?: AbortSignal): Promise<Blob> {
+  return runtime.runPromise(
+    Effect.flatMap(ArchiveService, (codec) => codec.pack(files)),
+    { signal },
+  );
+}
+
 export async function makeBackup(project: Project, signal: AbortSignal) {
   const { name, n, index, format, diameter, printStyle, faces } = project;
-  if (!printDiameter.safeParse(diameter).success)
-    throw Error("Set a valid print diameter before saving.");
+  if (!S.is(printDiameter)(diameter)) throw Error("Set a valid print diameter before saving.");
   if (faces.some((face) => face.tiles.some((t) => t.unavailable)))
     throw Error(
       "A placed photo is missing or still loading. Reconnect or replace it before saving.",
@@ -109,10 +120,10 @@ export async function makeBackup(project: Project, signal: AbortSignal) {
   let size = 0;
   for (const [i, item] of items.entries()) {
     signal.throwIfAborted();
-    const raw = await original(item);
+    const raw = await original(item, signal);
     if (!raw?.size)
       throw Error("Missing original for " + item.name + ". Replace it before saving.");
-    const blob = await convertIfHeic(raw);
+    const blob = await convertIfHeic(raw, { signal });
     const type = blob.type.split(";")[0].trim();
     if (!item.name || item.name.length > 1024) throw Error("Invalid original for " + item.name);
     size += blob.size;
@@ -127,7 +138,7 @@ export async function makeBackup(project: Project, signal: AbortSignal) {
           : undefined;
     library.push({
       name: item.name,
-      type: mime.safeParse(type).success ? type : "",
+      type: S.is(mime)(type) ? type : "",
       hash: await checksum(bytes),
       ...(sourceHash ? { sourceHash } : {}),
     });
@@ -140,7 +151,7 @@ export async function makeBackup(project: Project, signal: AbortSignal) {
   check(preview);
   files["preview.png"] = new Uint8Array(await preview.arrayBuffer());
   const ids = new Map(items.map((item, i) => [photoKey(item), i]));
-  const manifest: z.infer<typeof currentArchive> = {
+  const manifest: typeof currentArchive.Type = {
     schemaVersion,
     version: 1,
     name,
@@ -164,57 +175,38 @@ export async function makeBackup(project: Project, signal: AbortSignal) {
   if (files["project.json"].length > maxManifest) throw Error("Too much project metadata.");
   files["project.sha256"] = strToU8(await checksum(files["project.json"]));
   signal.throwIfAborted();
-  const archive = zipSync(files, { level: 0 });
-  sizeCheck(archive.length);
+  const archive = await zipFiles(files, signal);
+  sizeCheck(archive.size);
   const safe = name.replace(/[^\p{L}\p{N} _-]/gu, "_").slice(0, 40);
   return new File([archive], safe + "-" + crypto.randomUUID().slice(0, 8) + ".fotoflex", {
     type: "application/zip",
   });
 }
 
-// Only stored entries generated by this format are accepted. Bound allocation
-// before extracting, including entries pointing at overlapping ZIP data.
-function unpack(bytes: Uint8Array<ArrayBuffer>) {
-  const names = new Set<string>();
-  let total = 0;
-  return unzipSync(bytes, {
-    filter({ name, compression, size, originalSize }) {
-      check(/^(project\.json|project\.sha256|preview\.png|photos\/\d{1,4})$/.test(name));
-      check(!names.has(name) && names.size < maxPhotos + 3);
-      check(compression === 0 && size === originalSize && size > 0);
-      check((total += size) <= bytes.length);
-      if (name === "project.json") check(size <= maxManifest);
-      if (name === "project.sha256") check(size === 64);
-      names.add(name);
-      return true;
-    },
-  });
-}
-
 class NewerProject extends Error {}
-async function readArchive(blob: Blob) {
-  const files = unpack(new Uint8Array(await blob.arrayBuffer()));
+async function readArchive(blob: Blob, signal: AbortSignal) {
+  const files = await runtime.runPromise(
+    Effect.flatMap(ArchiveService, (codec) => codec.unpack(blob)),
+    { signal },
+  );
   check(files["project.json"] && files["preview.png"] && files["project.sha256"]);
   check((await checksum(files["project.json"])) === strFromU8(files["project.sha256"]));
   const raw = JSON.parse(strFromU8(files["project.json"]));
   if (raw?.schemaVersion > schemaVersion)
     throw new NewerProject("This project needs a newer version of fotoflex.");
-  const archive =
-    raw?.schemaVersion === schemaVersion ? currentArchive.parse(raw) : oldArchive.parse(raw);
+  const archive = decodeArchive(raw);
   const { name, n, index, format, diameter, printStyle, library, faces, preview } = archive;
   check(name.trim() && faces.length >= n && index < faces.length);
   check(library.length + 3 === Object.keys(files).length);
   check(preview === (await checksum(files["preview.png"])));
   const originals: File[] = [];
   for (const [i, { name, type, hash }] of library.entries()) {
+    signal.throwIfAborted();
     const bytes = files["photos/" + i];
     check(bytes && hash === (await checksum(bytes)));
     originals.push(new File([bytes], name, { type }));
   }
-  const unique = new Map<
-    string,
-    { name: string; id: string; hash: string; sourceHash?: string }
-  >();
+  const unique = new Map<string, { name: string; id: string; hash: string; sourceHash?: string }>();
   const filesToImport: File[] = [];
   const photos = library.map(({ name, hash, sourceHash }, i) => {
     const existing = unique.get(hash);
@@ -271,7 +263,7 @@ export async function restoreBackup(blob: Blob, signal: AbortSignal, open: Resto
   sizeCheck(blob.size);
   let archive;
   try {
-    archive = await readArchive(blob);
+    archive = await readArchive(blob, signal);
   } catch (error) {
     if (error instanceof NewerProject) throw error;
     throw Error(invalid);
@@ -287,7 +279,7 @@ export async function restoreBackup(blob: Blob, signal: AbortSignal, open: Resto
     for (const [i, item] of project.library.entries()) {
       signal.throwIfAborted();
       const raw = originals[i];
-      const normalized = await convertIfHeic(raw);
+      const normalized = await convertIfHeic(raw, { signal });
       if (normalized !== raw) {
         if (!item.sourceHash) item.sourceHash = item.hash;
         item.hash = await checksum(new Uint8Array(await normalized.arrayBuffer()));
@@ -305,7 +297,9 @@ export async function restoreBackup(blob: Blob, signal: AbortSignal, open: Resto
           const ref = byId.get(tile.id!);
           return {
             ...tile,
-            ...(ref ? { hash: ref.hash, ...(ref.sourceHash ? { sourceHash: ref.sourceHash } : {}) } : {}),
+            ...(ref
+              ? { hash: ref.hash, ...(ref.sourceHash ? { sourceHash: ref.sourceHash } : {}) }
+              : {}),
             img,
           };
         }),

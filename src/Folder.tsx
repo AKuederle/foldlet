@@ -1,26 +1,37 @@
-import type { Connect, Source, PhotoFolder } from "./sources";
-import { useEffect, useRef, useState } from "react";
-import { FolderOpen, HardDrive, X } from "lucide-react";
+import * as Effect from "effect/Effect";
+import * as Either from "effect/Either";
+import { runtime } from "./runtime";
+import { FolderPicker, type Picker } from "./folderPicker";
+import type { Connect, PhotoFolder } from "./sources";
+import { observable } from "./observable";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { FolderOpen, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { deviceFolder, pickDirectory, scanFolder } from "./sources";
+import { deviceFolder, nativeFolder, scanFolder } from "./sources";
 
 export function useFolders() {
-  const [folders, setFolders] = useState<PhotoFolder[]>([]);
+  // A refresh may finish while another project is decoding. Even an older
+  // navigation callback must disconnect the latest replacement source.
+  const [registry] = useState(() => observable<PhotoFolder[]>([]));
+  const folders = useSyncExternalStore(registry.subscribe, registry.get);
   const connect: Connect = (next, previous) => {
+    const current = registry.get();
+    if (previous && !current.includes(previous)) {
+      next?.disconnect();
+      return;
+    }
     previous?.disconnect();
-    setFolders((current) =>
-      previous
-        ? current.flatMap((folder) => (folder === previous ? (next ? [next] : []) : [folder]))
-        : next
-          ? [...current, next]
-          : current,
-    );
+    if (previous) {
+      registry.set(
+        current.flatMap((folder) => (folder === previous ? (next ? [next] : []) : [folder])),
+      );
+    } else if (next) registry.set([...current, next]);
   };
   function reset(next: PhotoFolder[] = []) {
-    folders.forEach((folder) => folder.disconnect());
-    setFolders(next);
+    registry.get().forEach((folder) => folder.disconnect());
+    registry.set(next);
   }
-  return { folders, connect, reset, refresh: () => setFolders((current) => current.slice()) };
+  return { folders, connect, reset, refresh: () => registry.set(registry.get().slice()) };
 }
 
 export function ConnectFolder({
@@ -32,32 +43,55 @@ export function ConnectFolder({
   onBusy?: (busy: boolean) => void;
   label?: string;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const [error, fail] = useState("");
+  const [alternative, setAlternative] = useState<Picker>();
   const [busy, wait] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const task = useRef<AbortController>(null);
   useEffect(() => () => task.current?.abort(), []);
-  function change(open: boolean) {
+  function stop() {
     task.current?.abort();
-    fail("");
+    setAlternative("files");
     wait(false);
     onBusy?.(false);
-    setExpanded(open);
   }
-  async function run(action: () => Source | Promise<Source>) {
+  async function run(method?: Picker) {
     const controller = new AbortController();
     task.current = controller;
     wait(true);
     onBusy?.(true);
     fail("");
+    setAlternative(undefined);
     try {
-      const folder = await scanFolder(await action(), controller.signal);
-      if (controller.signal.aborted) folder.disconnect();
-      else {
-        connect(folder);
-        setExpanded(false);
+      const result = await runtime.runPromise(
+        Effect.either(Effect.flatMap(FolderPicker, (picker) => picker.pick(method))),
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      if (Either.isLeft(result)) {
+        const { reason, next } = result.left;
+        if (reason === "cancelled") setAlternative(next);
+        else {
+          const message =
+            reason === "denied" ? "The browser blocked access." : "The picker couldn’t open.";
+          fail(
+            message +
+              (next === "directory"
+                ? " Try again to use another folder picker."
+                : next === "files"
+                  ? " Try again to select individual photos."
+                  : " Check your browser settings."),
+          );
+        }
+        return;
       }
+      const selected = result.right;
+      const source =
+        selected.kind === "native"
+          ? nativeFolder(selected.handle)
+          : deviceFolder(selected.files, selected.kind);
+      const folder = await scanFolder(source, controller.signal);
+      if (controller.signal.aborted) folder.disconnect();
+      else connect(folder);
     } catch (error) {
       if (!controller.signal.aborted) fail(error instanceof Error ? error.message : String(error));
     } finally {
@@ -67,50 +101,26 @@ export function ConnectFolder({
       }
     }
   }
-  if (!expanded)
-    return (
-      <Button variant="outline" className="connectFolder" onClick={() => change(true)}>
-        <FolderOpen />
-        {label}
-      </Button>
-    );
   return (
     <div className="folderChoice">
-      <div className="between">
-        <strong>{label}</strong>
-        <Button variant="ghost" aria-label="Cancel connection" onClick={() => change(false)}>
-          <X />
-        </Button>
-      </div>
-      {busy && <p role="status">Connecting…</p>}
-      {!busy && (
-        <>
-          <small>Up to 100 images, including subfolders.</small>
-          <input
-            hidden
-            type="file"
-            {...{ webkitdirectory: "" }}
-            multiple
-            ref={input}
-            onChange={(event) => {
-              run(() => deviceFolder(event.target.files));
-              event.target.value = "";
-            }}
-          />
-          <Button
-            variant="outline"
-            onClick={() =>
-              typeof window.showDirectoryPicker === "function"
-                ? run(pickDirectory)
-                : input.current!.click()
-            }
-          >
-            <HardDrive />
-            Device folder
+      {busy ? (
+        <div className="between">
+          <span role="status">Connecting…</span>
+          <Button variant="ghost" aria-label="Cancel connection" onClick={stop}>
+            <X />
           </Button>
-          {typeof window.showDirectoryPicker === "function" && (
-            <Button variant="ghost" onClick={() => input.current!.click()}>
-              Use directory input
+        </div>
+      ) : (
+        <>
+          <Button variant="outline" className="connectFolder" onClick={() => run()}>
+            <FolderOpen />
+            {label}
+          </Button>
+          {alternative && (
+            <Button variant="ghost" onClick={() => run(alternative)}>
+              {alternative === "directory"
+                ? "Choose folder another way"
+                : "Select individual photos"}
             </Button>
           )}
         </>

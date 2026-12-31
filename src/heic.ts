@@ -29,8 +29,7 @@ function fourcc(bytes: Uint8Array, offset: number) {
 export function isHeicBytes(bytes: Uint8Array) {
   if (bytes.length < 12) return false;
   if (fourcc(bytes, 4) !== "ftyp") return false;
-  const declaredSize =
-    ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+  const declaredSize = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
   const end = declaredSize === 0 ? bytes.length : Math.min(declaredSize, bytes.length);
   if (end < 12) return false;
   const major = fourcc(bytes, 8);
@@ -79,7 +78,7 @@ async function encodeCanvas(
   return blob;
 }
 
-async function tryNativeConvert(blob: Blob, maxSide?: number): Promise<Blob | null> {
+export async function tryNativeConvert(blob: Blob, maxSide?: number): Promise<Blob | null> {
   if (typeof document === "undefined" || typeof createImageBitmap !== "function") return null;
   let bitmap: ImageBitmap;
   try {
@@ -98,7 +97,11 @@ async function tryNativeConvert(blob: Blob, maxSide?: number): Promise<Blob | nu
     ctx.imageSmoothingQuality = "medium";
     ctx.drawImage(bitmap, 0, 0, target.width, target.height);
     const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    return await encodeCanvas(canvas, hasTransparency(data), maxSide ? THUMB_QUALITY : HEIC_QUALITY);
+    return await encodeCanvas(
+      canvas,
+      hasTransparency(data),
+      maxSide ? THUMB_QUALITY : HEIC_QUALITY,
+    );
   } finally {
     bitmap.close();
   }
@@ -109,12 +112,11 @@ type WorkerResponse =
   | { id: number; width: number; height: number; data: ArrayBuffer; hasAlpha: boolean }
   | { id: number; error: string };
 
-let worker: Worker | null = null;
-let nextId = 1;
-let queue: Promise<unknown> = Promise.resolve();
+export function makeHeicDecoder() {
+  let worker: Worker | null = null;
+  let nextId = 1;
 
-function decodeInWorker(bytes: Uint8Array, maxSide?: number): Promise<Blob> {
-  const run = async (): Promise<Blob> => {
+  async function decode(bytes: Uint8Array<ArrayBuffer>, maxSide?: number): Promise<Blob> {
     if (!worker) {
       worker = new Worker(new URL("./heic.worker.ts", import.meta.url), { type: "module" });
     }
@@ -140,8 +142,7 @@ function decodeInWorker(bytes: Uint8Array, maxSide?: number): Promise<Blob> {
       };
       active.addEventListener("message", onMessage);
       active.addEventListener("error", onError);
-      const copy = bytes.slice();
-      active.postMessage({ id, bytes: copy, maxSide }, [copy.buffer]);
+      active.postMessage({ id, bytes, maxSide }, [bytes.buffer]);
     });
     if ("error" in response) throw Error(response.error);
     if ("blob" in response) return response.blob;
@@ -172,20 +173,12 @@ function decodeInWorker(bytes: Uint8Array, maxSide?: number): Promise<Blob> {
     source.width = 0;
     source.height = 0;
     return encodeCanvas(output, response.hasAlpha, THUMB_QUALITY);
+  }
+  return {
+    decode,
+    close: () => {
+      worker?.terminate();
+      worker = null;
+    },
   };
-  const task = queue.then(run, run);
-  queue = task.catch(() => {});
-  return task;
-}
-
-export async function convertIfHeic(
-  blob: Blob,
-  options?: { maxSide?: number },
-): Promise<Blob> {
-  if (!(await isHeicBlob(blob))) return blob;
-  const maxSide = options?.maxSide;
-  const native = await tryNativeConvert(blob, maxSide);
-  if (native) return native;
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  return decodeInWorker(bytes, maxSide);
 }

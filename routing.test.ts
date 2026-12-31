@@ -29,6 +29,8 @@ try {
         }),
       );
     const initial = await layout();
+    const designUrl = p.url();
+    assert.match(new URL(designUrl).pathname, /^\/p\/[^/]+$/);
     const header = (await p.locator("header").boundingBox())!;
     assert.equal(
       initial[1]![1],
@@ -45,7 +47,7 @@ try {
     if (library) assert(await library.evaluate((el) => el.isConnected));
     assert.equal(await p.locator("nav a[aria-current=page]").innerText(), "3D preview");
     const previewUrl = p.url();
-    assert.equal(previewUrl, new URL("/preview", url).href);
+    assert.equal(previewUrl, designUrl + "/preview");
     await p.getByRole("link", { name: "Design" }).click();
     await p.click('[aria-label="Edit photo"]');
     await p.locator("#zoom").fill("183");
@@ -61,7 +63,7 @@ try {
     await p.waitForSelector(".preview canvas");
     await p.getByRole("link", { name: "Print", exact: true }).click();
     await p.waitForSelector("#layout canvas");
-    assert.equal(new URL(p.url()).pathname, "/print");
+    assert.equal(p.url(), designUrl + "/print");
     const diameter = (label: string) => p.getByRole("radio", { name: label, exact: true });
     const paper = p.locator("#layout-format");
     assert(await diameter("20 cm").isChecked());
@@ -193,6 +195,7 @@ try {
   await direct.goto(url);
   await direct.getByRole("button", { name: "Open example" }).click();
   await direct.waitForSelector("#hex");
+  const base = direct.url();
   await direct.route(/\/(preview|print)(\?|$)/, (route) =>
     route.fulfill({ status: 404, path: "dist/404.html", contentType: "text/html" }),
   );
@@ -200,7 +203,7 @@ try {
     ["preview", ".preview canvas"],
     ["print", "#layout canvas"],
   ]) {
-    const target = new URL("/" + path + "?ref=a%26b&mode=test#section", url).href;
+    const target = base + "/" + path + "?ref=a%26b&mode=test#section";
     await direct.goto(target, { waitUntil: "commit" });
     await direct.waitForSelector(selector);
     assert.equal(direct.url(), target);
@@ -223,9 +226,10 @@ try {
   assert.equal(new URL(searchPage.url()).pathname, "/");
   await searchPage.getByRole("button", { name: "Open example" }).click();
   await searchPage.waitForSelector("#hex");
+  const searchBase = searchPage.url();
   await searchPage.goto(new URL("/does/not/exist", url).href);
   await searchPage.waitForSelector("#hex");
-  assert.equal(new URL(searchPage.url()).pathname, "/");
+  assert.equal(searchPage.url(), searchBase);
 
   await searchPage.getByRole("link", { name: "Print", exact: true }).click();
   await searchPage.waitForSelector("#layout canvas");
@@ -269,16 +273,16 @@ try {
   assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 1 of 3");
 
   // Malformed and out-of-range search params degrade safely.
-  await searchPage.goto(new URL("/print?page=nope&guide=invalid", url).href);
+  await searchPage.goto(searchBase + "/print?page=nope&guide=invalid");
   await searchPage.waitForSelector("#layout canvas");
   assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 1 of 3");
   assert.equal(await searchPage.locator("dialog[open]").count(), 0);
-  await searchPage.goto(new URL("/print?page=99", url).href);
+  await searchPage.goto(searchBase + "/print?page=99");
   await searchPage.waitForSelector("#layout canvas");
   assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 3 of 3");
 
   await searchPage.getByRole("radio", { name: "Folding" }).click();
-  await searchPage.waitForURL(new URL("/print", url).href);
+  await searchPage.waitForURL(searchBase + "/print");
   assert.match(await searchPage.locator(".space .pagePicker span").innerText(), /^Print 1 of /);
 
   // Root loader errors surface errorComponent and recover via router.invalidate().
@@ -309,7 +313,7 @@ try {
         req.onsuccess = () => {
           const db = req.result;
           const tx = db.transaction("workspace", "readwrite");
-          tx.objectStore("workspace").delete("current");
+          tx.objectStore("workspace").clear();
           tx.oncomplete = () => {
             db.close();
             resolve();
@@ -331,6 +335,7 @@ try {
   await six.getByRole("button", { name: "Create project" }).click();
   await six.waitForSelector("#hex");
   await six.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const sixBase = six.url();
   const stage = await six.locator("#stage").elementHandle();
   assert(stage);
   await six.context().setOffline(true);
@@ -351,11 +356,11 @@ try {
     ["/print", "#layout canvas"],
     ["/preview", ".preview canvas"],
   ]) {
-    await six.goto(new URL(path, url).href);
+    await six.goto(sixBase + path);
     await six.waitForSelector(selector);
     await six.reload();
     await six.waitForSelector(selector);
-    assert.equal(new URL(six.url()).pathname, path);
+    assert.equal(six.url(), sixBase + path);
   }
 } finally {
   await browser.close();

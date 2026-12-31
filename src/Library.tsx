@@ -1,3 +1,5 @@
+import { observable } from "./observable";
+import { useSyncExternalStore } from "react";
 import type { PhotoRef, Photo, Tile, Project, WorkspaceProject, Store } from "./domain";
 import type { PhotoFolder, Connect, Listed } from "./sources";
 import type { PreviewRef } from "./thumbnails";
@@ -12,6 +14,7 @@ import { ConnectFolder, ConnectedFolder } from "./Folder";
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check } from "lucide-react";
 import {
+  adoptImports,
   discardImports,
   referenceOf,
   importPhoto,
@@ -104,10 +107,15 @@ function LocalPhotoPreview({ item }: { item: Local }) {
 }
 
 export function usePhotoUpload(project: WorkspaceProject | undefined, store: Store) {
-  const [uploads, setUploads] = useState(0);
+  const [pending] = useState(() => observable(0));
+  const isBusy = () => pending.get() > 0;
+  const busy = useSyncExternalStore(pending.subscribe, isBusy);
   const [repairs, setRepairs] = useState<Map<string, RepairedPhoto> | null>(null);
   async function load(...args: Parameters<typeof importPhoto>) {
-    const result = await importPhoto(...args);
+    // Direct drops and linked placements also have to finish before a
+    // deletion or project switch can release their staging claims.
+    pending.set(pending.get() + 1);
+    const result = await importPhoto(...args).finally(() => pending.set(pending.get() - 1));
     if (result.repaired) {
       const id = key(result.photo);
       void photoQueries.invalidateQueries({ queryKey: ["photo", id] });
@@ -126,7 +134,7 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
   }
   async function add(images: (File | Listed)[], target = project) {
     if (!target) return;
-    setUploads((n) => n + 1);
+    pending.set(pending.get() + 1);
     const added: PhotoRef[] = [];
     let batch: PhotoRef[] = [];
     let lastInsertedKey: string | null = null;
@@ -170,6 +178,7 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
           return { ...p, library: nextLibrary };
         }),
       );
+      adoptImports(pending.filter((item) => !superseded.includes(item)));
       if (superseded.length) await discardImports(superseded);
     };
     try {
@@ -177,14 +186,20 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
       for (const image of images) {
         try {
           const file = image instanceof File ? image : image.file;
-          const { photo, created, repaired } = await load(
-            [...target.library, ...added],
+          const library = [...target.library, ...added];
+          const { photo, claimed, repaired } = await load(
+            library,
             image.name,
             file,
             target.id,
+            image instanceof File ? undefined : image.source.signal,
           );
           if (!(image instanceof File)) links.set(image, photo);
-          if (created) {
+          // A separate draft may have prepared the file first. Adopt our own
+          // claim even when that draft has not published the photo yet.
+          if (claimed && library.some((item) => key(item) === key(photo))) {
+            await discardImports([photo]);
+          } else if (claimed) {
             const ref = referenceOf(photo);
             added.push(ref);
             batch.push(ref);
@@ -222,11 +237,19 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
-      setUploads((n) => n - 1);
+      pending.set(pending.get() - 1);
     }
   }
 
-  return { busy: uploads > 0, upload, add, load, repairs, setRepairs };
+  return {
+    busy,
+    isBusy,
+    upload,
+    add,
+    load,
+    repairs,
+    setRepairs,
+  };
 }
 
 export function PhotoActions({

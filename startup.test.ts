@@ -77,7 +77,7 @@ try {
     await upgraded.evaluate(
       () =>
         new Promise<void>((resolve, reject) => {
-          const req = indexedDB.open("fotoflex", 4);
+          const req = indexedDB.open("fotoflex", 5);
           req.onblocked = () => reject(new Error("The current tab blocked an update"));
           req.onerror = () => reject(req.error);
           req.onsuccess = () => {
