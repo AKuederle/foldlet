@@ -504,24 +504,8 @@ button:disabled {
 #diagram canvas {
   margin-top: -7%;
 }
-.gallery {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-}
-.gallery img,
-.gallery .thumbPending {
-  width: 100%;
-  aspect-ratio: 1;
-  object-fit: cover;
-  display: block;
-}
 .thumbPending {
   background: #eeedea;
-}
-#body .gallery button {
-  padding: 0;
-  overflow: hidden;
 }
 form {
   display: flex;
