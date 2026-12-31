@@ -1,3 +1,4 @@
+import { create, snapshotOf } from "./src/projects.ts";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,7 +21,7 @@ declare global {
 const url = process.argv[2] ?? "http://localhost:4173/";
 const browser = await chromium.launch();
 try {
-  // 1. Legacy localStorage workspace migrates once into IDB v3 and clears localStorage.
+  // 1. Legacy localStorage workspace migrates once into IDB v4 and clears localStorage.
   {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -199,6 +200,34 @@ try {
       .slice(0, 6)
       .map((item: { name: string }) => item.name);
     assert.deepEqual(savedNames, names);
+    await context.close();
+  }
+
+  // Writes and conflict notifications are isolated by project even with a shared catalog.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const first = snapshotOf(create("First", 3));
+    const second = snapshotOf(create("Second", 3));
+    const tabA = await context.newPage();
+    const tabB = await context.newPage();
+    await tabA.addInitScript(
+      (projects) => {
+        localStorage.setItem("fotoflex.workspace", JSON.stringify(projects));
+      },
+      [first, second],
+    );
+    await tabA.goto(new URL("/p/" + first.id, url).href);
+    await tabA.waitForSelector("#hex");
+    await tabB.goto(new URL("/p/" + second.id, url).href);
+    await tabB.waitForSelector("#hex");
+    await tabA.getByRole("button", { name: /^Face B/ }).click();
+    await waitForWorkspace(tabA, (list) => list.find((p) => p.id === first.id)?.index === 1);
+    await tabB.getByRole("button", { name: /^Face C/ }).click();
+    await waitForWorkspace(tabB, (list) => list.find((p) => p.id === second.id)?.index === 2);
+    assert.equal((await rawWorkspace(tabB)).find((p) => p.id === first.id)?.index, 1);
+    for (const tab of [tabA, tabB]) {
+      assert.equal(await tab.getByText(/Another tab changed/).count(), 0);
+    }
     await context.close();
   }
 

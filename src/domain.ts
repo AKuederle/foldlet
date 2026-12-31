@@ -1,6 +1,7 @@
-import { z } from "zod";
-export const variant = z.literal([3, 4, 6]);
-export type Variant = z.infer<typeof variant>;
+import type { Mutable } from "effect/Types";
+import * as S from "effect/Schema";
+export const variant = S.Literal(3, 4, 6);
+export type Variant = typeof variant.Type;
 export type Point = [number, number];
 export type Position = { x: number; y: number };
 export type Region = number | number[];
@@ -23,29 +24,25 @@ const sampleHashes = {
 };
 export const samples = sampleNames.map((name) => ({ name, hash: sampleHashes[name] }));
 
-const bounded = z.number().min(-1e7).max(1e7);
-export const cropSchema = z.object({
-  zoom: bounded.positive(),
+const bounded = S.Number.pipe(S.between(-1e7, 1e7));
+export const cropSchema = S.Struct({
+  zoom: bounded.pipe(S.positive()),
   x: bounded,
   y: bounded,
   r: bounded,
-  flip: z.literal([-1, 1]),
+  flip: S.Literal(-1, 1),
 });
-export type Crop = z.infer<typeof cropSchema>;
-const id = z.string().min(1);
-const hash = z
-  .string()
-  .regex(/^[a-f0-9]{64}$/)
-  .optional();
-const reference = z.union([
-  z.object({ name: z.string(), id, hash, sourceHash: hash }),
-  z.object({ name: z.enum(sampleNames), hash, id: z.undefined().optional() }),
-]);
-export type PhotoRef = z.infer<typeof reference>;
-export const groupId = z.string().min(1).max(64).optional();
-export const wedge = z.int().min(0).max(5);
-const placement = reference.and(cropSchema.extend({ group: groupId }));
-export type TileCrop = z.infer<typeof placement> & { empty?: false; unavailable?: never };
+export type Crop = typeof cropSchema.Type;
+export const hash = S.optional(S.String.pipe(S.pattern(/^[a-f0-9]{64}$/)));
+const reference = S.Union(
+  S.Struct({ name: S.String, id: S.NonEmptyString, hash, sourceHash: hash }),
+  S.Struct({ name: S.Literal(...sampleNames), hash, id: S.optional(S.Undefined) }),
+);
+export type PhotoRef = Mutable<typeof reference.Type>;
+export const groupId = S.optional(S.NonEmptyString.pipe(S.maxLength(64)));
+export const wedge = S.NonNegativeInt.pipe(S.lessThan(6));
+const placement = S.extend(reference, S.Struct({ ...cropSchema.fields, group: groupId }));
+export type TileCrop = Mutable<typeof placement.Type> & { empty?: false; unavailable?: never };
 export type Photo = TileCrop & { img: HTMLImageElement };
 export type Empty = { empty: true; group?: never; img?: never; unavailable?: TileCrop };
 export type Tile = Empty | Photo;
@@ -70,67 +67,71 @@ export function faceName(index: number) {
   return "Face " + faceLetter(index);
 }
 export type Face<T = Tile> = { selected: number; tiles: Six<T> };
-export const printStyle = z.enum(["taping", "folding"]).default("taping");
-export type PrintStyle = z.infer<typeof printStyle>;
-export const printDiameter = z.number().min(0).max(1e7).nullable();
-const savedTile = z.union([z.object({ empty: z.literal(true) }), placement]);
-const legacy = z.object({
-  id,
-  name: z.string(),
+export const printStyle = S.Literal("taping", "folding");
+export type PrintStyle = typeof printStyle.Type;
+export const printDiameter = S.NullOr(S.Number.pipe(S.between(0, 1e7)));
+const savedTile = S.Union(S.Struct({ empty: S.Literal(true) }), placement);
+const projectFields = {
+  id: S.NonEmptyString,
+  name: S.String,
   n: variant,
-  index: z.int().nonnegative(),
-  format: z.int().nonnegative(),
-  diameter: z.number().nullable(),
-  printStyle: printStyle.optional(),
-  library: z.array(reference),
-  faces: z.array(
-    z.object({
-      selected: wedge,
-      tiles: z
-        .array(savedTile)
-        .length(6)
-        .transform((items) => six(items)),
-    }),
+  index: S.NonNegativeInt,
+  format: S.NonNegativeInt,
+  diameter: S.NullOr(S.Finite),
+  library: S.mutable(S.Array(reference)),
+};
+const legacy = S.Struct({
+  ...projectFields,
+  schemaVersion: S.optional(S.Literal(1)),
+  printStyle: S.optional(printStyle),
+  faces: S.mutable(
+    S.Array(
+      S.Struct({
+        selected: wedge,
+        tiles: S.mutable(S.Tuple(savedTile, savedTile, savedTile, savedTile, savedTile, savedTile)),
+      }),
+    ),
   ),
 });
 export const schemaVersion = 2;
-export const placementSchema = z.object({
+export const placementSchema = S.Struct({
   photo: reference,
-  triangles: z.array(wedge).min(1).max(6),
-  transform: z
-    .object({
-      x: z.number(),
-      y: z.number(),
-      scale: bounded.positive(),
-      rotation: bounded,
-      mirrored: z.boolean(),
-    })
-    .refine((t) => Math.hypot(t.x, t.y) < 2e7),
+  triangles: S.mutable(S.Array(wedge).pipe(S.minItems(1), S.maxItems(6))),
+  transform: S.Struct({
+    x: S.Finite,
+    y: S.Finite,
+    scale: bounded.pipe(S.positive()),
+    rotation: bounded,
+    mirrored: S.Boolean,
+  }).pipe(S.filter((t) => Math.hypot(t.x, t.y) < 2e7)),
 });
-export type Placement = z.infer<typeof placementSchema>;
-export function distinctTriangles(items: { triangles: number[] }[]) {
+export type Placement = Mutable<typeof placementSchema.Type>;
+export function distinctTriangles(items: readonly { triangles: readonly number[] }[]) {
   const ids = items.flatMap((item) => item.triangles);
   return ids.length === new Set(ids).size;
 }
-const current = legacy.extend({
-  schemaVersion: z.literal(schemaVersion),
-  printStyle,
-  faces: z.array(
-    z.object({
-      selected: wedge,
-      placements: z.array(placementSchema).max(6).refine(distinctTriangles),
-    }),
+const current = S.Struct({
+  ...projectFields,
+  schemaVersion: S.Literal(schemaVersion),
+  printStyle: S.optionalWith(printStyle, { default: () => "taping" as const }),
+  faces: S.mutable(
+    S.Array(
+      S.Struct({
+        selected: wedge,
+        placements: S.mutable(S.Array(placementSchema)).pipe(
+          S.maxItems(6),
+          S.filter(distinctTriangles),
+        ),
+      }),
+    ),
   ),
 });
-export const storedProject = z
-  .discriminatedUnion("schemaVersion", [
-    legacy.extend({ schemaVersion: z.literal(1).optional() }),
-    current,
-  ])
-  .refine((p) => p.faces.length >= p.n && p.index < p.faces.length);
-export const workspaceSchema = z.array(storedProject);
-export type StoredProject = z.infer<typeof storedProject>;
-export type Project<T = Tile> = Omit<z.infer<typeof current>, "faces" | "schemaVersion"> & {
+export const storedProject = S.Union(legacy, current).pipe(
+  S.filter((p) => p.faces.length >= p.n && p.index < p.faces.length),
+);
+export const workspaceSchema = S.mutable(S.Array(storedProject));
+export type StoredProject = typeof storedProject.Type;
+export type Project<T = Tile> = Mutable<Omit<typeof current.Type, "faces" | "schemaVersion">> & {
   faces: Face<T>[];
 };
 export type SavedProject = Project<SavedTile> & { loading?: true };

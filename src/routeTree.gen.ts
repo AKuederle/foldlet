@@ -11,8 +11,10 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
-import { Route as PreviewRouteImport } from './routes/preview'
-import { Route as PrintRouteImport } from './routes/print'
+import { Route as PProjectIdRouteImport } from './routes/p.$projectId'
+import { Route as PProjectIdIndexRouteImport } from './routes/p.$projectId.index'
+import { Route as PProjectIdPreviewRouteImport } from './routes/p.$projectId.preview'
+import { Route as PProjectIdPrintRouteImport } from './routes/p.$projectId.print'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -24,49 +26,81 @@ const SplatRoute = SplatRouteImport.update({
   path: '/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const PreviewRoute = PreviewRouteImport.update({
-  id: '/preview',
-  path: '/preview',
+const PProjectIdRoute = PProjectIdRouteImport.update({
+  id: '/p/$projectId',
+  path: '/p/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
-const PrintRoute = PrintRouteImport.update({
+const PProjectIdIndexRoute = PProjectIdIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PProjectIdRoute,
+} as any)
+const PProjectIdPreviewRoute = PProjectIdPreviewRouteImport.update({
+  id: '/preview',
+  path: '/preview',
+  getParentRoute: () => PProjectIdRoute,
+} as any)
+const PProjectIdPrintRoute = PProjectIdPrintRouteImport.update({
   id: '/print',
   path: '/print',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => PProjectIdRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
-  '/preview': typeof PreviewRoute
-  '/print': typeof PrintRoute
+  '/p/$projectId': typeof PProjectIdRouteWithChildren
+  '/p/$projectId/preview': typeof PProjectIdPreviewRoute
+  '/p/$projectId/print': typeof PProjectIdPrintRoute
+  '/p/$projectId/': typeof PProjectIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
-  '/preview': typeof PreviewRoute
-  '/print': typeof PrintRoute
+  '/p/$projectId/preview': typeof PProjectIdPreviewRoute
+  '/p/$projectId/print': typeof PProjectIdPrintRoute
+  '/p/$projectId': typeof PProjectIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
-  '/preview': typeof PreviewRoute
-  '/print': typeof PrintRoute
+  '/p/$projectId': typeof PProjectIdRouteWithChildren
+  '/p/$projectId/preview': typeof PProjectIdPreviewRoute
+  '/p/$projectId/print': typeof PProjectIdPrintRoute
+  '/p/$projectId/': typeof PProjectIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/$' | '/preview' | '/print'
+  fullPaths:
+    | '/'
+    | '/$'
+    | '/p/$projectId'
+    | '/p/$projectId/preview'
+    | '/p/$projectId/print'
+    | '/p/$projectId/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/$' | '/preview' | '/print'
-  id: '__root__' | '/' | '/$' | '/preview' | '/print'
+  to:
+    | '/'
+    | '/$'
+    | '/p/$projectId/preview'
+    | '/p/$projectId/print'
+    | '/p/$projectId'
+  id:
+    | '__root__'
+    | '/'
+    | '/$'
+    | '/p/$projectId'
+    | '/p/$projectId/preview'
+    | '/p/$projectId/print'
+    | '/p/$projectId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SplatRoute: typeof SplatRoute
-  PreviewRoute: typeof PreviewRoute
-  PrintRoute: typeof PrintRoute
+  PProjectIdRoute: typeof PProjectIdRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -85,28 +119,57 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/preview': {
-      id: '/preview'
-      path: '/preview'
-      fullPath: '/preview'
-      preLoaderRoute: typeof PreviewRouteImport
+    '/p/$projectId': {
+      id: '/p/$projectId'
+      path: '/p/$projectId'
+      fullPath: '/p/$projectId'
+      preLoaderRoute: typeof PProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/print': {
-      id: '/print'
+    '/p/$projectId/': {
+      id: '/p/$projectId/'
+      path: '/'
+      fullPath: '/p/$projectId/'
+      preLoaderRoute: typeof PProjectIdIndexRouteImport
+      parentRoute: typeof PProjectIdRoute
+    }
+    '/p/$projectId/preview': {
+      id: '/p/$projectId/preview'
+      path: '/preview'
+      fullPath: '/p/$projectId/preview'
+      preLoaderRoute: typeof PProjectIdPreviewRouteImport
+      parentRoute: typeof PProjectIdRoute
+    }
+    '/p/$projectId/print': {
+      id: '/p/$projectId/print'
       path: '/print'
-      fullPath: '/print'
-      preLoaderRoute: typeof PrintRouteImport
-      parentRoute: typeof rootRouteImport
+      fullPath: '/p/$projectId/print'
+      preLoaderRoute: typeof PProjectIdPrintRouteImport
+      parentRoute: typeof PProjectIdRoute
     }
   }
 }
 
+interface PProjectIdRouteChildren {
+  PProjectIdPreviewRoute: typeof PProjectIdPreviewRoute
+  PProjectIdPrintRoute: typeof PProjectIdPrintRoute
+  PProjectIdIndexRoute: typeof PProjectIdIndexRoute
+}
+
+const PProjectIdRouteChildren: PProjectIdRouteChildren = {
+  PProjectIdPreviewRoute: PProjectIdPreviewRoute,
+  PProjectIdPrintRoute: PProjectIdPrintRoute,
+  PProjectIdIndexRoute: PProjectIdIndexRoute,
+}
+
+const PProjectIdRouteWithChildren = PProjectIdRoute._addFileChildren(
+  PProjectIdRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
-  PreviewRoute: PreviewRoute,
-  PrintRoute: PrintRoute,
+  PProjectIdRoute: PProjectIdRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

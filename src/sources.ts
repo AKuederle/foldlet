@@ -25,6 +25,8 @@ export type Listed = PhotoEntry & { source: Source; label: string; savedId?: str
 export type PhotoFolder = Source & { photos: Listed[]; unreadable: boolean };
 export type Connect = (source: PhotoFolder | null, previous?: PhotoFolder) => void;
 import { imageHash, imageFiles } from "./projects.ts";
+import * as Effect from "effect/Effect";
+import { runtime } from "./runtime.ts";
 import { isSupportedImage } from "./heic.ts";
 import { photoQueries, folderPreviewOptions } from "./thumbnails.ts";
 
@@ -81,17 +83,30 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
         }
       }
     }
-    // Validate the entire selection before requesting any thumbnails.
-    for (const item of photos) {
-      if (!photos.some((other) => other !== item && other.name === item.name))
-        item.label = item.name;
-      void photoQueries.prefetchQuery(folderPreviewOptions(item));
-      item.hash = await imageHash(item.file).catch(() => undefined);
-      signal.throwIfAborted();
-    }
+    // Validate the whole tree first. The connection owns preview jobs, while
+    // hashing is part of this scan and must finish before publishing the list.
+    const counts = new Map<string, number>();
+    for (const item of photos) counts.set(item.name, (counts.get(item.name) ?? 0) + 1);
+    await runtime.runPromise(
+      Effect.forEach(
+        photos,
+        (item) =>
+          Effect.gen(function* () {
+            if (counts.get(item.name) === 1) item.label = item.name;
+            void photoQueries.prefetchQuery(folderPreviewOptions(item));
+            item.hash = yield* Effect.tryPromise(() => imageHash(item.file)).pipe(
+              Effect.orElseSucceed(() => undefined),
+            );
+          }),
+        { concurrency: 2, discard: true },
+      ),
+      { signal },
+    );
+    signal.throwIfAborted();
     return { ...folder, photos, unreadable };
   } catch (error) {
     folder.disconnect();
+    signal.throwIfAborted();
     throw error;
   }
 }

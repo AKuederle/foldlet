@@ -177,14 +177,20 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
       for (const image of images) {
         try {
           const file = image instanceof File ? image : image.file;
-          const { photo, created, repaired } = await load(
-            [...target.library, ...added],
+          const library = [...target.library, ...added];
+          const { photo, claimed, repaired } = await load(
+            library,
             image.name,
             file,
             target.id,
+            image instanceof File ? undefined : image.source.signal,
           );
           if (!(image instanceof File)) links.set(image, photo);
-          if (created) {
+          // A separate draft may have prepared the file first. Adopt our own
+          // claim even when that draft has not published the photo yet.
+          if (claimed && library.some((item) => key(item) === key(photo))) {
+            await discardImports([photo]);
+          } else if (claimed) {
             const ref = referenceOf(photo);
             added.push(ref);
             batch.push(ref);

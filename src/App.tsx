@@ -1,4 +1,4 @@
-import { openStored } from "./placements";
+import { editable } from "./session";
 import { downloadFile } from "./download";
 import { six, faceLetter, faceName, schemaVersion } from "./domain";
 import type {
@@ -15,7 +15,9 @@ import type { Model } from "./model";
 import type { PhotoFolder, Listed } from "./sources";
 import type { LibraryItem } from "./Library";
 import type { Start } from "./Setup";
-import { zipSync } from "fflate";
+import { OutputService } from "./output";
+import { runtime } from "./runtime";
+import * as Effect from "effect/Effect";
 import { ProjectCopies } from "./ProjectCopies";
 import { useFolders } from "./Folder";
 import { PhotoPicker } from "./PhotoPicker";
@@ -23,7 +25,9 @@ import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from "re
 import { createPortal, flushSync } from "react-dom";
 import {
   getRouteApi,
-  linkOptions,
+  useBlocker,
+  useParams,
+  Navigate,
   useNavigate,
   Link,
   Outlet,
@@ -47,7 +51,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Library, PhotoActions, usePhotoUpload, reportMissing } from "./Library";
-import { useAtom } from "@tanstack/react-store";
+import { useSyncExternalStore } from "react";
 import { PhotoEditor } from "./PhotoEditor";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
@@ -57,7 +61,6 @@ import {
   photoKey,
   clearPhotos,
   decode,
-  deleteStoredPhotos,
   discardImports,
   blockedMessage,
   storageBlocked,
@@ -66,9 +69,8 @@ import {
   WorkspaceConflict,
   reset,
   save,
-  autosave,
+  flushPendingSave,
   retrySave,
-  restoreProject,
   missingKeys,
   matchesHash,
 } from "./projects";
@@ -128,16 +130,8 @@ export function useWorkspace() {
   if (!context) throw Error("Missing editor");
   return context;
 }
-function editable(project: WorkspaceProject): project is Project {
-  return (
-    !("stored" in project) &&
-    !("loading" in project) &&
-    project.faces.every((face) => face.tiles.every((t) => t.empty || "img" in t))
-  );
-}
-
 export function Opening() {
-  const [blocked] = useAtom(storageBlocked);
+  const blocked = useSyncExternalStore(storageBlocked.subscribe, storageBlocked.get);
   return (
     <div className="loading" role="status">
       {blocked ? blockedMessage : "Opening fotoflex…"}
@@ -145,29 +139,29 @@ export function Opening() {
   );
 }
 
-const views = linkOptions([
+const views = [
   {
-    to: "/",
+    to: "/p/$projectId",
     label: "Design",
     Icon: Hexagon,
     activeOptions: { exact: true, includeSearch: false },
     resetScroll: false,
   },
   {
-    to: "/preview",
+    to: "/p/$projectId/preview",
     label: "3D preview",
     Icon: Box,
     activeOptions: { exact: true, includeSearch: false },
     resetScroll: false,
   },
   {
-    to: "/print",
+    to: "/p/$projectId/print",
     label: "Print",
     Icon: Printer,
     activeOptions: { exact: true, includeSearch: false },
     resetScroll: false,
   },
-]);
+] as const;
 export const Photo = React.memo(function Photo({
   face,
   thumb = false,
@@ -270,23 +264,61 @@ function Brand() {
 }
 const rootApi = getRouteApi("__root__");
 export function App() {
-  const { workspace } = rootApi.useRouteContext();
-  const { missing } = rootApi.useLoaderData();
-  const [projects, store] = useAtom(workspace);
-  useEffect(() => {
-    missing.forEach(reportMissing);
-  }, [missing]);
+  const session = rootApi.useLoaderData();
+  const projects = React.useSyncExternalStore(session.subscribe, session.get);
+  const store = session.update;
+  const { projectId } = useParams({ strict: false });
+  const navigate = useNavigate();
   const links = useFolders();
   const uploads = usePhotoUpload(projects[0], store);
+  const [failure, setFailure] = useState<string>();
+  const starting = useRef<string | undefined>(undefined);
+  useBlocker({
+    enableBeforeUnload: () => saveState.get().status !== "saved",
+    shouldBlockFn: async ({ current, next }) => {
+      if (
+        !("projectId" in current.params) ||
+        ("projectId" in next.params && current.params.projectId === next.params.projectId)
+      )
+        return false;
+      if (uploads.busy && !starting.current) {
+        toast.info("Wait for photo imports to finish before switching projects.");
+        return true;
+      }
+      try {
+        await flushPendingSave();
+        return false;
+      } catch (error) {
+        reportSaveError(error, "Save this project before switching.");
+        return true;
+      }
+    },
+  });
+  useEffect(() => {
+    if (!projectId || projectId === session.active) return;
+    if (starting.current !== projectId) links.reset();
+    starting.current = undefined;
+    const controller = new AbortController();
+    setFailure(undefined);
+    session.open(projectId, controller.signal).then(
+      (missing) => missing.forEach(reportMissing),
+      (error) => {
+        if (!controller.signal.aborted) setFailure(String(error));
+      },
+    );
+    return () => controller.abort();
+  }, [session, projectId]);
+
   function start(project: WorkspaceProject, files: File[], folders: PhotoFolder[]) {
+    starting.current = project.id;
     links.reset(folders);
-    store((all) => [project, ...all]);
+    session.add(project);
+    void navigate({ to: "/p/$projectId", params: { projectId: project.id }, replace: !projectId });
     if (files.length) uploads.upload(files, project);
   }
   async function restore(project: Project, signal: AbortSignal) {
-    const all = workspace.get();
     try {
-      await save([project, ...all], signal);
+      await save(project, signal);
     } catch (error) {
       throw Error(
         error instanceof WorkspaceConflict
@@ -298,28 +330,30 @@ export function App() {
     }
     start(project, [], []);
   }
-  useEffect(() => {
-    if (!projects.length || !editable(projects[0])) return;
-    autosave(projects);
-  }, [projects]);
   const current = projects[0];
-  useEffect(() => {
-    if (!current || "stored" in current || editable(current)) return;
-    let alive = true;
-    restoreProject(current, reportMissing).then((restored) => {
-      if (alive) store((all) => all.map((p) => (p.id === current.id ? restored : p)));
-    });
-    return () => {
-      alive = false;
-    };
-  }, [current, store]);
+  if (projectId) {
+    if (failure)
+      return (
+        <div role="alert">
+          {failure} <Link to="/">Projects</Link>
+        </div>
+      );
+    if (session.active !== projectId || !current || !editable(current)) return <Opening />;
+    return (
+      <Editor
+        key={projectId}
+        p={current}
+        {...{ projects, store, links, uploads, start, restore }}
+      />
+    );
+  }
   if (!current)
     return (
       <div className="welcome">
         <Setup brand={<Brand />} start={start} restore={restore} />
       </div>
     );
-  if ("stored" in current)
+  if ("stored" in current && current.stored.schemaVersion !== schemaVersion)
     return (
       <div className="welcome">
         <div className="setup migration">
@@ -331,13 +365,12 @@ export function App() {
           </p>
           <ProjectList
             projects={projects}
-            choose={(next) => store([activate(next), ...projects.filter((a) => a.id !== next.id)])}
+            choose={(next) => navigate({ to: "/p/$projectId", params: { projectId: next.id } })}
           />
         </div>
       </div>
     );
-  if (!editable(current)) return <Opening />;
-  return <Editor p={current} {...{ projects, store, links, uploads, start, restore }} />;
+  return <Navigate to="/p/$projectId" params={{ projectId: current.id }} replace />;
 }
 function Editor({
   p,
@@ -359,7 +392,7 @@ function Editor({
   const navigate = useNavigate(),
     view = useMatches({ select: (matches) => matches.at(-1)?.routeId }),
     guide = rootApi.useSearch({ select: (search) => search.guide }),
-    printing = view === "/print";
+    printing = view === "/p/$projectId/print";
   const [modal, show] = useState<
       "" | "photo" | "Select photo" | "Project photos" | "Projects" | "New project" | "Face options"
     >(""),
@@ -407,8 +440,8 @@ function Editor({
         ? [{ ...current, ...patch }, ...all.slice(1)]
         : all;
     });
-  const [blocked] = useAtom(storageBlocked);
-  const [saveStatus] = useAtom(saveState);
+  const blocked = useSyncExternalStore(storageBlocked.subscribe, storageBlocked.get);
+  const saveStatus = useSyncExternalStore(saveState.subscribe, saveState.get);
   useEffect(() => {
     if (!blocked) return;
     const id = toast.info(blockedMessage, { duration: Infinity });
@@ -497,7 +530,7 @@ function Editor({
           : project,
       );
     try {
-      await save(withoutPhoto(projects));
+      await save(withoutPhoto(projects)[0]);
     } catch (error) {
       reportSaveError(error, "Could not save this change.");
       return false;
@@ -509,7 +542,6 @@ function Editor({
         if (entry.savedId && keys.has(entry.savedId)) delete entry.savedId;
     forget(keys);
     store(withoutPhoto);
-    deleteStoredPhotos(items).catch(() => toast.error("Could not remove the stored copy."));
     return true;
   }
   function updateFace(updated: Face, remember = true) {
@@ -651,6 +683,8 @@ function Editor({
     }
     return null;
   }
+  const [lifetime] = useState(() => new AbortController());
+  useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
   const actionsNow = { p, record, modal: activeModal, undo, cancelDraft, view, undoToast };
   const latest = useRef(actionsNow);
   latest.current = actionsNow;
@@ -663,16 +697,6 @@ function Editor({
     target!.appendChild(toastHost);
     return () => toastHost.remove();
   }, [activeModal, toastHost]);
-  useEffect(() => {
-    const known = new Set(p.library.map((t) => t.id));
-    const added = [];
-    for (const tile of faces.flatMap((a) => a.tiles).filter((t) => !t.empty)) {
-      if (!tile.id || known.has(tile.id)) continue;
-      added.push(referenceOf(tile));
-      known.add(tile.id);
-    }
-    if (added.length) change({ library: [...added, ...p.library] });
-  }, [faces]);
   useEffect(() => {
     if (activeModal && activeModal !== "photo") {
       if (!dialog.current!.open) dialog.current!.showModal();
@@ -724,10 +748,11 @@ function Editor({
       navigate({ to: ".", search: (prev) => ({ ...prev, guide: false }), resetScroll: false });
   }
   function showDesign() {
-    if (view !== "/") navigate({ to: "/" });
+    if (view !== "/p/$projectId/") navigate({ to: "/p/$projectId", params: { projectId: p.id } });
     if (matchMedia("(max-width:680px)").matches) window.scrollTo(0, 0);
   }
   function commitImport(start: number, updated: Face) {
+    if (lifetime.signal.aborted) return false;
     const { p: current, record, modal } = latest.current;
     if (
       modal ||
@@ -764,13 +789,20 @@ function Editor({
       const claimed: DecodedPhoto[] = [];
       try {
         for (const file of list.slice(0, limit)) {
-          const imported = await uploads.load([...p.library, ...created], file.name, file, p.id);
+          const imported = await uploads.load(
+            [...p.library, ...created],
+            file.name,
+            file,
+            p.id,
+            lifetime.signal,
+          );
           result.push(imported.photo);
           if (imported.created) created.push(imported.photo);
           if (imported.claimed) claimed.push(imported.photo);
         }
       } catch {
         await discardImports(claimed);
+        if (lifetime.signal.aborted) return;
         return toast.error("Could not import these photos. Check file formats and storage.");
       }
       let updated;
@@ -804,8 +836,11 @@ function Editor({
     setOpening(false);
     return () => requestPhoto.current?.abort();
   }, [modal]);
-  async function resolvePhoto(item: File | LibraryItem | { file: File; name: string }) {
-    if (item instanceof File) return uploads.load(p.library, item.name, item, p.id);
+  async function resolvePhoto(
+    item: File | LibraryItem | { file: File; name: string },
+    signal?: AbortSignal,
+  ) {
+    if (item instanceof File) return uploads.load(p.library, item.name, item, p.id, signal);
     if ("source" in item) {
       const linked = item;
       const saved = projectPhotos(p).find(
@@ -813,7 +848,7 @@ function Editor({
       );
       if (saved && !missingKeys(p).has(photoKey(saved))) item = saved;
     }
-    if ("file" in item) return uploads.load(p.library, item.name, item.file, p.id);
+    if ("file" in item) return uploads.load(p.library, item.name, item.file, p.id, signal);
     const data = { ...reset, ...referenceOf(item) };
     const photo = "img" in item ? { ...data, img: item.img } : await decode(data);
     return { photo, created: false, claimed: false };
@@ -824,7 +859,7 @@ function Editor({
     requestPhoto.current = request;
     setOpening(true);
     try {
-      const { photo, claimed } = await resolvePhoto(item);
+      const { photo, claimed } = await resolvePhoto(item, request.signal);
       if (
         request.signal.aborted ||
         !dialog.current?.open ||
@@ -850,7 +885,7 @@ function Editor({
         ? selection
         : members(face, target ?? tile);
     try {
-      const { photo: image, claimed } = await resolvePhoto(item);
+      const { photo: image, claimed } = await resolvePhoto(item, lifetime.signal);
       if (
         !("source" in item && item.source.signal.aborted) &&
         commitImport(index, assign(face, ids, image))
@@ -859,9 +894,10 @@ function Editor({
           item.savedId = photoKey(image);
           links.refresh();
         }
-        if (view === "/preview" && latest.current.view === view) showDesign();
+        if (view === "/p/$projectId/preview" && latest.current.view === view) showDesign();
       } else if (claimed) await discardImports([image]);
     } catch (error) {
+      if (lifetime.signal.aborted) return;
       if ("source" in item) {
         if (!item.source.signal.aborted)
           toast.error(
@@ -940,37 +976,18 @@ function Editor({
     );
   }
   async function download() {
-    const name = p.name + "-" + p.printStyle + "-" + formats[format][0] + "-" + size.value + "mm";
-    const jpeg = (page: number) =>
-      new Promise<Blob>((resolve, reject) =>
-        sheet(p, model, 300, false, page).toBlob(
-          (blob) => (blob ? resolve(blob) : reject(new Error("JPEG export failed"))),
-          "image/jpeg",
-          0.98,
-        ),
-      );
     try {
-      const multi = size.pages.length > 1;
-      let file;
-      if (multi) {
-        const files: Record<string, Uint8Array> = {};
-        for (const page of size.pages.keys()) {
-          files[`Print ${page + 1} of ${size.pages.length}.jpg`] = new Uint8Array(
-            await (await jpeg(page)).arrayBuffer(),
-          );
-        }
-        file = new Blob([zipSync(files, { level: 0 })], { type: "application/zip" });
-      } else file = await jpeg(0);
-      downloadFile(file, name + (multi ? ".zip" : ".jpg"));
+      const { file, name } = await runtime.runPromise(
+        Effect.flatMap(OutputService, (service) => service.prints(p, model)),
+      );
+      downloadFile(file, name);
     } catch {
       toast.error("Could not export photos. Try saving as PDF.");
     }
   }
   function chooseProject(next: WorkspaceProject) {
-    links.reset();
-    store([activate(next), ...projects.filter((a) => a.id !== next.id)]);
+    void navigate({ to: "/p/$projectId", params: { projectId: next.id } });
     show("");
-    showDesign();
   }
   const editing = draft?.photo ?? (f.empty ? undefined : f);
   return (
@@ -1007,7 +1024,7 @@ function Editor({
         onDrop={(e) => {
           e.preventDefault();
           if (
-            view === "/preview" &&
+            view === "/p/$projectId/preview" &&
             libraryDrag.current &&
             e.target instanceof Element &&
             e.target.closest(".preview")
@@ -1102,7 +1119,7 @@ function Editor({
         <section id="stage" data-workspace={!printing}>
           <nav aria-label="Workspace">
             {views.map(({ label, Icon, ...link }) => (
-              <Link key={link.to} {...link}>
+              <Link key={link.to} {...link} params={{ projectId: p.id }}>
                 <Icon />
                 {label}
               </Link>
@@ -1194,7 +1211,6 @@ function Editor({
             start={(...args) => {
               start(...args);
               show("");
-              showDesign();
             }}
           />
         ) : (
@@ -1271,7 +1287,6 @@ function Editor({
                 open={async (project, signal) => {
                   await restore(project, signal);
                   show("");
-                  showDesign();
                 }}
               />
               <ProjectList projects={projects} current={p.id} choose={chooseProject} />
@@ -1425,8 +1440,10 @@ export function AssemblyDownload({ p, model }: { p: Project; model: Model }) {
   async function download() {
     setBusy(true);
     try {
-      const { assemblyPdf } = await import("./assembly");
-      downloadFile(await assemblyPdf(p, model), p.name + "-" + p.printStyle + "-assembly.pdf");
+      const file = await runtime.runPromise(
+        Effect.flatMap(OutputService, (service) => service.guide(p, model)),
+      );
+      downloadFile(file, p.name + "-" + p.printStyle + "-assembly.pdf");
     } catch {
       toast.error("Could not create the assembly guide.");
     } finally {
@@ -1441,9 +1458,6 @@ export function AssemblyDownload({ p, model }: { p: Project; model: Model }) {
   );
 }
 
-function activate(project: WorkspaceProject) {
-  return "stored" in project ? { ...openStored(project.stored), loading: true as const } : project;
-}
 function ProjectList({
   projects,
   current,

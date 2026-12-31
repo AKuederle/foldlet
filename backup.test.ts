@@ -162,11 +162,13 @@ try {
   await fresh.getByRole("alert").waitFor();
   assert.deepEqual(await projects(fresh), [after]);
   const invalid = JSON.parse(strFromU8(files["project.json"]));
-  for (const field of ["photo", "scale"]) {
+  for (const field of ["photo", "scale", "duplicate wedge", "oversized faces"]) {
     const bad = structuredClone(invalid);
     const placement = bad.faces[0].placements[0];
     if (field === "photo") placement.photo = -1;
-    else placement.transform.scale = 1e307;
+    else if (field === "scale") placement.transform.scale = 1e307;
+    else if (field === "duplicate wedge") placement.triangles = [0, 0];
+    else bad.faces = Array(1001).fill({ selected: 0, placements: [] });
     const json = strToU8(JSON.stringify(bad));
     const tampered = {
       ...files,

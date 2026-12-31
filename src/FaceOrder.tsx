@@ -1,3 +1,4 @@
+import * as S from "effect/Schema";
 import { faceLetter, faceName, variant, type Face, type Variant } from "./domain";
 import type { UniqueIdentifier, Announcements } from "@dnd-kit/core";
 import { useRef, useState, useLayoutEffect } from "react";
@@ -268,7 +269,7 @@ export function FaceOrder({
         value={n}
         onChange={(e) => {
           setAction(null);
-          setVariant(variant.parse(Number(e.target.value)));
+          setVariant(S.decodeUnknownSync(variant)(Number(e.target.value)));
         }}
       >
         {[3, 4, 6].map((k, i) => (

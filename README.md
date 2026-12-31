@@ -15,13 +15,21 @@ npm run dev
 - `npm run build` builds the static site in `dist/` with Vite+. TanStack Router generates its route tree from `src/routes`. The [GitHub Pages fallback](https://tanstack.com/router/latest/docs/how-to/deploy-to-production#github-pages) copies `index.html` to `404.html` so the router handles deep links directly.
 - [GitHub Actions](.github/workflows/pages.yml) tests and deploys the tagged commit to GitHub Pages when a GitHub release is published. Merging to `main` leaves the live site unchanged.
 
-For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node picker.test.ts`, `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, `node print.test.ts`, `node thumbnails.test.ts`, and `node heic.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
+For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node picker.test.ts`, `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, `node print.test.ts`, `node thumbnails.test.ts`, `node storage.test.ts`, and `node heic.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
 
 Run `node perf.bench.ts` against the same preview to measure desktop and CPU-throttled mobile interactions with twelve generated 12 MP photos. It accepts the same URL argument.
 
+## Application architecture
+
+[entry.tsx](src/entry.tsx) supplies the application to TanStack Router. The root loader shares one catalog initialization across navigations. Opening a committed `/p/$projectId` route activates the editor. Its `preview` and `print` children share the same session, including history and folder connections. A project URL only works in a browser with that local project. Share a project copy to transfer the design.
+
+[session.ts](src/session.ts) accepts edits synchronously and exposes stable snapshots to React. Each project has a serialized writer in [storage.ts](src/storage.ts). It coalesces pending autosaves and waits for explicit saves in order. Switching projects flushes pending edits. [projectStore.ts](src/projectStore.ts) compares the project revision and writes the document, imports and removals in a single IndexedDB transaction. An edit in another tab can conflict only with the same project.
+
+[runtime.ts](src/runtime.ts) builds one managed Effect runtime per tab. [media.ts](src/media.ts) provides the image importer and processing budget, including HEIC conversion and thumbnail workers. TanStack Query caches previews. [archiveService.ts](src/archiveService.ts) owns the ZIP worker for each archive operation. [output.ts](src/output.ts) processes full-resolution print pages sequentially. Native sharing and printing stay in the user interaction handlers.
+
 ## Code map
 
-[domain.ts](src/domain.ts) defines the Zod schemas for stored projects, photo references and crops. [placements.ts](src/placements.ts) stores one face-centred transform per photo placement and projects it onto the six editor wedges. Rotation is in degrees. Project schema 2 is independent of the ZIP container version. The project list flags older data and opening a project upgrades it. Unopened projects retain their original format. Run `node migration.test.ts` against a production preview to test the v1 fixtures.
+[domain.ts](src/domain.ts) uses Effect Schema to validate stored projects, photo references and crops. [placements.ts](src/placements.ts) stores one face-centred transform per photo placement and projects it onto the six editor wedges. Rotation is in degrees. Project schema 2 is independent of the ZIP container version. The project list flags older data and opening a project upgrades it. Unopened projects retain their original format. Run `node migration.test.ts` against a production preview to test the v1 fixtures.
 
 Original file bytes are matched by SHA-256 within each project. HEIC/HEIF photos are converted on import and backup to JPEG (opaque) or PNG (transparent) so saved projects and `.fotoflex` copies remain portable across browsers. This discards the original HEIC container and metadata, so keep source HEIC files separately if needed. Reusing an image preserves independent placements, including those on inactive faces. UUIDs keep IndexedDB ownership separate across projects.
 
@@ -29,7 +37,7 @@ Original file bytes are matched by SHA-256 within each project. HEIC/HEIF photos
 
 - [model.ts](src/model.ts) defines the flexagon variants and fold operations. [render.ts](src/render.ts) draws the faces and 3D preview.
 - [print.ts](src/print.ts) handles print sizes, folding layouts and assembly maps. [taping.ts](src/taping.ts) packs loose triangles and calculates ruler marks. [assembly.ts](src/assembly.ts) generates the separate A4 guide with pdf-lib.
-- [storage.ts](src/storage.ts) and [projects.ts](src/projects.ts) persist project state, original photos, and thumbnails atomically in IndexedDB (database `fotoflex`, stores `workspace`, `photos`, and `thumbnails`), migrating legacy `localStorage` workspaces once on load.
+- IndexedDB version 4 uses one record per project in `workspace`, with original bytes in `photos` and derivatives in `thumbnails`. The catalog splits older workspace records on first load. Project format upgrades happen on open.
 
 ## References
 
