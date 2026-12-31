@@ -56,19 +56,30 @@ try {
         };
       });
       await click("Connect folder");
-      await click("Device folder");
-      const choice = page.locator(".folderChoice");
-      await choice.getByRole("button", { name: "Device folder" }).waitFor();
-      assert.equal(await choice.getByRole("alert").count(), 0);
+      await page.getByRole("button", { name: "Choose folder another way" }).waitFor();
+      assert.equal(await page.getByRole("alert").count(), 0);
       assert(await page.getByRole("button", { name: "Create project" }).isEnabled());
-      await click("Device folder");
-      await choice.getByRole("alert").waitFor();
-      assert.match(await choice.getByRole("alert").innerText(), /Choose folder another way/);
+      await click("Connect folder");
+      await page
+        .getByRole("alert")
+        .filter({ hasText: /blocked/ })
+        .waitFor();
       const chooser = page.waitForEvent("filechooser");
-      await click("Choose folder another way");
+      await click("Connect folder");
       await (await chooser).setFiles(resolve("public"));
       await page.getByRole("button", { name: "Disconnect folder" }).waitFor();
       await fits();
+    }
+    if (width === 375) {
+      await page.evaluate(() => {
+        Reflect.deleteProperty(window, "showDirectoryPicker");
+        Reflect.deleteProperty(HTMLInputElement.prototype, "webkitdirectory");
+      });
+      const chooser = page.waitForEvent("filechooser");
+      await click("Connect folder");
+      await (await chooser).setFiles(["public/Peak.jpg", "public/Forest.jpg"]);
+      await page.getByText("Selected photos · 2", { exact: true }).waitFor();
+      await click("Disconnect folder");
     }
     if (width !== 320) {
       await page
@@ -82,8 +93,18 @@ try {
       assert.equal(await peak.getAttribute("src"), original);
     }
     if (width === 1280) {
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "userAgent", {
+          value:
+            "Mozilla/5.0 (Linux; Android 15; Pixel Build/AP3A; wv) Version/4.0 Chrome/132.0 Mobile Safari/537.36",
+        });
+        window.showDirectoryPicker = async () => {
+          throw new DOMException("Unsupported", "AbortError");
+        };
+      });
+      const chooser = page.waitForEvent("filechooser");
       await click("Connect folder");
-      await page.locator(".setup input[webkitdirectory]").setInputFiles(resolve("public"));
+      await (await chooser).setFiles(resolve("public"));
       await page.getByRole("button", { name: "Disconnect folder" }).waitFor();
     }
     await click("Back");
@@ -105,6 +126,16 @@ try {
     await page.reload();
     await page.waitForSelector("#hex");
     assert.deepEqual(await projects(), data);
+    if (width === 320) {
+      // Only the preferred method survives a reload. No handle or path is needed.
+      await click("Project photos");
+      await page.getByRole("tab", { name: "Linked folders" }).click();
+      const chooser = page.waitForEvent("filechooser");
+      await click("Link folder");
+      await (await chooser).setFiles(resolve("public"));
+      await page.getByRole("button", { name: "Options for public" }).waitFor();
+      assert.equal((await projects())[0].library.length, 0);
+    }
     if (width === 1280) {
       assert.equal(await page.getByText("Device folder", { exact: true }).count(), 0);
       const keys = await page.evaluate(

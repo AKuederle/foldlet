@@ -15,6 +15,7 @@ export type Source = {
   id: string;
   label: string;
   root: Directory;
+  refresh: "rescan" | "directory" | "files";
   signal: AbortSignal;
   disconnect: () => void;
   list: (directory: Directory, signal: AbortSignal) => Entry[] | Promise<Entry[]>;
@@ -32,12 +33,18 @@ import { photoQueries, folderPreviewOptions } from "./thumbnails.ts";
 
 // Only opaque session IDs and relative entry keys belong in the query cache.
 // Consumers pass just the resulting File to the project's local import path.
-export function source(label: string, root: Directory, list: Source["list"]): Source {
+export function source(
+  label: string,
+  root: Directory,
+  list: Source["list"],
+  refresh: Source["refresh"] = "rescan",
+): Source {
   const id = crypto.randomUUID();
   const controller = new AbortController();
   return {
     id,
     label,
+    refresh,
     root,
     list,
     signal: controller.signal,
@@ -62,7 +69,14 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
       try {
         entries = await folder.list(directory, signal);
       } catch (error) {
-        if (directory === folder.root || signal.aborted) throw error;
+        if (signal.aborted) throw error;
+        if (directory === folder.root) {
+          if (error instanceof DOMException && error.name === "NotAllowedError")
+            throw Error("Folder access was denied. Reconnect the folder to grant access.", {
+              cause: error,
+            });
+          throw error;
+        }
         unreadable = true;
         continue;
       }
@@ -76,9 +90,10 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
           photos.push({
             ...item,
             source: folder,
-            label: item.file.webkitRelativePath
-              ? item.file.webkitRelativePath.slice(folder.root.name.length + 1)
-              : path + item.name,
+            label:
+              folder.refresh !== "files" && item.file.webkitRelativePath
+                ? item.file.webkitRelativePath.slice(folder.root.name.length + 1)
+                : path + item.name,
           });
         }
       }
@@ -135,8 +150,7 @@ export async function refreshFolder(
   return refreshed;
 }
 
-export async function pickDirectory() {
-  const handle = await window.showDirectoryPicker({ mode: "read" });
+export function nativeFolder(handle: FileSystemDirectoryHandle) {
   return source(
     "Device folder",
     { key: "", name: handle.name, handle },
@@ -166,13 +180,24 @@ export async function pickDirectory() {
   );
 }
 
-export function deviceFolder(selection: FileList | null) {
+export function deviceFolder(selection: ArrayLike<File> | null, kind: "directory" | "files") {
   const files = imageFiles(selection);
   if (files.length > 100) throw Error(limitError);
-  if (!files.length) throw Error("No images found. Try another folder.");
+  if (!files.length) throw Error("No supported images found. Try another selection.");
+  if (kind === "files") {
+    return source(
+      "Device photos",
+      { key: "", name: "Selected photos" },
+      () => files.map((file, index) => ({ key: index + "/" + file.name, name: file.name, file })),
+      "files",
+    );
+  }
   const root = { key: "", name: files[0].webkitRelativePath.split("/")[0] };
-  return source("Device folder", root, () =>
-    files.map((file) => ({ key: file.webkitRelativePath, name: file.name, file })),
+  return source(
+    "Device folder",
+    root,
+    () => files.map((file) => ({ key: file.webkitRelativePath, name: file.name, file })),
+    "directory",
   );
 }
 

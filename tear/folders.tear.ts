@@ -40,7 +40,6 @@ async function writePhoto(page: Page, photo: Photo) {
 
 async function link(page: Page) {
   await button(page, "Link folder").click();
-  await button(page, "Device folder").click();
   await button(page, "Options for Holiday").waitFor();
 }
 

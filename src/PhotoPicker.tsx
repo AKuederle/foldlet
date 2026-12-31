@@ -208,7 +208,7 @@ function FolderGroup({
   if (!visible) return null;
   const eligible = folder.photos.filter((item) => !saved(item));
   const all = eligible.every((item) => selected.values.has(item));
-  const manual = !folder.root.handle;
+  const manual = folder.refresh !== "rescan";
   async function refresh(files?: FileList | null) {
     setError("");
     const task = new AbortController();
@@ -216,7 +216,8 @@ function FolderGroup({
     setRefreshing(true);
     setLoading(true);
     try {
-      const replacement = files ? deviceFolder(files) : undefined;
+      const replacement =
+        files && folder.refresh !== "rescan" ? deviceFolder(files, folder.refresh) : undefined;
       if (replacement && replacement.root.name !== folder.root.name)
         throw Error("Choose the same folder to refresh it.");
       const next = await refreshFolder(folder, replacement, task.signal);
@@ -262,7 +263,7 @@ function FolderGroup({
               </Menu.Item>
               <Menu.Item onSelect={() => (manual ? directory.current?.click() : refresh())}>
                 <RefreshCw />
-                Refresh folder
+                {folder.refresh === "files" ? "Reselect photos" : "Refresh folder"}
               </Menu.Item>
               <Menu.Item className="danger" onSelect={() => connect(null, folder)}>
                 <Unlink />
@@ -277,7 +278,7 @@ function FolderGroup({
           hidden
           type="file"
           multiple
-          {...{ webkitdirectory: "" }}
+          {...(folder.refresh === "files" ? { accept: imageAccept } : { webkitdirectory: "" })}
           ref={directory}
           onChange={(e) => {
             if (e.target.files?.length) void refresh(e.target.files);

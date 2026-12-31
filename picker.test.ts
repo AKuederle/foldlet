@@ -3,7 +3,7 @@ import { copyFileSync, appendFileSync, mkdtempSync, mkdirSync, rmSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { seedSixFaces, savedProjects } from "./test-workspace.ts";
+import { chooseFolder, seedSixFaces, savedProjects } from "./test-workspace.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "fotoflex-picker-"));
 const browser = await chromium.launch();
@@ -29,8 +29,7 @@ try {
     copyFileSync("public/Desert.jpg", join(folder, name + ".jpg"));
     appendFileSync(join(folder, "summer", "same.jpg"), name);
     appendFileSync(join(folder, name + ".jpg"), name);
-    await button("Link folder").click();
-    await page.locator(".folderChoice input[webkitdirectory]").setInputFiles(folder);
+    await chooseFolder(page, folder, "Link folder");
     await button("Options for " + name).waitFor();
   }
   assert.equal((await library()).length, 6);
@@ -132,6 +131,26 @@ try {
   assert.equal(await tab("Linked folders").getAttribute("aria-selected"), "true");
   assert.equal(await page.locator(".pickerSection").count(), 0);
   assert.equal((await library()).length, 8);
+  // A mobile host may support only individual files. Reselecting them must
+  // replace the temporary list without touching saved copies.
+  await page.evaluate(() => {
+    Reflect.deleteProperty(window, "showDirectoryPicker");
+    Reflect.deleteProperty(HTMLInputElement.prototype, "webkitdirectory");
+  });
+  const before = await library();
+  const files = page.waitForEvent("filechooser");
+  await button("Link folder").click();
+  await (
+    await files
+  ).setFiles([join(tmp, "Mountains", "Mountains.jpg"), join(tmp, "Coast", "Coast.jpg")]);
+  await button("Select Mountains.jpg").click();
+  await button("Options for Selected photos").click();
+  const reselect = page.waitForEvent("filechooser");
+  await menu("Reselect photos").click();
+  await (await reselect).setFiles([join(tmp, "Coast", "Coast.jpg")]);
+  await button("Add to project (0)").waitFor();
+  assert.equal(await button("Select Mountains.jpg").count(), 0);
+  assert.deepEqual(await library(), before);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

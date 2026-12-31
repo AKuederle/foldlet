@@ -15,7 +15,7 @@ declare global {
 import type { Browser } from "playwright";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
-import { waitForWorkspace } from "./test-workspace.ts";
+import { chooseFolder, waitForWorkspace } from "./test-workspace.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -307,8 +307,7 @@ try {
   fs.renameSync(path.join(folderDir, first), path.join(nested, first));
   // 7. Folder privacy: browsing a local folder renders downsized 320x240 thumbnails,
   // never writes to IDB, and revokes folder URLs when closed.
-  await page.getByRole("button", { name: "Connect folder" }).click();
-  await page.locator("input[webkitdirectory]").setInputFiles(folderDir);
+  await chooseFolder(page, folderDir);
   await page.getByText("Device folder", { exact: true }).waitFor();
   await page.waitForFunction(() => {
     const imgs = [...document.querySelectorAll<HTMLImageElement>(".libraryGrid img")];
@@ -349,12 +348,11 @@ try {
   const small = path.join(nested, "extra");
   fs.mkdirSync(small);
   for (let i = 0; i < 99; i++) fs.copyFileSync("public/Peak.jpg", path.join(small, i + ".jpg"));
-  await page.getByRole("button", { name: "Connect folder" }).click();
-  await page.locator("input[webkitdirectory]").setInputFiles(folderDir);
+  await chooseFolder(page, folderDir);
   await page.getByText(/more than 100 images.*dedicated folder/).waitFor();
   assert.equal(await page.locator(".folderBrowser").count(), 0);
   fs.rmSync(path.join(small, "98.jpg"));
-  await page.locator("input[webkitdirectory]").setInputFiles(folderDir);
+  await chooseFolder(page, folderDir);
   await page.getByText(/folder · 100 photos/).waitFor();
   await page.click('[title="Close folder"]');
 

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import {
+  chooseFolder,
   seedSixFaces,
   savedProjects,
   updateWorkspace,
@@ -96,8 +97,7 @@ try {
   copyFileSync("fixtures/sample-opaque.heic", join(folder, "already-imported.heic"));
   await page.getByRole("button", { name: "Project photos", exact: true }).click();
   await page.getByRole("tab", { name: "Linked folders" }).click();
-  await page.getByRole("button", { name: "Link folder", exact: true }).click();
-  await page.locator(".folderChoice input[webkitdirectory]").setInputFiles(folder);
+  await chooseFolder(page, folder, "Link folder");
   const addedBtn = page.getByRole("button", { name: "Added already-imported.heic" });
   await addedBtn.waitFor();
   const linkedThumb = addedBtn.locator("img");

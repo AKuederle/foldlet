@@ -67,6 +67,10 @@ Original file bytes are matched by SHA-256 within each project. HEIC/HEIF photos
 
 Choose a device folder in setup, the desktop library or **Project photos**. Each connection scans accessible subfolders and preloads thumbnails for up to 100 images. Larger folders are rejected. [PhotoPicker.tsx](src/PhotoPicker.tsx) shares the project and tile grids and remembers the source tab in `fotoflex.photoTab`. Placing a linked photo or explicitly adding it imports a local copy for the project and backups. A failed refresh preserves the previous listing. Folder connections and their import mappings last until unlink, project switch or reload.
 
+The [FolderPicker service](src/folderPicker.ts) chooses a method when you tap **Connect folder**. Native directory handles let you refresh in place. Android WebViews and browsers without native handles use a directory input where available. To refresh, select the same folder again. If the browser only supplies individual files, **Reselect photos** replaces that temporary selection.
+
+If the picker closes without a selection, try **Choose folder another way** or **Select individual photos** when offered. Each attempt requires a tap. The tab can remember a fallback method across reloads. The picker preference contains no paths, handles or photos.
+
 ## Portable projects
 
 In **Projects**, choose **Save a copy**. Use **Device** to download a new `.fotoflex` file. On browsers with file sharing, tap **Prepare to share**, then **Share file** and choose an installed app such as Nextcloud or Google Drive. Confirm the save in that app. If your browser cannot share the file, download it and share it from your device’s file manager.

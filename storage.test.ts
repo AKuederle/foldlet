@@ -4,6 +4,7 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  chooseFolder,
   rawWorkspace,
   rawWorkspaceRecord,
   uploadFixture,
@@ -283,8 +284,7 @@ try {
     });
     await page.goto(new URL("/p/" + first.id + "/preview", url).href);
     const button = (name: string) => page.getByRole("button", { name, exact: true });
-    await button("Connect folder").click();
-    await page.locator(".folderChoice input[webkitdirectory]").setInputFiles(resolve("public"));
+    await chooseFolder(page, resolve("public"));
     await page.locator(".folderBrowser").waitFor();
     await button("Project photos").click();
     await page.getByRole("tab", { name: "Linked folders" }).click();

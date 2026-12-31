@@ -7,6 +7,16 @@ import { workspaceSchema, type SavedProject, type StoredProject } from "./src/do
 import { sampleFace } from "./src/triangles.ts";
 import { readFileSync } from "node:fs";
 
+// Exercise the real chooser and directory entries in a browser without native handles.
+export async function chooseFolder(page: Page, folder: string, label = "Connect folder") {
+  await page.evaluate(() => {
+    Reflect.deleteProperty(window, "showDirectoryPicker");
+  });
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: label, exact: true }).click();
+  await (await chooser).setFiles(folder);
+}
+
 export type WorkspaceRecord = {
   rev: number;
   projects: StoredProject[];
