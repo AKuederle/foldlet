@@ -15,7 +15,7 @@ npm run dev
 - `npm run build` builds the static site in `dist/` with Vite+. TanStack Router generates its route tree from `src/routes`. The [GitHub Pages fallback](https://tanstack.com/router/latest/docs/how-to/deploy-to-production#github-pages) copies `index.html` to `404.html` so the router handles deep links directly.
 - [GitHub Actions](.github/workflows/pages.yml) tests and deploys `main` to GitHub Pages.
 
-For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node picker.test.ts`, `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, `node print.test.ts`, and `node thumbnails.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
+For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node picker.test.ts`, `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, `node print.test.ts`, `node thumbnails.test.ts`, and `node heic.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
 
 Run `node perf.bench.ts` against the same preview to measure desktop and CPU-throttled mobile interactions with twelve generated 12 MP photos. It accepts the same URL argument.
 

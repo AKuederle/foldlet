@@ -22,6 +22,7 @@ import { defaultDiameter, defaultFormat, formats } from "./print.ts";
 import { createAtom } from "@tanstack/react-store";
 import { serializeFace } from "./placements.ts";
 import { blankFace, sampleFace } from "./triangles.ts";
+import { convertIfHeic, isSupportedImage } from "./heic.ts";
 
 const projectKey = "fotoflex.workspace";
 export const THUMB_MAX_SIDE = 320;
@@ -380,7 +381,7 @@ export async function restoreFaces(
 }
 
 export const imageFiles = (files: ArrayLike<File> | null) =>
-  Array.from(files ?? []).filter((file) => file.type.startsWith("image/"));
+  Array.from(files ?? []).filter(isSupportedImage);
 export const photoKey = (item: PhotoRef) => item.id ?? item.name;
 export function projectPhotos(project: Project): (PhotoRef | Photo)[] {
   const placed = project.faces.flatMap((f) => f.tiles).filter((t) => !t.empty);
@@ -410,7 +411,8 @@ export async function imageHash(blob: Blob) {
 // The hash identifies file content. IDs are private storage keys owned by
 // one project, so deleting a duplicate cannot remove another project's file.
 export async function importPhoto(library: PhotoRef[], name: string, file: Blob) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const normalized = await convertIfHeic(file);
+  const bytes = new Uint8Array(await normalized.arrayBuffer());
   const hash = await checksum(bytes);
   const match = library.find((item) => item.hash === hash);
   if (match) {
@@ -420,7 +422,7 @@ export async function importPhoto(library: PhotoRef[], name: string, file: Blob)
   }
   // Persist the exact bytes hashed above. A device File can change on disk.
   const item = match ?? { id: crypto.randomUUID(), name, hash };
-  const image = await decode({ ...reset, ...item }, new Blob([bytes], { type: file.type }));
+  const image = await decode({ ...reset, ...item }, new Blob([bytes], { type: normalized.type }));
   return { photo: image, created: !match, repaired: !!match };
 }
 

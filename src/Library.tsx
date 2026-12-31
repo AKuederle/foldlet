@@ -22,6 +22,7 @@ import {
 } from "./projects";
 import { useQuery } from "@tanstack/react-query";
 import { photoQueries, previewId, previewOptions, folderPreviewOptions } from "./thumbnails";
+import { imageAccept } from "./heic";
 import { toast } from "sonner";
 
 export function reportMissing({ name, id }: { name: string; id?: string }) {
@@ -207,7 +208,7 @@ export function PhotoActions({
         multiple
         hidden
         ref={files}
-        accept="image/*"
+        accept={imageAccept}
         onChange={(e) => {
           upload(e.target.files);
           e.target.value = "";

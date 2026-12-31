@@ -30,6 +30,7 @@ import {
 import { ConnectFolder } from "./Folder";
 import { PhotoPreview, Thumbnail, type LibraryItem, type usePhotoUpload } from "./Library";
 import { missingKeys, photoKey as key, projectPhotos } from "./projects";
+import { imageAccept } from "./heic";
 
 type TilePicker = {
   label: string;
@@ -611,7 +612,7 @@ export function PhotoPicker({
                   {tile ? "Choose from device" : "Add photos from device"}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept={imageAccept}
                     multiple={!tile}
                     aria-label={tile ? "Choose from device" : "Add photos from device"}
                     onChange={(e) => {
