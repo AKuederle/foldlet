@@ -374,9 +374,14 @@ export function projectPhotos(project: Project): (PhotoRef | Photo)[] {
   const placed = project.faces.flatMap((f) => f.tiles).filter((t) => !t.empty);
   return [...new Map([...project.library, ...placed].map((t) => [photoKey(t), t])).values()];
 }
-export function clearPhoto(faces: Face[], item: PhotoRef): Face[] {
+export function clearPhotos(faces: Face[], keys: ReadonlySet<string>): Face[] {
   return faces.map((face) => ({
     ...face,
-    tiles: six(face.tiles.map((t): Tile => (usesPhoto(t, item) ? { empty: true } : t))),
+    tiles: six(
+      face.tiles.map((t): Tile => {
+        const ref = t.empty ? t.unavailable : t;
+        return ref && keys.has(photoKey(ref)) ? { empty: true } : t;
+      }),
+    ),
   }));
 }

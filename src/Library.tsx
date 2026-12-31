@@ -11,7 +11,17 @@ type Actions = ReturnType<typeof usePhotoUpload> & { manage: () => void };
 
 import { ConnectFolder, ConnectedFolder } from "./Folder";
 import { useEffect, useRef, useState } from "react";
-import { FolderOpen, ImagePlus, Check, Trash2, ArrowLeft } from "lucide-react";
+import {
+  FolderOpen,
+  ImagePlus,
+  Check,
+  Trash2,
+  ArrowLeft,
+  Eye,
+  EyeOff,
+  Circle,
+  CircleCheck,
+} from "lucide-react";
 import { decode, imageFiles, projectPhotos, photoKey as key, usesPhoto } from "./projects";
 import { useQuery } from "@tanstack/react-query";
 import { previewId, previewOptions, cloudPreviewOptions } from "./thumbnails";
@@ -200,79 +210,177 @@ export function ProjectPhotos({
 }: {
   project: Project;
   children: React.ReactNode;
-  remove: (item: PhotoRef) => Promise<boolean>;
+  remove: (items: PhotoRef[]) => Promise<boolean>;
   busy: boolean;
 }) {
   const [selected, select] = useState<string | null>(null);
   const [confirm, ask] = useState(false);
   const items = projectPhotos(project);
   const item = items.find((t) => key(t) === selected);
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  const hold = useRef<number>(undefined);
+  const held = useRef(false);
+  const stop = () => window.clearTimeout(hold.current);
+  useEffect(() => () => window.clearTimeout(hold.current), []);
+  const usage = (photo: PhotoRef) =>
+    project.faces.flatMap((f, i) => (f.tiles.some((t) => usesPhoto(t, photo)) ? [i] : []));
+  const chosen = item ? [item] : items.filter((t) => selection?.has(key(t)));
+  const affected = new Set(chosen.flatMap(usage));
+  const confirmation = confirm && (
+    <div className="photoConfirm">
+      <p role="alert">
+        Delete {chosen.length === 1 ? "this photo" : chosen.length + " photos"} from the project?{" "}
+        {affected.size > 0 &&
+          `This clears tiles on ${affected.size === 1 ? "face" : "faces"} ${[...affected]
+            .sort((a, b) => a - b)
+            .map(faceLetter)
+            .join(", ")}. `}
+        This can’t be undone. Original files stay where they are.
+      </p>
+      <div className="deleteActions">
+        <button autoFocus disabled={busy} onClick={() => ask(false)}>
+          Cancel
+        </button>
+        <button
+          className="danger"
+          disabled={busy}
+          onClick={async () => {
+            if (!(await remove(chosen))) return;
+            select(null);
+            setSelection(null);
+            ask(false);
+          }}
+        >
+          Delete from project
+        </button>
+      </div>
+    </div>
+  );
   if (!item)
     return (
       <>
-        <div className="between galleryTools">
-          <span>
-            {items.length} {items.length === 1 ? "photo" : "photos"}
-          </span>
+        <div className="galleryBar">
+          <div className="between galleryTools">
+            <span aria-live="polite">
+              {selection
+                ? selection.size + " selected"
+                : items.length + (items.length === 1 ? " photo" : " photos")}
+            </span>
+            {selection && !confirm && (
+              <button
+                className="danger"
+                aria-label="Delete selected photos"
+                disabled={busy || !chosen.length}
+                onClick={() => ask(true)}
+              >
+                <Trash2 />
+              </button>
+            )}
+            {!!items.length && !confirm && (
+              <button onClick={() => setSelection(selection ? null : new Set())}>
+                {selection ? "Cancel" : "Select"}
+              </button>
+            )}
+          </div>
+          {confirmation}
         </div>
         {children}
-        {items.length === 0 && <p>Photos you add or place on a tile appear here.</p>}
+        {!items.length && <p>Photos you add or place on a tile appear here.</p>}
         <div className="projectGrid">
-          {items.map((t) => (
-            <button
-              key={key(t)}
-              aria-label={"Preview " + t.name}
-              onClick={() => {
-                select(key(t));
-                ask(false);
-              }}
-            >
-              <Thumbnail item={t} />
-            </button>
-          ))}
+          {items.map((t) => {
+            const id = key(t);
+            const used = usage(t);
+            const active = used.some((i) => i < project.n),
+              inactive = used.some((i) => i >= project.n);
+            const checked = selection?.has(id);
+            const status = [active && "Used on active faces", inactive && "Used on inactive faces"]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <button
+                key={id}
+                disabled={confirm}
+                aria-label={(selection ? "Select " : "Preview ") + t.name}
+                aria-description={status || "Not placed"}
+                aria-pressed={checked}
+                title={status || t.name}
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  held.current = false;
+                  if (selection || e.button !== 0 || !e.isPrimary) return;
+                  stop();
+                  hold.current = window.setTimeout(() => {
+                    held.current = true;
+                    setSelection(new Set([id]));
+                  }, 450);
+                }}
+                onPointerUp={stop}
+                onPointerCancel={stop}
+                onPointerLeave={stop}
+                onClick={(e) => {
+                  if (held.current && e.detail) {
+                    held.current = false;
+                    return;
+                  }
+                  if (!selection) {
+                    select(id);
+                    return;
+                  }
+                  const next = new Set(selection);
+                  if (checked) next.delete(id);
+                  else next.add(id);
+                  setSelection(next);
+                }}
+              >
+                <Thumbnail item={t} />
+                {!!used.length && (
+                  <span className="usageBadge" aria-hidden="true">
+                    {active && <Eye />}
+                    {inactive && <EyeOff />}
+                  </span>
+                )}
+                {selection && (
+                  <span className="selectionBadge" aria-hidden="true">
+                    {checked ? <CircleCheck /> : <Circle />}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </>
     );
-  const used = project.faces.flatMap((f, i) =>
-    f.tiles.some((t) => usesPhoto(t, item)) ? [faceLetter(i)] : [],
-  );
+  const used = usage(item);
+  const active = used.filter((i) => i < project.n),
+    inactive = used.filter((i) => i >= project.n);
   return (
     <div className="photoView">
-      <button className="allPhotos" onClick={() => select(null)}>
+      <button
+        className="allPhotos"
+        onClick={() => {
+          select(null);
+          ask(false);
+        }}
+      >
         <ArrowLeft />
         All photos
       </button>
       <PhotoPreview item={item} />
       <strong>{item.name}</strong>
       <p className="photoUsage">
-        {used.length
-          ? "Used on " + (used.length === 1 ? "face " : "faces ") + used.join(", ")
-          : "Not placed on any face"}
+        {!used.length && "Not placed on any face"}
+        {!!active.length && (
+          <span>
+            <Eye /> Active · {active.map(faceLetter).join(", ")}
+          </span>
+        )}
+        {!!inactive.length && (
+          <span>
+            <EyeOff /> Inactive · {inactive.map(faceLetter).join(", ")}
+          </span>
+        )}
       </p>
-      {confirm ? (
-        <>
-          <p role="alert">
-            {used.length > 0 && "Deleting this photo clears its triangles. "}
-            This can’t be undone. The original stays on your device.
-          </p>
-          <div className="deleteActions">
-            <button autoFocus onClick={() => ask(false)}>
-              Cancel
-            </button>
-            <button
-              className="danger"
-              disabled={busy}
-              onClick={async () => {
-                if (!(await remove(item))) return;
-                select(null);
-                ask(false);
-              }}
-            >
-              Delete from project
-            </button>
-          </div>
-        </>
-      ) : (
+      {confirmation || (
         <button className="danger" onClick={() => ask(true)}>
           <Trash2 />
           Delete photo

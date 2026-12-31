@@ -195,7 +195,8 @@ try {
   await click("Delete from project");
   assert.deepEqual(await tiles(), batch);
   await p.click('[aria-label="Preview Forest.jpg"]');
-  await click("Used on faces A, F");
+  await click("Active · A");
+  await click("Inactive · F");
   await click("Delete photo");
   await p.locator(".photoView").getByText("Cancel").click();
   assert.deepEqual(await tiles(), batch);
@@ -230,6 +231,50 @@ try {
     ),
   );
   assert((await tiles()).every((t) => t.id !== imported[0].id));
+  const gallery = await browser.newPage({ viewport: { width: 320, height: 640 }, hasTouch: true });
+  gallery.setDefaultTimeout(5000);
+  gallery.on("pageerror", (error) => errors.push(error));
+  await gallery.goto(process.argv[2] ?? "http://localhost:4173/");
+  const button = (name: string) => gallery.getByRole("button", { name, exact: true });
+  await button("Open example").click();
+  await gallery.waitForSelector("#hex");
+  await savedProjects(gallery);
+  await gallery.evaluate(() => {
+    const [project] = JSON.parse(localStorage["fotoflex.workspace"]);
+    project.faces[1].tiles[3] = { empty: true };
+    localStorage["fotoflex.workspace"] = JSON.stringify([project]);
+  });
+  await gallery.reload();
+  await button("Project photos").click();
+  const alpine = button("Preview Alpine.jpg");
+  assert.equal(await alpine.getAttribute("aria-description"), "Used on inactive faces");
+  assert.equal(
+    await button("Preview Desert.jpg").getAttribute("aria-description"),
+    "Used on active faces",
+  );
+  assert.equal(await button("Preview Dolomites.jpg").locator(".usageBadge svg").count(), 2);
+  const rect = (await alpine.boundingBox())!;
+  const touch = await gallery.context().newCDPSession(gallery);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }],
+  });
+  await gallery.getByText("1 selected", { exact: true }).waitFor();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await button("Select Desert.jpg").tap();
+  await gallery.getByText("2 selected", { exact: true }).waitFor();
+  await button("Delete selected photos").click();
+  await gallery.getByText(/clears tiles on faces B, C, D/).waitFor();
+  await button("Cancel").click();
+  await button("Delete selected photos").click();
+  await button("Delete from project").click();
+  await gallery.getByText("4 photos", { exact: true }).waitFor();
+  await gallery.reload();
+  await gallery.waitForSelector("#hex");
+  const [remaining] = await savedProjects(gallery);
+  assert.equal(remaining.library.length, 4);
+  assert(remaining.faces[3].tiles[0].empty && remaining.faces[2].tiles[3].empty);
+  assert(!remaining.faces[0].tiles[0].empty);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
