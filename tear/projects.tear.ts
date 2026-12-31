@@ -1,5 +1,5 @@
 import { choice, expect, host, test, type Choice } from "@anomaly/tear/mbt";
-import { readFile } from "node:fs/promises";
+import { buffer } from "node:stream/consumers";
 import type { Page } from "playwright";
 import { closePage, openPage, reloadAfterSave } from "./browser.ts";
 
@@ -37,7 +37,7 @@ async function restoreCopy(page: Page) {
   await page.locator('input[accept=".fotoflex"]').setInputFiles({
     name: file.suggestedFilename(),
     mimeType: "application/zip",
-    buffer: await readFile(await file.path()),
+    buffer: await buffer(await file.createReadStream()),
   });
   await page.waitForURL((url) => url.href !== original);
   await page.locator("dialog[open]").waitFor({ state: "hidden" });

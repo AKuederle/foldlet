@@ -29,13 +29,15 @@ npx playwright install chromium
 npm run test:tear
 ```
 
+The [linked-folder model](tear/folders.tear.ts) uses Chromium’s origin-private file system. It substitutes the native chooser and exercises real directory handles, including nested files, replacement at the same path, deletion, refresh, import and relinking. Run it alone with `npm run test:tear -- --test linked-folders --runs 20`. The picker and thumbnail suites also exercise the directory input with real files on disk.
+
 The separate lockfile isolates Tear’s optional Effect 4 peer from the app’s Effect 3 dependency. The command typechecks the models, builds the app, starts a loopback preview on an available port and runs three trials per model. The suite runs separately from `npm test`.
 
 For a longer search, use `npm run test:tear -- --seed 42 --runs 20`. To replay a failure against the same build, copy the test ID and token from Tear’s output into `node tear/run.ts --test ID --replay TOKEN`. Tear controls the action sequence. Chromium still schedules real browser work, so timing failures may vary across replays.
 
 ## Application architecture
 
-[entry.tsx](src/entry.tsx) supplies the application to TanStack Router. The root loader shares one catalog initialization across navigations. Opening a committed `/p/$projectId` route activates the editor. Its `preview` and `print` children share the same session, including history and folder connections. A project URL only works in a browser with that local project. Share a project copy to transfer the design.
+[entry.tsx](src/entry.tsx) supplies the application to TanStack Router. The root loader shares one catalog initialization across navigations. Opening a committed `/p/$projectId` route activates the editor. Its `preview` and `print` children share the same session, including history and folder connections. The root URL reopens the last project activated on this device when available. A project URL only works in a browser with that local project. Share a project copy to transfer the design.
 
 [session.ts](src/session.ts) accepts edits synchronously and exposes stable snapshots to React. Each project has a serialized writer in [storage.ts](src/storage.ts). It coalesces pending autosaves and waits for explicit saves in order. Switching projects flushes pending edits. [projectStore.ts](src/projectStore.ts) compares the project revision and writes the document, imports and removals in a single IndexedDB transaction. An edit in another tab can conflict only with the same project.
 
@@ -63,7 +65,7 @@ Original file bytes are matched by SHA-256 within each project. HEIC/HEIF photos
 
 ## Connect folder
 
-Choose a device folder in setup, the desktop library or **Project photos**. Each connection scans accessible subfolders and preloads thumbnails for up to 100 images. Larger folders are rejected. [PhotoPicker.tsx](src/PhotoPicker.tsx) shares the project and tile grids and remembers the source tab in `fotoflex.photoTab`. Placing a linked photo or explicitly adding it imports a local copy for the project and backups. Folder connections and their import mappings last until unlink, project switch or reload.
+Choose a device folder in setup, the desktop library or **Project photos**. Each connection scans accessible subfolders and preloads thumbnails for up to 100 images. Larger folders are rejected. [PhotoPicker.tsx](src/PhotoPicker.tsx) shares the project and tile grids and remembers the source tab in `fotoflex.photoTab`. Placing a linked photo or explicitly adding it imports a local copy for the project and backups. A failed refresh preserves the previous listing. Folder connections and their import mappings last until unlink, project switch or reload.
 
 ## Portable projects
 
