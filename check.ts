@@ -1,4 +1,4 @@
-import { flatStrip, tapeChain } from "./src/strip.ts";
+import { flatStrip, openChain } from "./src/strip.ts";
 import { six } from "./src/domain.ts";
 import type { State } from "./src/model.ts";
 import type { Tile, Point } from "./src/domain.ts";
@@ -43,10 +43,10 @@ for (let n of [3, 4, 6] as const) {
   const flat = stages[0],
     closed = stages[3];
   assert.equal(flat.length, 3 * n);
-  const end = tapeChain(flat).at(-1)!;
+  const end = openChain(flat).at(-1)!;
   assert.equal(end.sign, n === 3 ? -1 : 1);
   assert(flat.every((t) => separate(t.pts, end.pts)));
-  const overlap = tapeChain(closed).at(-1)!;
+  const overlap = openChain(closed).at(-1)!;
   for (const [i, [x, y]] of overlap.pts.entries()) {
     const [u, v] = closed[0].pts[i];
     assert(Math.hypot(x - u, y - v) < 1e-7);
@@ -100,15 +100,7 @@ for (let n of [3, 4, 6] as const) {
   console.log(n, vis.size);
 }
 
-import {
-  sheet,
-  paperBounds,
-  geometry,
-  packing,
-  finishedSize,
-  formats,
-  formatGroups,
-} from "./src/print.ts";
+import { sheet, geometry, packing, finishedSize, formats, formatGroups } from "./src/print.ts";
 import { create, example, initial, save, decode, restoreFaces } from "./src/projects.ts";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.ts";
 import {
@@ -172,18 +164,21 @@ for (const n of [3, 4, 6] as const) {
   const runs = whole.pages.flatMap((page) => geometry(m, n, page));
   assert.deepEqual(
     runs.map((run) => run.length),
-    [3 * n, 3 * n],
+    n === 3 ? [10, 8] : [3 * n, 3 * n],
   );
-  for (const [i, t] of runs[0].entries()) {
-    assert.equal(t.back, !runs[1][i].back);
-    assert.equal(t.name.replace("′", ""), runs[1][i].name.replace("′", ""));
-    if (i)
-      assert.equal(
-        t.pts.filter(([x, y]) =>
-          runs[0][i - 1].pts.some(([a, b]) => Math.hypot(x - a, y - b) < 1e-8),
-        ).length,
-        2,
-      );
+  const chain = openChain(flatStrip(n, m.initial));
+  for (const [side, run] of runs.entries()) {
+    for (const [i, t] of run.entries()) {
+      const leaf = chain[i + side];
+      assert.equal(t.pic, m.pictures[leaf.id * leaf.sign * (side ? -1 : 1)]);
+      if (i) {
+        const prev = run[i - 1];
+        for (const v of [0, 1]) {
+          const [x, y] = t.pts[t.order[v]];
+          assert(prev.pts.some(([a, b]) => Math.hypot(x - a, y - b) < 1e-8));
+        }
+      }
+    }
   }
   const { width, height } = packing(n);
   for (const format of formats.keys()) {
@@ -197,33 +192,18 @@ for (const n of [3, 4, 6] as const) {
       const { pages, scale } = finishedSize({ printStyle: "folding", n, format, diameter });
       assert(pages.length >= previous);
       for (const page of pages) {
-        const bounds = paperBounds(page);
+        const bounds = page;
         assert(
           bounds.width * scale <= w * 0.975 + 1e-8 && bounds.height * scale <= h * 0.975 + 1e-8,
         );
       }
       if (lastPlan === pages) continue;
       lastPlan = pages;
-      assert.equal(pages.filter((p) => "flap" in p && p.flap).length, 1);
+
       previous = pages.length;
       const printed = new Set();
       for (const page of pages) {
         const triangles = geometry(m, n, page).flat();
-        if ("flap" in page && page.flap) {
-          const { pts, name } = page.flap;
-          assert(["A1", "A′1", "C" + n, "C′" + n].includes(name));
-          const panel = triangles.find((t) => t.name === name)!;
-          const [x, y] = panel.pts[0],
-            [u, v] = panel.pts[name.startsWith("A") ? 1 : 2];
-          for (const [a, b] of [pts[0], pts[3]]) {
-            assert(
-              Math.abs(
-                Math.hypot(a - x, b - y) + Math.hypot(a - u, b - v) - Math.hypot(u - x, v - y),
-              ) < 1e-8,
-            );
-          }
-          for (const triangle of triangles) assert(separate(pts, triangle.pts));
-        }
         for (const [index, { pts, pic }] of triangles.entries()) {
           printed.add(pic);
           assert(
@@ -509,8 +489,8 @@ for (const [n, diameter, count] of [
 }
 for (const [diameter, lengths] of [
   [40, [18, 18]],
-  [80, [12, 6, 12, 6]],
-  [100, [6, 6, 6, 6, 6, 6]],
+  [80, [12, 6, 11, 7]],
+  [100, [6, 1, 5, 6, 6, 6, 6]],
 ] as const) {
   const { pages } = finishedSize({ n: 6, format: 0, diameter, printStyle: "folding" });
   assert.equal(pages.length, 1);
@@ -520,13 +500,14 @@ for (const [diameter, lengths] of [
     lengths,
   );
   if (diameter === 80)
-    for (const [i, t] of runs.flat().slice(0, 18).entries()) {
+    for (const [i, t] of runs.flat().slice(1, 18).entries()) {
       const reverse = runs.flat()[i + 18];
       assert.equal(reverse.name.replace("′", ""), t.name);
     }
 }
 const labels: string[] = [];
 const strokes: Point[][] = [];
+let blue = 0;
 let path: Point[] = [];
 
 const draws: { source: { width: number }; bounds: number[] }[] = [];
@@ -547,7 +528,9 @@ const ctx = new Proxy(
     lineTo(x: number, y: number) {
       path.push([x, y]);
     },
+    strokeStyle: "",
     stroke() {
+      if (this.strokeStyle === "#006799") blue++;
       strokes.push(path);
     },
     drawImage(source: { width: number }, ...bounds: number[]) {
@@ -560,6 +543,17 @@ const ctx = new Proxy(
   { get: (target, key) => Reflect.get(target, key) ?? (() => {}) },
 );
 stub("document", { createElement: () => ({ getContext: () => ctx }) });
+for (const [diameter, expected] of [
+  [40, 0],
+  [80, 4],
+  [100, 11],
+] as const) {
+  const settings = { ...create("Joins", 6), format: 0, printStyle: "folding" as const, diameter };
+  blue = 0;
+  sheet(settings, design(6), 140, true);
+  assert.equal(blue, expected);
+  dots.length = centreArcs.length = labels.length = 0;
+}
 for (const n of [3, 4, 6] as const) {
   const model = design(n);
   const project = create("Marks", n);
@@ -577,7 +571,7 @@ for (const n of [3, 4, 6] as const) {
       assert.deepEqual(labels, []);
       assert.deepEqual(centreArcs, []);
       assert.deepEqual(dots, []);
-      assert.equal(strokes.length, "flap" in page && page.flap ? 2 : 1);
+      assert.equal(strokes.length, 1);
       const points = strokes[0];
       if ("cuts" in page) {
         assert.equal(points.length, page.cuts.length * 4);
@@ -617,9 +611,7 @@ for (const n of [3, 4, 6] as const) {
           .flat()
           .map(({ pic, pts }) => pts[pic.uv.findIndex(([u, v]) => u === 0 && v === 0)]),
       );
-      const marked = geometry(model, n, page).flatMap((strip) =>
-        strip.filter((_, k) => printStyle === "taping" || k === 0 || k === strip.length - 1),
-      );
+      const marked = geometry(model, n, page).flat();
       assert.equal(dots.length, marked.length);
       for (const [j, [x, y]] of dots.splice(0).entries()) {
         const [u, v] = marked[j].pts[0];
@@ -632,7 +624,9 @@ for (const n of [3, 4, 6] as const) {
           strip.flatMap(({ pic }) => {
             const index = sides.indexOf(pic);
             return [
-              String(Math.floor(index / 2) + 1) + (index % 2 ? "′" : ""),
+              index === 1
+                ? String(3 * n + 1)
+                : String(Math.floor(index / 2) + 1) + (index % 2 ? "′" : ""),
               "ABCDEF"[pic.face] + (((pic.sector + 2) % 6) + 1),
             ];
           }),

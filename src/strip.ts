@@ -70,13 +70,17 @@ export function horizontal(chain: ReturnType<typeof flatStrip>) {
       items: items.map((t) => ({ ...t, pts: t.pts.map(([x, y]): Point => [x - left, y - top]) })),
     };
   })
-    .filter(({ items }) => items[0].pts[0][0] < items.at(-1)!.pts[0][0])
+    .filter(
+      ({ items }) =>
+        items[0].pts.reduce((x, p) => x + p[0], 0) <
+        items.at(-1)!.pts.reduce((x, p) => x + p[0], 0),
+    )
     .sort((a, b) => a.height - b.height)[0];
 }
 
-// Continue the final hinge with the single sheet carrying 1′. Its center
+// Continue the final hinge with the single-sided end piece. Its center
 // and first rim corner coincide with the last triangle's center and end.
-export function tapeChain(stage: ReturnType<typeof flatStrip>) {
+export function openChain(stage: ReturnType<typeof flatStrip>) {
   const end = stage.at(-1)!;
   const [a, b, c] = end.pts;
   const pts: Point[] = [a, c, [a[0] + c[0] - b[0], a[1] + c[1] - b[1]]];
