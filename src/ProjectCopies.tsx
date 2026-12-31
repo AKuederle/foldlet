@@ -18,7 +18,8 @@ export function ProjectCopies({
 }) {
   type Mode = "" | "Open project" | "Save a copy";
   const [mode, setMode] = useState<Mode>("");
-  const [prepared, prepare] = useState<File | null>(null);
+  const [backup, prepare] = useState<{ project: Project; file: File } | null>(null);
+  const prepared = backup && backup.project === project ? backup.file : null;
   const [blocked] = useAtom(storageBlocked);
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
@@ -66,7 +67,7 @@ export function ProjectCopies({
   async function prepareShare(signal: AbortSignal) {
     if (!saving) return;
     const file = await makeBackup(project, signal);
-    if (!signal.aborted) prepare(file);
+    if (!signal.aborted) prepare({ project, file });
   }
 
   // Building a large backup can outlast the browser's user activation.

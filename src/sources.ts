@@ -86,6 +86,7 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
         item.label = item.name;
       void photoQueries.prefetchQuery(folderPreviewOptions(item));
       item.hash = await imageHash(item.file).catch(() => undefined);
+      signal.throwIfAborted();
     }
     return { ...folder, photos, unreadable };
   } catch (error) {

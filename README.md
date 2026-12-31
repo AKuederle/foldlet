@@ -25,7 +25,7 @@ Run `node perf.bench.ts` against the same preview to measure desktop and CPU-thr
 
 Original file bytes are matched by SHA-256 within each project. Reusing an image preserves independent placements, including those on inactive faces. UUIDs keep IndexedDB ownership separate across projects.
 
-[sources.ts](src/sources.ts) separates folder navigation, photo downloads and project transfers. Provider credentials stay in the session. [backup.ts](src/backup.ts) validates the versioned JSON manifest and ZIP entries before opening a local copy.
+[sources.ts](src/sources.ts) scans and refreshes device folders and tracks imported photos for the session. [ProjectCopies.tsx](src/ProjectCopies.tsx) handles device transfers and native file sharing. [backup.ts](src/backup.ts) validates the versioned JSON manifest and ZIP entries before opening a local copy.
 
 - [model.ts](src/model.ts) defines the flexagon variants and fold operations. [render.ts](src/render.ts) draws the faces and 3D preview.
 - [print.ts](src/print.ts) handles print sizes, folding layouts and assembly maps. [taping.ts](src/taping.ts) packs loose triangles and calculates ruler marks. [assembly.ts](src/assembly.ts) generates the separate A4 guide with pdf-lib.
@@ -49,7 +49,7 @@ In **Projects**, choose **Save a copy**. Use **Device** to download a new `.foto
 
 To reopen a backup, make it available on your device and choose **Open project → Device**. Opening a copy adds an independent local project with fresh IDs, even if its name matches existing work. Changes autosave only in this browser. Save another copy to capture later edits.
 
-A copy is an **unencrypted ZIP**. It contains project and print settings, active and inactive faces, assignments, groups, crops, a small PNG preview and all original project photos, including unplaced photos, embedded sample images and original photo metadata. Anyone with access can read them. Folder connections, credentials and photos only browsed are excluded. Missing originals prevent export. The reader accepts fotoflex's stored ZIP entries only, checks hashes for corruption, validates the manifest and decodes each photo before publishing the project. Checksums do not authenticate the sender. Only open trusted projects. Limits are 256 MiB per archive, 1,000 photos, 1,000 faces and 2 MiB of manifest data. Large projects need additional working memory and free browser storage.
+A copy is an **unencrypted ZIP**. It contains project and print settings, active and inactive faces, assignments, groups, crops, a small PNG preview and all original project photos, including unplaced photos, embedded sample images and original photo metadata. Anyone with access can read them. Folder connections and photos only browsed are excluded. Missing originals prevent export. The reader accepts fotoflex's stored ZIP entries only, checks hashes for corruption, validates the manifest and decodes each photo before publishing the project. Checksums do not authenticate the sender. Only open trusted projects. Limits are 256 MiB per archive, 1,000 photos, 1,000 faces and 2 MiB of manifest data. Large projects need additional working memory and free browser storage.
 
 Load the production site online once to install its offline app shell. Restored photos live in IndexedDB and need no provider connection. Clearing site data removes local projects and cached app assets. Keep separate backups. Fetching missing built-in samples needs a connection.
 

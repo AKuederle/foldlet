@@ -703,6 +703,20 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
     const expired = await photoQueries.fetchQuery({ ...previewOptions({ file: a }), gcTime: 0 });
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.deepEqual(revoked, [first, other, expired]);
+    // Cancelling during the last hash must release the prefetched preview.
+    const interrupted = new AbortController();
+    const cancellingFile = new File(["photo"], "stop.jpg", { type: "image/jpeg" });
+    cancellingFile.arrayBuffer = async () => {
+      interrupted.abort();
+      return new ArrayBuffer(0);
+    };
+    const cancelled = source("Test", { key: "", name: "Photos" }, () => [
+      { key: "stop", name: cancellingFile.name, file: cancellingFile },
+    ]);
+    await assert.rejects(scanFolder(cancelled, interrupted.signal), { name: "AbortError" });
+    assert(cancelled.signal.aborted);
+    assert.equal(photoQueries.getQueryCache().getAll().length, 0);
+
     // Reject oversized trees before decoding previews.
     const beforeScan = loads;
     const tree = (count: number) =>

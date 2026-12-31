@@ -13,7 +13,7 @@ try {
     let checked: File | undefined;
     Object.assign(navigator, {
       canShare({ files }: ShareData) {
-        checked = files?.[0];
+        checked ??= files?.[0];
         return files?.length === 1 && checked?.name.endsWith(".fotoflex") && checked.size > 0;
       },
       async share({ files }: ShareData) {
@@ -45,13 +45,21 @@ try {
   assert(archive["photos/0"]);
   assert(archive["project.json"]);
 
-  await page.evaluate(() => (navigator.canShare = () => false));
+  await page.evaluate(() => {
+    navigator.canShare = ({ files } = {}) => {
+      document.body.dataset.rejected ??= files?.[0]?.name;
+      return false;
+    };
+  });
   await click("Save a copy");
   await click("Prepare to share");
   await page.getByText(/share it from your files/i).waitFor();
   const download = page.waitForEvent("download");
   await click("Device");
-  assert.match((await download).suggestedFilename(), /\.fotoflex$/);
+  assert.equal(
+    (await download).suggestedFilename(),
+    await page.evaluate(() => document.body.dataset.rejected),
+  );
 } finally {
   await browser.close();
 }
