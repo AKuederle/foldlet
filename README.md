@@ -29,7 +29,7 @@ Original file bytes are matched by SHA-256 within each project. Reusing an image
 
 - [model.ts](src/model.ts) defines the flexagon variants and fold operations. [render.ts](src/render.ts) draws the faces and 3D preview.
 - [print.ts](src/print.ts) handles print sizes, folding layouts and assembly maps. [taping.ts](src/taping.ts) packs loose triangles and calculates ruler marks. [assembly.ts](src/assembly.ts) generates the separate A4 guide with pdf-lib.
-- [projects.ts](src/projects.ts) stores project state in localStorage (`fotoflex.workspace`) and photos in IndexedDB (database `fotoflex`, stores `photos` and `thumbnails`).
+- [storage.ts](src/storage.ts) and [projects.ts](src/projects.ts) persist project state, original photos, and thumbnails atomically in IndexedDB (database `fotoflex`, stores `workspace`, `photos`, and `thumbnails`), migrating legacy `localStorage` workspaces once on load.
 
 ## References
 

@@ -3,7 +3,7 @@ declare global {
     release: () => void;
   }
 }
-import { savedProjects } from "./test-workspace.ts";
+import { savedProjects, waitForWorkspace } from "./test-workspace.ts";
 import { seedSixFaces } from "./test-workspace.ts";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -200,11 +200,11 @@ try {
   await touch("touchStart", from.y + 18);
   for (let i = 1; i <= 12; i++) await touch("touchMove", from.y + 18 + ((to.y - from.y) * i) / 12);
   await touch("touchEnd");
-  await p.waitForFunction(
-    () =>
-      JSON.parse(localStorage["fotoflex.workspace"])[0].faces[1].placements.length === 1 &&
-      JSON.parse(localStorage["fotoflex.workspace"])[0].faces[1].placements[0].triangles.length ===
-        1,
+  await waitForWorkspace(
+    p,
+    (list) =>
+      list[0]?.faces?.[1]?.placements?.length === 1 &&
+      list[0].faces[1].placements[0].triangles.length === 1,
   );
   const moved = await state();
   assert.equal(moved.faces[1].tiles[0].name, "Coast.jpg");
@@ -265,8 +265,8 @@ try {
     }, wait);
   }
   await drop();
-  await p.waitForFunction(() =>
-    JSON.parse(localStorage["fotoflex.workspace"])[0].faces[3].placements.some(
+  await waitForWorkspace(p, (list) =>
+    list[0]?.faces?.[3]?.placements?.some(
       (t: { photo: { name: string } }) => t.photo.name === "test.jpg",
     ),
   );

@@ -60,9 +60,13 @@ import {
   discardImports,
   blockedMessage,
   storageBlocked,
+  saveState,
+  StorageError,
   WorkspaceConflict,
   reset,
   save,
+  autosave,
+  retrySave,
   restoreProject,
   missingKeys,
 } from "./projects";
@@ -235,14 +239,18 @@ export function Page({
     </>
   );
 }
-function reportSaveError(error: unknown, message: string) {
+function reportSaveError(error: unknown, fallback: string) {
   if (error instanceof WorkspaceConflict) {
     toast.error("Another tab changed this workspace. Changes here are unsaved.", {
       id: "workspace-conflict",
       duration: Infinity,
       action: { label: "Reload", onClick: () => location.reload() },
     });
-  } else toast.error(message);
+  } else if (error instanceof StorageError) {
+    toast.error(error.message);
+  } else {
+    toast.error(fallback);
+  }
 }
 function Brand() {
   return (
@@ -281,17 +289,16 @@ export function App() {
       throw Error(
         error instanceof WorkspaceConflict
           ? "Another tab changed the workspace. Reload before opening."
-          : "Could not save this project. Check browser storage.",
+          : error instanceof StorageError
+            ? error.message
+            : "Could not save this project. Check browser storage.",
       );
     }
     start(project, [], []);
   }
   useEffect(() => {
     if (!projects.length || !editable(projects[0])) return;
-    save(projects).then(
-      () => toast.dismiss("workspace-conflict"),
-      (error) => reportSaveError(error, "Could not save this project. Check browser storage."),
-    );
+    autosave(projects);
   }, [projects]);
   const current = projects[0];
   useEffect(() => {
@@ -399,6 +406,7 @@ function Editor({
         : all;
     });
   const [blocked] = useAtom(storageBlocked);
+  const [saveStatus] = useAtom(saveState);
   useEffect(() => {
     if (!blocked) return;
     const id = toast.info(blockedMessage, { duration: Infinity });
@@ -406,6 +414,25 @@ function Editor({
       toast.dismiss(id);
     };
   }, [blocked]);
+  useEffect(() => {
+    if (saveStatus.status === "saved") {
+      toast.dismiss("workspace-conflict");
+      toast.dismiss("workspace-save-error");
+    } else if (saveStatus.status === "conflict") {
+      toast.dismiss("workspace-save-error");
+      toast.error("Another tab changed this workspace. Changes here are unsaved.", {
+        id: "workspace-conflict",
+        duration: Infinity,
+        action: { label: "Reload", onClick: () => location.reload() },
+      });
+    } else if (saveStatus.status === "error") {
+      toast.error(saveStatus.message, {
+        id: "workspace-save-error",
+        duration: Infinity,
+        action: { label: "Retry", onClick: () => void retrySave() },
+      });
+    }
+  }, [saveStatus]);
   const restoredFocus = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (restoredFocus.current != null) return;
@@ -728,7 +755,7 @@ function Editor({
       const created: DecodedPhoto[] = [];
       try {
         for (const file of list.slice(0, limit)) {
-          const imported = await uploads.load([...p.library, ...created], file.name, file);
+          const imported = await uploads.load([...p.library, ...created], file.name, file, p.id);
           result.push(imported.photo);
           if (imported.created) created.push(imported.photo);
         }
@@ -768,7 +795,7 @@ function Editor({
     return () => requestPhoto.current?.abort();
   }, [modal]);
   async function resolvePhoto(item: File | LibraryItem | { file: File; name: string }) {
-    if (item instanceof File) return uploads.load(p.library, item.name, item);
+    if (item instanceof File) return uploads.load(p.library, item.name, item, p.id);
     if ("source" in item) {
       const linked = item;
       const saved = projectPhotos(p).find(
@@ -776,7 +803,7 @@ function Editor({
       );
       if (saved && !missingKeys(p).has(photoKey(saved))) item = saved;
     }
-    if ("file" in item) return uploads.load(p.library, item.name, item.file);
+    if ("file" in item) return uploads.load(p.library, item.name, item.file, p.id);
     const data = { ...reset, ...referenceOf(item) };
     const photo = "img" in item ? { ...data, img: item.img } : await decode(data);
     return { photo, created: false };

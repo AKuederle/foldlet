@@ -34,7 +34,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   staleTime: Infinity,
   preloadStaleTime: Infinity,
   async loader({ context }) {
-    const unopened = initial();
+    const unopened = await initial();
     const projects: WorkspaceProject[] = [...unopened];
     const missing: PhotoRef[] = [];
     if (unopened[0]?.stored.schemaVersion === schemaVersion) {

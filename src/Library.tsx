@@ -120,9 +120,36 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
     if (!target) return;
     setUploads((n) => n + 1);
     const added: PhotoRef[] = [];
+    let batch: PhotoRef[] = [];
     const links = new Map<Listed, PhotoRef>();
     let restored = false;
     let rejected = 0;
+    const publishBatch = async (includeLinks: boolean) => {
+      if (!batch.length && (!includeLinks || !links.size)) return;
+      const pending = batch;
+      batch = [];
+      const superseded: PhotoRef[] = [];
+      store((all) =>
+        all.map((p) => {
+          if (p.id !== target.id) return p;
+          const byHash = new Map(p.library.filter((t) => t.hash).map((t) => [t.hash, t]));
+          const byKey = new Set(p.library.map(key));
+          if (includeLinks) {
+            for (const [entry, photo] of links)
+              entry.savedId = key(byHash.get(photo.hash) ?? photo);
+          }
+          const fresh = pending.filter((item) => {
+            if (byKey.has(key(item))) return false;
+            const existing = item.hash ? byHash.get(item.hash) : undefined;
+            if (!existing) return true;
+            if (key(existing) !== key(item)) superseded.push(item);
+            return false;
+          });
+          return fresh.length ? { ...p, library: [...fresh, ...p.library] } : p;
+        }),
+      );
+      if (superseded.length) await discardImports(superseded);
+    };
     try {
       if (!images.length) return toast.error("Choose image files to add.");
       for (const image of images) {
@@ -132,33 +159,22 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
             [...target.library, ...added],
             image.name,
             file,
+            target.id,
           );
           if (!(image instanceof File)) links.set(image, photo);
-          if (created) added.push(referenceOf(photo));
+          if (created) {
+            const ref = referenceOf(photo);
+            added.push(ref);
+            batch.push(ref);
+            if (batch.length >= 5) await publishBatch(false);
+          }
           if (repaired) restored = true;
         } catch {
           rejected++;
         }
       }
       // Another placement can finish during a folder import.
-      const superseded: PhotoRef[] = [];
-      if (added.length || links.size) {
-        store((all) =>
-          all.map((p) => {
-            if (p.id !== target.id) return p;
-            const byHash = new Map(p.library.filter((t) => t.hash).map((t) => [t.hash, t]));
-            for (const [entry, photo] of links)
-              entry.savedId = key(byHash.get(photo.hash) ?? photo);
-            const fresh = added.filter((item) => {
-              if (!byHash.has(item.hash)) return true;
-              superseded.push(item);
-              return false;
-            });
-            return { ...p, library: [...fresh, ...p.library] };
-          }),
-        );
-        if (superseded.length) await discardImports(superseded);
-      }
+      await publishBatch(true);
       if (restored) toast.success("Restored missing photos");
       else if (!added.length && !rejected) toast("Already in this project");
       if (rejected && !added.length)

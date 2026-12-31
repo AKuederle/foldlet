@@ -1,7 +1,5 @@
 import {
   six,
-  workspaceSchema,
-  storedProject,
   samples,
   type PhotoRef,
   type TileCrop,
@@ -18,24 +16,61 @@ import {
   type Crop,
   type Variant,
 } from "./domain.ts";
-import { defaultDiameter, defaultFormat, formats } from "./print.ts";
-import { createAtom } from "@tanstack/react-store";
+import { defaultDiameter, defaultFormat } from "./print.ts";
 import { serializeFace } from "./placements.ts";
 import { blankFace, sampleFace } from "./triangles.ts";
+import {
+  blockedMessage,
+  discardBlobs,
+  flushPendingSave,
+  isStaged,
+  loadWorkspace,
+  markRedundant,
+  onDiscard,
+  readPhoto,
+  readPhotosBatch,
+  readThumbnail,
+  retrySave,
+  saveNow,
+  saveState,
+  scheduleSave,
+  stagePhoto,
+  storageBlocked,
+  StorageError,
+  WorkspaceConflict,
+} from "./storage.ts";
 
-const projectKey = "fotoflex.workspace";
+export {
+  blockedMessage,
+  flushPendingSave,
+  onDiscard,
+  referenceOf,
+  retrySave,
+  saveState,
+  storageBlocked,
+  StorageError,
+  WorkspaceConflict,
+};
+
 export const THUMB_MAX_SIDE = 320;
-export const blockedMessage =
-  "Close other fotoflex tabs on this device to finish opening your photos. This tab will continue automatically.";
-export const storageBlocked = createAtom(false);
-let db: Promise<IDBDatabase> | undefined;
-const pendingPhotos = new Map<string, Blob>();
-const pendingThumbnails = new Map<string, Blob>();
-const discardListeners = new Set<(id: string) => void>();
 
-export function onDiscard(listener: (id: string) => void) {
-  discardListeners.add(listener);
-  return () => discardListeners.delete(listener);
+// Coordinate overlapping imports of identical bytes within one project so
+// concurrent folder/desktop actions consolidate onto a single staged ID.
+const stagedByProjectHash = new Map<string, { ref: PhotoRef; refs: number }>();
+const stagedKeyById = new Map<string, string>();
+const inFlightImports = new Map<
+  string,
+  Promise<{ photo: Photo; created: boolean; repaired: boolean }>
+>();
+
+function pruneStagedIndex(projectHashKey: string) {
+  const entry = stagedByProjectHash.get(projectHashKey);
+  if (entry && entry.ref.id && !isStaged(entry.ref.id)) {
+    stagedByProjectHash.delete(projectHashKey);
+    stagedKeyById.delete(entry.ref.id);
+    return undefined;
+  }
+  return entry;
 }
 
 export function drawThumbnailBlob(
@@ -70,68 +105,33 @@ export function drawThumbnailBlob(
   });
 }
 
-async function database() {
-  db ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open("fotoflex", 2);
-    req.onblocked = () => storageBlocked.set(true);
-    req.onupgradeneeded = () => {
-      const result = req.result;
-      if (!result.objectStoreNames.contains("photos")) result.createObjectStore("photos");
-      if (!result.objectStoreNames.contains("thumbnails")) result.createObjectStore("thumbnails");
-    };
-    req.onsuccess = () => {
-      storageBlocked.set(false);
-      const connection = req.result;
-      connection.onversionchange = () => {
-        connection.close();
-        db = undefined;
-      };
-      resolve(connection);
-    };
-    req.onerror = () => {
-      storageBlocked.set(false);
-      reject(req.error);
-    };
-  });
-  return db;
-}
-
 export async function discardImports(images: PhotoRef[]) {
-  const ids = images.map((image) => image?.id).filter((id) => id !== undefined);
-  for (const id of ids) {
-    pendingPhotos.delete(id);
-    pendingThumbnails.delete(id);
-    for (const listener of discardListeners) listener(id);
+  const idsToDrop: string[] = [];
+  for (const image of images) {
+    const id = image?.id;
+    if (!id) continue;
+    const projectHashKey = stagedKeyById.get(id);
+    if (projectHashKey) {
+      const entry = stagedByProjectHash.get(projectHashKey);
+      if (entry && entry.refs > 1) {
+        entry.refs--;
+        continue;
+      }
+      stagedByProjectHash.delete(projectHashKey);
+      stagedKeyById.delete(id);
+    }
+    idsToDrop.push(id);
   }
-  if (!ids.length) return;
-  const transaction = (await database()).transaction(["photos", "thumbnails"], "readwrite");
-  const photos = transaction.objectStore("photos");
-  const thumbnails = transaction.objectStore("thumbnails");
-  for (const id of ids) {
-    photos.delete(id);
-    thumbnails.delete(id);
-  }
-  return new Promise<void>((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error);
-  });
-}
-
-async function readBlob(storeName: "photos" | "thumbnails", id: string): Promise<Blob | undefined> {
-  const store = (await database()).transaction(storeName).objectStore(storeName);
-  return new Promise((resolve, reject) => {
-    const req = store.get(id);
-    req.onsuccess = () => resolve(req.result instanceof Blob ? req.result : undefined);
-    req.onerror = () => reject(req.error);
-  });
+  if (!idsToDrop.length) return;
+  await discardBlobs(idsToDrop);
 }
 
 export async function photo(id: string) {
-  return pendingPhotos.get(id) ?? readBlob("photos", id);
+  return readPhoto(id);
 }
 
 export async function thumbnail(id: string) {
-  return pendingThumbnails.get(id) ?? readBlob("thumbnails", id);
+  return readThumbnail(id);
 }
 
 export const reset: Crop = { zoom: 100, x: 0, y: 0, r: 0, flip: 1 };
@@ -162,8 +162,18 @@ export function example() {
     ],
   };
 }
-export async function decode<T extends PhotoRef>(data: T, file?: Blob) {
-  const local = file || (data.id && (await photo(data.id)));
+export async function decode<T extends PhotoRef>(
+  data: T,
+  file?: Blob,
+  options?: { isNew?: boolean },
+) {
+  // Materialize device File handles into owned in-memory Blob bytes immediately
+  // so Android content:// permissions cannot expire before the IDB commit.
+  const owned =
+    file && typeof File !== "undefined" && file instanceof File
+      ? new Blob([await file.arrayBuffer()], { type: file.type })
+      : file;
+  const local = owned || (data.id && (await photo(data.id)));
   if (data.id && !local) throw new Error("Missing photo: " + data.name);
   const img = new Image();
   img.src = local ? URL.createObjectURL(local) : import.meta.env.BASE_URL + data.name;
@@ -172,41 +182,27 @@ export async function decode<T extends PhotoRef>(data: T, file?: Blob) {
   } finally {
     if (local) URL.revokeObjectURL(img.src);
   }
-  if (file) {
+  if (owned) {
     if (!data.id) throw Error("Imported photos need an ID");
-    pendingPhotos.set(data.id, file);
-    const thumb = (await drawThumbnailBlob(img, file.type).catch(() => null)) ?? file;
-    pendingThumbnails.set(data.id, thumb);
+    const thumb = (await drawThumbnailBlob(img, owned.type).catch(() => null)) ?? owned;
+    stagePhoto(data.id, owned, thumb, options?.isNew ?? true);
   }
   return { ...data, img };
 }
-// Never write an older snapshot over
-// edits another tab has saved since this one read the workspace.
-export class WorkspaceConflict extends Error {}
-let snapshot: string | null;
-// Delete redundant blobs only after the remapped document is durable.
-const redundant = new Map<string, PhotoRef>();
-export function initial() {
-  snapshot = localStorage.getItem(projectKey);
-  const raw = JSON.parse(snapshot ?? "[]");
-  if (Array.isArray(raw) && raw.some((p) => p?.schemaVersion > schemaVersion))
-    throw Error(
-      "This workspace needs a newer version of fotoflex. Your projects have not been changed.",
-    );
-  const projects = workspaceSchema.parse(raw);
-  if (projects.some((p) => p.format >= formats.length)) throw Error("Invalid print format");
-  return projects.map(({ id, name, n, library }, i) => ({
-    id,
-    name,
-    n,
-    library,
-    stored: raw[i] as StoredProject,
+
+export async function initial() {
+  stagedByProjectHash.clear();
+  stagedKeyById.clear();
+  const raw = await loadWorkspace();
+  return raw.map((stored) => ({
+    id: stored.id,
+    name: stored.name,
+    n: stored.n,
+    library: stored.library,
+    stored,
   }));
 }
-// A second tab compares snapshots byte-for-byte. Emit fields in the same order
-// whether a project came from storage, an archive or an in-memory edit.
 
-export { referenceOf };
 export function snapshotOf(project: WorkspaceProject): StoredProject {
   if ("stored" in project) return project.stored;
   const { id, name, n, index, format, diameter, printStyle, library, faces } = project;
@@ -223,84 +219,13 @@ export function snapshotOf(project: WorkspaceProject): StoredProject {
     faces: faces.map(serializeFace),
   };
 }
-export async function save(projects: WorkspaceProject[], signal?: AbortSignal) {
-  const snapshots = projects.map(snapshotOf);
-  // A conversion must be readable before it replaces any existing data.
-  if (snapshots[0]) storedProject.parse(snapshots[0]);
-  const next = JSON.stringify(snapshots);
-  return navigator.locks.request(projectKey, async () => {
-    signal?.throwIfAborted();
-    const current = localStorage.getItem(projectKey);
-    if (current !== snapshot && current !== next) throw new WorkspaceConflict();
-    // Only persist files referenced by a save that owns the workspace lock.
-    // Failed or conflicting imports stay in this tab until retry or reload.
-    const imports = [...pendingPhotos].filter(([id]) => next.includes(id));
-    try {
-      if (imports.length) {
-        const tx = (await database()).transaction(["photos", "thumbnails"], "readwrite");
-        const photoStore = tx.objectStore("photos");
-        const thumbStore = tx.objectStore("thumbnails");
-        for (const [id, file] of imports) {
-          photoStore.put(file, id);
-          const thumb = pendingThumbnails.get(id);
-          if (thumb) thumbStore.put(thumb, id);
-        }
-        await new Promise<void>((resolve, reject) => {
-          tx.oncomplete = () => resolve();
-          tx.onabort = () => reject(tx.error);
-        });
-      }
-      signal?.throwIfAborted();
-      if (current !== next) localStorage.setItem(projectKey, next);
-    } catch (error) {
-      if (imports.length) {
-        const tx = (await database()).transaction(["photos", "thumbnails"], "readwrite");
-        for (const [id] of imports) {
-          tx.objectStore("photos").delete(id);
-          tx.objectStore("thumbnails").delete(id);
-        }
-      }
-      throw error;
-    }
-    snapshot = next;
-    const unused = [...redundant.values()].filter((item) => !next.includes(item.id!));
-    if (unused.length) {
-      await discardImports(unused).then(
-        () => {
-          for (const item of unused) redundant.delete(item.id!);
-        },
-        () => {},
-      );
-    }
-    for (const [id] of imports) {
-      pendingPhotos.delete(id);
-      pendingThumbnails.delete(id);
-    }
-  });
+
+export function save(projects: WorkspaceProject[], signal?: AbortSignal) {
+  return saveNow(projects.map(snapshotOf), signal);
 }
 
-async function photosBatch(ids: string[]): Promise<Map<string, Blob>> {
-  const result = new Map<string, Blob>();
-  const missing: string[] = [];
-  for (const id of ids) {
-    const blob = pendingPhotos.get(id);
-    if (blob) result.set(id, blob);
-    else missing.push(id);
-  }
-  if (!missing.length) return result;
-  const store = (await database()).transaction("photos", "readonly").objectStore("photos");
-  return new Promise((resolve, reject) => {
-    for (const id of missing) {
-      const req = store.get(id);
-      // One unreadable photo should not abort the other reads in this batch.
-      req.onerror = (event) => event.preventDefault();
-      req.onsuccess = () => {
-        if (req.result instanceof Blob) result.set(id, req.result);
-      };
-    }
-    store.transaction.oncomplete = () => resolve(result);
-    store.transaction.onabort = () => reject(store.transaction.error);
-  });
+export function autosave(projects: WorkspaceProject[]) {
+  scheduleSave(projects.map(snapshotOf));
 }
 
 // A single project can use the same photo across many groups.
@@ -333,7 +258,7 @@ export async function restoreFaces(
   if (local.length) {
     let blobs = new Map<string, Blob>();
     try {
-      blobs = await photosBatch(local.map(([id]) => id));
+      blobs = await readPhotosBatch(local.map(([id]) => id));
     } catch {
       for (const [, tile] of local) onError(tile);
       local.length = 0;
@@ -409,19 +334,67 @@ export async function imageHash(blob: Blob) {
 
 // The hash identifies file content. IDs are private storage keys owned by
 // one project, so deleting a duplicate cannot remove another project's file.
-export async function importPhoto(library: PhotoRef[], name: string, file: Blob) {
+export async function importPhoto(
+  library: PhotoRef[],
+  name: string,
+  file: Blob,
+  projectId?: string,
+) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const hash = await checksum(bytes);
-  const match = library.find((item) => item.hash === hash);
-  if (match) {
-    const existing = await decode({ ...reset, ...match }).catch(() => null);
-    if (existing) return { photo: existing, created: false, repaired: false };
-    if (!match.id) throw Error("Sample unavailable");
+  const projectHashKey = projectId ? `${projectId}:${hash}` : undefined;
+
+  if (projectHashKey) {
+    const running = inFlightImports.get(projectHashKey);
+    if (running) {
+      const first = await running;
+      const entry = pruneStagedIndex(projectHashKey);
+      if (entry) entry.refs++;
+      return {
+        photo: { ...reset, ...referenceOf(first.photo), img: first.photo.img },
+        created: false,
+        repaired: first.repaired,
+      };
+    }
+    const existing = pruneStagedIndex(projectHashKey);
+    if (existing) {
+      existing.refs++;
+      return {
+        photo: await decode({ ...reset, ...existing.ref }),
+        created: false,
+        repaired: false,
+      };
+    }
   }
-  // Persist the exact bytes hashed above. A device File can change on disk.
-  const item = match ?? { id: crypto.randomUUID(), name, hash };
-  const image = await decode({ ...reset, ...item }, new Blob([bytes], { type: file.type }));
-  return { photo: image, created: !match, repaired: !!match };
+
+  const run = async () => {
+    const match = library.find((item) => item.hash === hash);
+    if (match) {
+      const existing = await decode({ ...reset, ...match }).catch(() => null);
+      if (existing) return { photo: existing, created: false, repaired: false };
+      if (!match.id) throw Error("Sample unavailable");
+    }
+    // Persist the exact bytes hashed above. A device File can change on disk.
+    const item = match ?? { id: crypto.randomUUID(), name, hash };
+    const image = await decode({ ...reset, ...item }, new Blob([bytes], { type: file.type }), {
+      isNew: !match,
+    });
+    if (projectHashKey && !match && item.id) {
+      const ref = referenceOf(item);
+      stagedByProjectHash.set(projectHashKey, { ref, refs: 1 });
+      stagedKeyById.set(item.id, projectHashKey);
+    }
+    return { photo: image, created: !match, repaired: !!match };
+  };
+
+  if (!projectHashKey) return run();
+  const promise = run();
+  inFlightImports.set(projectHashKey, promise);
+  try {
+    return await promise;
+  } finally {
+    if (inFlightImports.get(projectHashKey) === promise) inFlightImports.delete(projectHashKey);
+  }
 }
 
 async function storedHash(id: string) {
@@ -440,6 +413,7 @@ export function missingKeys(project: Project) {
     ),
   );
 }
+
 export function recoverFaces(faces: Face[], images: Map<string, HTMLImageElement>) {
   return faces.map((face) => {
     if (!face.tiles.some((t) => t.unavailable && images.has(photoKey(t.unavailable)))) return face;
@@ -455,6 +429,7 @@ export function recoverFaces(faces: Face[], images: Map<string, HTMLImageElement
     };
   });
 }
+
 export async function restoreProject(
   project: SavedProject,
   onError: (tile: TileCrop) => void,
@@ -491,7 +466,7 @@ export async function restoreProject(
     if (!canonical || canonical === ref) library.push(ref);
     else {
       refs.set(key, canonical);
-      if (ref.id) redundant.set(ref.id, ref);
+      if (ref.id) markRedundant(ref.id);
     }
   }
   const normalized = project.faces.map((face) => ({

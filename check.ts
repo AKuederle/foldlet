@@ -103,7 +103,20 @@ for (let n of [3, 4, 6] as const) {
 }
 
 import { sheet, geometry, packing, finishedSize, formats, formatGroups } from "./src/print.ts";
-import { create, example, initial, save, decode, restoreFaces } from "./src/projects.ts";
+import {
+  autosave,
+  create,
+  example,
+  flushPendingSave,
+  importPhoto,
+  initial,
+  save,
+  decode,
+  restoreFaces,
+  StorageError,
+  WorkspaceConflict,
+} from "./src/projects.ts";
+import { resetStorageForTesting, stagePhoto } from "./src/storage.ts";
 import { centerOf, wedgeAt, crop, outline } from "./src/render.ts";
 import {
   orientCrop,
@@ -315,53 +328,327 @@ assert.equal(moveFace({ ...blocked, selected: 0 }, 1), null);
 const skipped = assign(disconnected, [1, 5], original);
 assert.deepEqual(members(moveFace({ ...skipped, selected: 0 }, 1)!, 2), [2, 4]);
 
-// The browser serializes local framing and group membership, never decoded images.
-const storage = new Map([["fotoflex.projects", '[{"name":"old"}]']]);
-Object.defineProperty(globalThis, "localStorage", {
-  configurable: true,
-  value: {
-    setItem: (key: string, value: string) => storage.set(key, value),
-    getItem: (key: string) => storage.get(key) ?? null,
-  },
-});
-assert.deepEqual(initial(), []);
-await save([
-  {
+// The browser serializes local framing and group membership into IndexedDB v3,
+// migrates legacy localStorage once, and recovers from closed connections.
+function createFakeIndexedDB() {
+  const stores = new Map<string, Map<string, unknown>>();
+  let openCount = 0;
+  let forceNextPutError: Error | null = null;
+  let activeConnection: { closed: boolean; onclose: (() => void) | null } | null = null;
+
+  const idb = {
+    open(_name: string, _version?: number) {
+      openCount++;
+      const req: {
+        result: unknown;
+        error: unknown;
+        onupgradeneeded: (() => void) | null;
+        onsuccess: (() => void) | null;
+        onerror: (() => void) | null;
+        onblocked: (() => void) | null;
+      } = {
+        result: null,
+        error: null,
+        onupgradeneeded: null,
+        onsuccess: null,
+        onerror: null,
+        onblocked: null,
+      };
+      const conn = {
+        closed: false,
+        onversionchange: null as (() => void) | null,
+        onclose: null as (() => void) | null,
+        objectStoreNames: {
+          contains: (name: string) => stores.has(name),
+        },
+        createObjectStore(name: string) {
+          if (!stores.has(name)) stores.set(name, new Map());
+        },
+        close() {
+          conn.closed = true;
+        },
+        transaction(names: string | string[], _mode?: string) {
+          if (conn.closed) {
+            throw new DOMException("The database connection is closing.", "InvalidStateError");
+          }
+          const list = Array.isArray(names) ? names : [names];
+          const backups = new Map(list.map((name) => [name, new Map(stores.get(name) ?? [])]));
+          let aborted = false;
+          let finished = false;
+          let pendingOps = 0;
+          const finish = () => {
+            if (finished || aborted || pendingOps > 0) return;
+            finished = true;
+            queueMicrotask(() => {
+              if (!aborted) tx.oncomplete?.();
+            });
+          };
+          const tx = {
+            error: null as unknown,
+            oncomplete: null as (() => void) | null,
+            onabort: null as (() => void) | null,
+            onerror: null as ((event: { target: { error: unknown } }) => void) | null,
+            abort() {
+              if (aborted) return;
+              aborted = true;
+              for (const [name, snap] of backups) stores.set(name, snap);
+              queueMicrotask(() => tx.onabort?.());
+            },
+            objectStore(name: string) {
+              const map = stores.get(name)!;
+              return {
+                transaction: tx,
+                get(key: string) {
+                  pendingOps++;
+                  const r = {
+                    result: map.get(key),
+                    error: null as unknown,
+                    onsuccess: null as (() => void) | null,
+                    onerror: null as ((e: Event) => void) | null,
+                  };
+                  queueMicrotask(() => {
+                    pendingOps--;
+                    if (!aborted) {
+                      r.result = map.get(key);
+                      r.onsuccess?.();
+                      finish();
+                    }
+                  });
+                  return r;
+                },
+                put(value: unknown, key: string) {
+                  pendingOps++;
+                  const r = {
+                    result: key,
+                    error: null as unknown,
+                    onsuccess: null as (() => void) | null,
+                    onerror: null as ((e: Event) => void) | null,
+                  };
+                  queueMicrotask(() => {
+                    pendingOps--;
+                    if (aborted) return;
+                    if (forceNextPutError) {
+                      const err = forceNextPutError;
+                      forceNextPutError = null;
+                      r.error = err;
+                      tx.error = err;
+                      tx.onerror?.({ target: { error: err } });
+                      tx.abort();
+                      return;
+                    }
+                    map.set(key, value);
+                    r.onsuccess?.();
+                    finish();
+                  });
+                  return r;
+                },
+                delete(key: string) {
+                  pendingOps++;
+                  const r = {
+                    result: undefined,
+                    error: null as unknown,
+                    onsuccess: null as (() => void) | null,
+                    onerror: null as ((e: Event) => void) | null,
+                  };
+                  queueMicrotask(() => {
+                    pendingOps--;
+                    if (!aborted) {
+                      map.delete(key);
+                      r.onsuccess?.();
+                      finish();
+                    }
+                  });
+                  return r;
+                },
+              };
+            },
+          };
+          return tx;
+        },
+      };
+      activeConnection = conn;
+      req.result = conn;
+      queueMicrotask(() => {
+        req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+
+  return {
+    idb,
+    stores,
+    get openCount() {
+      return openCount;
+    },
+    setNextPutError(err: Error | null) {
+      forceNextPutError = err;
+    },
+    simulateMobileClose() {
+      if (activeConnection) {
+        activeConnection.closed = true;
+        activeConnection.onclose?.();
+      }
+    },
+  };
+}
+
+{
+  const fake = createFakeIndexedDB();
+  const storage = new Map([["fotoflex.projects", '[{"name":"old"}]']]);
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: fake.idb });
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      setItem: (key: string, value: string) => storage.set(key, value),
+      getItem: (key: string) => storage.get(key) ?? null,
+      removeItem: (key: string) => storage.delete(key),
+    },
+  });
+  resetStorageForTesting();
+
+  assert.deepEqual(await initial(), []);
+  const editableProject = {
     ...project,
     faces: project.faces.map((f) => ({
       ...f,
       tiles: six(f.tiles.map((t) => ({ ...t, img: image(1, 1) }))),
     })),
-  },
-]);
-const expected = JSON.parse(JSON.stringify([snapshotOf(project)]));
-const workspaceKey = "fotoflex.workspace";
-assert.deepEqual(JSON.parse(storage.get(workspaceKey)!), expected);
-assert.deepEqual(initial().map(snapshotOf), expected);
-storage.set(workspaceKey, JSON.stringify([{ ...expected[0], schemaVersion: 999 }]));
-assert.throws(initial, /newer version/);
-const overlapping = structuredClone(expected[0]);
-overlapping.faces[0].placements[0].triangles = [0, 0];
-const storedFace = project.faces[0];
-for (const invalid of [
-  overlapping,
-  { ...project, library: [{ name: "../unknown.jpg" }] },
-  {
-    ...project,
-    faces: [{ ...storedFace, tiles: storedFace.tiles.slice(1) }, ...project.faces.slice(1)],
-  },
-  { ...project, faces: [{ ...storedFace, selected: 6 }, ...project.faces.slice(1)] },
-]) {
-  const snapshot = JSON.stringify([invalid]);
-  storage.set(workspaceKey, snapshot);
-  assert.throws(initial, { name: "ZodError" });
-  assert.equal(storage.get(workspaceKey), snapshot);
+  };
+  await save([editableProject]);
+  const expected = JSON.parse(JSON.stringify([snapshotOf(project)]));
+  const workspaceKey = "fotoflex.workspace";
+  const record = fake.stores.get("workspace")!.get("current") as { rev: number; projects: unknown };
+  assert.equal(record.rev, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(record.projects)), expected);
+  assert.deepEqual((await initial()).map(snapshotOf), expected);
+
+  // Mobile Chrome unexpected IDB close must reopen and save without failing.
+  const opensBeforeClose = fake.openCount;
+  fake.simulateMobileClose();
+  await save([{ ...editableProject, name: "Recovered after close" }]);
+  assert.equal(fake.openCount, opensBeforeClose + 1);
+  assert.equal((await initial())[0].name, "Recovered after close");
+
+  // WorkspaceConflict aborts atomically: staged photos must not leak into IDB.
+  const currentRecord = fake.stores.get("workspace")!.get("current") as {
+    rev: number;
+    projects: unknown[];
+  };
+  fake.stores.get("workspace")!.set("current", {
+    rev: currentRecord.rev + 1,
+    projects: [{ ...expected[0], name: "Other tab edit" }],
+  });
+  stagePhoto("conflict-photo", new Blob(["abc"]), new Blob(["t"]));
+  await assert.rejects(
+    save([
+      {
+        ...editableProject,
+        name: "Local stale edit",
+        library: [{ id: "conflict-photo", name: "a.jpg" }],
+      },
+    ]),
+    WorkspaceConflict,
+  );
+  assert.equal(fake.stores.get("photos")!.has("conflict-photo"), false);
+  assert.equal(
+    (fake.stores.get("workspace")!.get("current") as { projects: { name: string }[] }).projects[0]
+      .name,
+    "Other tab edit",
+  );
+
+  // Reload to adopt latest rev, then verify QuotaExceededError rolls back atomically.
+  await initial();
+  stagePhoto("quota-photo", new Blob(["big"]), new Blob(["t"]));
+  fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+  await assert.rejects(
+    save([
+      {
+        ...editableProject,
+        name: "Quota edit",
+        library: [{ id: "quota-photo", name: "big.jpg" }],
+      },
+    ]),
+    (err: unknown) => err instanceof StorageError && err.kind === "quota",
+  );
+  assert.equal(fake.stores.get("photos")!.has("quota-photo"), false);
+
+  // Coalescing autosave writes the latest scheduled state cleanly.
+  autosave([{ ...editableProject, name: "Draft 1" }]);
+  autosave([{ ...editableProject, name: "Draft 2" }]);
+  autosave([{ ...editableProject, name: "Draft 3" }]);
+  await flushPendingSave();
+  assert.equal((await initial())[0].name, "Draft 3");
+
+  // Legacy localStorage migration: invalid or newer snapshots are rejected untouched;
+  // valid legacy snapshots migrate once into IDB and remove the localStorage key.
+  fake.stores.get("workspace")!.clear();
+  storage.set(workspaceKey, JSON.stringify([{ ...expected[0], schemaVersion: 999 }]));
+  await assert.rejects(initial, /newer version/);
+  assert.ok(storage.has(workspaceKey));
+  const overlapping = structuredClone(expected[0]);
+  overlapping.faces[0].placements[0].triangles = [0, 0];
+  const storedFace = project.faces[0];
+  for (const invalid of [
+    overlapping,
+    { ...project, library: [{ name: "../unknown.jpg" }] },
+    {
+      ...project,
+      faces: [{ ...storedFace, tiles: storedFace.tiles.slice(1) }, ...project.faces.slice(1)],
+    },
+    { ...project, faces: [{ ...storedFace, selected: 6 }, ...project.faces.slice(1)] },
+  ]) {
+    const snapshot = JSON.stringify([invalid]);
+    storage.set(workspaceKey, snapshot);
+    await assert.rejects(initial, { name: "ZodError" });
+    assert.equal(storage.get(workspaceKey), snapshot);
+  }
+  const localPhoto = { id: "local", name: "Family album 2026.jpg" };
+  storage.set(workspaceKey, JSON.stringify([{ ...project, library: [localPhoto] }]));
+  assert.deepEqual((await initial())[0].library, [localPhoto]);
+  assert.equal(storage.has(workspaceKey), false);
+  assert.equal(storage.get("fotoflex.projects"), '[{"name":"old"}]');
+
+  // Overlapping imports of identical bytes for the same project consolidate onto one ID.
+  const origImage = globalThis.Image;
+  const origCreateURL = URL.createObjectURL;
+  const origRevokeURL = URL.revokeObjectURL;
+  Object.defineProperty(globalThis, "Image", {
+    configurable: true,
+    value: class {
+      src = "";
+      naturalWidth = 10;
+      naturalHeight = 10;
+      decode() {
+        return new Promise<void>((resolve) => setTimeout(resolve, 10));
+      }
+    },
+  });
+  URL.createObjectURL = () => "blob:fake";
+  URL.revokeObjectURL = () => {};
+  try {
+    const fileA = new Blob(["same-bytes-for-concurrent-import"], { type: "image/jpeg" });
+    const fileB = new Blob(["same-bytes-for-concurrent-import"], { type: "image/jpeg" });
+    const [first, second] = await Promise.all([
+      importPhoto([], "a.jpg", fileA, "proj-concurrent"),
+      importPhoto([], "b.jpg", fileB, "proj-concurrent"),
+    ]);
+    assert.equal(first.photo.id, second.photo.id);
+    assert.equal(first.created, true);
+    assert.equal(second.created, false);
+  } finally {
+    if (origImage)
+      Object.defineProperty(globalThis, "Image", { configurable: true, value: origImage });
+    else Reflect.deleteProperty(globalThis, "Image");
+    URL.createObjectURL = origCreateURL;
+    URL.revokeObjectURL = origRevokeURL;
+  }
+
+  resetStorageForTesting();
+  Reflect.deleteProperty(globalThis, "localStorage");
+  Reflect.deleteProperty(globalThis, "indexedDB");
 }
-const localPhoto = { id: "local", name: "Family album 2026.jpg" };
-storage.set(workspaceKey, JSON.stringify([{ ...project, library: [localPhoto] }]));
-assert.deepEqual(initial()[0].library, [localPhoto]);
-assert.equal(storage.get("fotoflex.projects"), '[{"name":"old"}]');
-Reflect.deleteProperty(globalThis, "localStorage");
 
 // A six-triangle group uses the same framing as any smaller selection.
 for (const flip of [-1, 1] as const)
@@ -800,6 +1087,7 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
 
 // A failed IndexedDB request must leave successful reads in the same batch intact.
 {
+  resetStorageForTesting();
   const tx = {
     oncomplete() {},
     onabort() {},
@@ -848,6 +1136,7 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
   assert.deepEqual(failures, ["bad"]);
   assert.ok(face.tiles[0].img);
   assert.equal(face.tiles[1].unavailable, tiles[1]);
+  resetStorageForTesting();
   Reflect.deleteProperty(globalThis, "Image");
   Reflect.deleteProperty(globalThis, "indexedDB");
 }
