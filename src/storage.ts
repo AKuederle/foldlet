@@ -123,6 +123,7 @@ function capture(project: StoredProject, signal?: AbortSignal): Snapshot {
 // unsaved edit on failure. Retry reads the dirty snapshot inside the drain.
 class ProjectWriter {
   rev: number;
+  observed = 0;
   state: SaveState = { status: "saved" };
   private jobs: Job[] = [];
   private running = false;
@@ -202,6 +203,16 @@ class ProjectWriter {
           requestPersistentStorage();
           channel?.postMessage({ type: "saved", id: this.id, rev, tabId });
         }
+        // Edits accepted while this transaction ran captured the same files.
+        // Leave replacements and files reintroduced after deletion intact.
+        for (const [id, blob] of snapshot.imports) {
+          for (const queued of this.jobs) {
+            if (queued.kind === "retry") continue;
+            if (queued.snapshot.imports.get(id) !== blob) break;
+            queued.snapshot.imports.delete(id);
+            queued.snapshot.thumbnails.delete(id);
+          }
+        }
         const committed: string[] = [];
         for (const [id, blob] of snapshot.imports) {
           if (stagedPhotos.get(id) !== blob) continue;
@@ -247,7 +258,13 @@ function writer(id: string) {
 
 export function setActiveProject(id: string, revision?: number) {
   // The navigation guard flushed this writer before we left its session.
-  if (revision !== undefined) writers.set(id, new ProjectWriter(id, revision));
+  if (revision !== undefined) {
+    const previous = writers.get(id);
+    const next = new ProjectWriter(id, revision);
+    next.observed = Math.max(previous?.observed ?? 0, previous?.rev ?? 0);
+    if (next.observed > revision) next.state = { status: "conflict" };
+    writers.set(id, next);
+  }
   active = id;
   saveState.set(writer(id).state);
 }
@@ -255,7 +272,10 @@ export function setActiveProject(id: string, revision?: number) {
 channel?.addEventListener("message", ({ data }) => {
   if (data?.type !== "saved" || data.tabId === tabId) return;
   const target = writers.get(data.id);
-  if (target && data.rev > target.rev) target.setState({ status: "conflict" });
+  if (target && data.rev > target.rev) {
+    target.observed = Math.max(target.observed, data.rev);
+    target.setState({ status: "conflict" });
+  }
 });
 
 export async function loadWorkspace() {

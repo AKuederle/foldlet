@@ -7,6 +7,10 @@ import { deviceFolder, pickDirectory, scanFolder } from "./sources";
 export function useFolders() {
   const [folders, setFolders] = useState<PhotoFolder[]>([]);
   const connect: Connect = (next, previous) => {
+    if (previous?.signal.aborted) {
+      next?.disconnect();
+      return;
+    }
     previous?.disconnect();
     setFolders((current) =>
       previous

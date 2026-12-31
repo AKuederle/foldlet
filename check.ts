@@ -107,6 +107,7 @@ import { sheet, geometry, packing, finishedSize, formats, formatGroups } from ".
 import {
   autosave,
   create,
+  adoptImports,
   discardImports,
   example,
   flushPendingSave,
@@ -336,6 +337,7 @@ assert.deepEqual(members(moveFace({ ...skipped, selected: 0 }, 1)!, 2), [2, 4]);
 function createFakeIndexedDB() {
   const stores = new Map<string, Map<string, unknown>>();
   let openCount = 0;
+  let photoWrites = 0;
   let afterPut: (() => void) | undefined;
   let forceNextPutError: Error | null = null;
   let activeConnection: { closed: boolean; onclose: (() => void) | null } | null = null;
@@ -446,6 +448,7 @@ function createFakeIndexedDB() {
                       tx.abort();
                       return;
                     }
+                    if (name === "photos") photoWrites++;
                     map.set(key, value);
                     const callback = afterPut;
                     afterPut = undefined;
@@ -492,6 +495,9 @@ function createFakeIndexedDB() {
   return {
     idb,
     stores,
+    get photoWrites() {
+      return photoWrites;
+    },
     get openCount() {
       return openCount;
     },
@@ -592,6 +598,15 @@ function createFakeIndexedDB() {
   autosave({ ...editableProject, name: "Draft 3" });
   await flushPendingSave();
   assert.equal((await initial())[0].name, "Draft 3");
+
+  const beforeWrites = fake.photoWrites;
+  stagePhoto("queued", new Blob(["bytes"]), new Blob(["thumb"]));
+  const queued = { ...editableProject, library: [{ id: "queued", name: "queued.jpg" }] };
+  fake.onNextPut(() => autosave({ ...queued, name: "During import" }));
+  autosave(queued);
+  await flushPendingSave();
+  assert.equal(fake.photoWrites - beforeWrites, 1, "queued edits must not rewrite originals");
+  assert.equal(stored().project.name, "During import");
 
   // Switching away must observe failures from edits accepted during the flush.
   fake.onNextPut(() => {
@@ -771,7 +786,16 @@ function createFakeIndexedDB() {
     const readded = await importPhoto([], "d3.jpg", fileD, "proj-concurrent");
     assert.equal(readded.created, true);
     assert.notEqual(readded.photo.id, dup1.photo.id);
+    const duplicate = await importPhoto([], "repeat.jpg", fileD, "proj-concurrent");
+    adoptImports([readded.photo, duplicate.photo]);
+    fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+    await assert.rejects(save({ ...editableProject, library: [readded.photo] }), StorageError);
+    await save(editableProject);
     await discardImports([readded.photo]);
+    const renamed = await importPhoto([], "renamed.jpg", fileD, "proj-concurrent");
+    assert.equal(renamed.created, true);
+    assert.equal(renamed.photo.name, "renamed.jpg");
+    await discardImports([renamed.photo]);
 
     // A staged import needs a finalizer if cancellation races the non-abortable
     // browser decoder. A later retry should acquire a fresh import.
@@ -1133,7 +1157,7 @@ for (const n of [3, 4, 6] as const) {
 Reflect.deleteProperty(globalThis, "document");
 
 // Local files with identical metadata still need independent previews.
-import { scanFolder, source } from "./src/sources.ts";
+import { refreshFolder, scanFolder, source } from "./src/sources.ts";
 import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
 {
   const a = new File(["a"], "same.jpg"),
@@ -1180,6 +1204,24 @@ import { photoQueries, previewOptions, evictFiles } from "./src/thumbnails.ts";
     await assert.rejects(scanFolder(cancelled, interrupted.signal), { name: "AbortError" });
     assert(cancelled.signal.aborted);
     assert.equal(photoQueries.getQueryCache().getAll().length, 0);
+
+    // A native handle can return a File that becomes unreadable between
+    // listing and hashing. Do not lose the old folder or its selections.
+    const originalFolder = await scanFolder(
+      source("Device", { key: "", name: "Album" }, () => [{ key: a.name, name: a.name, file: a }]),
+      new AbortController().signal,
+    );
+    b.arrayBuffer = async () => {
+      throw new DOMException("File moved", "NotReadableError");
+    };
+    const replacement = source("Device", originalFolder.root, () => [
+      { key: b.name, name: b.name, file: b },
+    ]);
+    await assert.rejects(refreshFolder(originalFolder, replacement), /previous listing/);
+    assert(replacement.signal.aborted);
+    assert(!originalFolder.signal.aborted);
+    originalFolder.disconnect();
+    Reflect.deleteProperty(b, "arrayBuffer");
 
     // Reject oversized trees before decoding previews.
     const beforeScan = loads;

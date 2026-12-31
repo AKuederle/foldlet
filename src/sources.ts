@@ -93,17 +93,18 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
         (item) =>
           Effect.gen(function* () {
             if (counts.get(item.name) === 1) item.label = item.name;
-            void photoQueries.prefetchQuery(folderPreviewOptions(item));
             item.hash = yield* Effect.tryPromise(() => imageHash(item.file)).pipe(
               Effect.orElseSucceed(() => undefined),
             );
+            if (!item.hash) unreadable = true;
+            else void photoQueries.prefetchQuery(folderPreviewOptions(item));
           }),
         { concurrency: 2, discard: true },
       ),
       { signal },
     );
     signal.throwIfAborted();
-    return { ...folder, photos, unreadable };
+    return { ...folder, photos: photos.filter((item) => item.hash), unreadable };
   } catch (error) {
     folder.disconnect();
     signal.throwIfAborted();

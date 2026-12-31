@@ -14,6 +14,7 @@ import { ConnectFolder, ConnectedFolder } from "./Folder";
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check } from "lucide-react";
 import {
+  adoptImports,
   discardImports,
   referenceOf,
   importPhoto,
@@ -110,7 +111,10 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
   const uploads = useSyncExternalStore(pending.subscribe, pending.get);
   const [repairs, setRepairs] = useState<Map<string, RepairedPhoto> | null>(null);
   async function load(...args: Parameters<typeof importPhoto>) {
-    const result = await importPhoto(...args);
+    // Direct drops and linked placements also have to finish before a
+    // deletion or project switch can release their staging claims.
+    pending.set(pending.get() + 1);
+    const result = await importPhoto(...args).finally(() => pending.set(pending.get() - 1));
     if (result.repaired) {
       const id = key(result.photo);
       void photoQueries.invalidateQueries({ queryKey: ["photo", id] });
@@ -173,6 +177,7 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
           return { ...p, library: nextLibrary };
         }),
       );
+      adoptImports(pending.filter((item) => !superseded.includes(item)));
       if (superseded.length) await discardImports(superseded);
     };
     try {

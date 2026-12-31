@@ -20,6 +20,14 @@ export function editable(project: WorkspaceProject): project is Project {
 // The synchronous snapshot is the React boundary. Writes are accepted here even
 // when React batches renders or the caller leaves the route immediately.
 function createSession(catalog: WorkspaceProject[]) {
+  // Opening a project is a local preference, not an edit to its document.
+  try {
+    const last = localStorage.getItem("fotoflex.activeProject");
+    const index = catalog.findIndex((project) => project.id === last);
+    if (index > 0) catalog.unshift(...catalog.splice(index, 1));
+  } catch {
+    // When storage is restricted, use the most recently modified document.
+  }
   const state = observable(catalog);
   let active: string | undefined;
   const update: Store = (change) => {
@@ -77,6 +85,11 @@ function createSession(catalog: WorkspaceProject[]) {
             );
       signal.throwIfAborted();
       active = id;
+      try {
+        localStorage.setItem("fotoflex.activeProject", id);
+      } catch {
+        // IndexedDB can still be available without localStorage.
+      }
       setActiveProject(id, record?.rev);
       // Release full-size render surfaces when leaving a project.
       const others = state

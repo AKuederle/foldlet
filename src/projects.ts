@@ -131,6 +131,18 @@ export function drawThumbnailBlob(
   });
 }
 
+// Every importer acquires a claim. Only one survives publication, even when
+// the same file was dropped twice or was also imported by a folder action.
+export function adoptImports(images: PhotoRef[]) {
+  for (const image of images) {
+    const key = image.id && stagedKeyById.get(image.id);
+    const entry = key && stagedByProjectHash.get(key);
+    if (!entry) continue;
+    if (entry.libraryOwned) entry.claims--;
+    else entry.libraryOwned = true;
+  }
+}
+
 // Cancel unpublished temporary imports without disturbing blobs adopted or
 // already committed by another concurrent placement.
 export async function discardImports(images: PhotoRef[]) {
@@ -398,12 +410,7 @@ export function importPhoto(
         if (!result.repaired) return Effect.succeed(result);
         // Only the first accepted repair transfers its lease to the library.
         // Concurrent importers still own their leases until they settle.
-        const key = result.photo.id && stagedKeyById.get(result.photo.id);
-        const entry = key && stagedByProjectHash.get(key);
-        if (entry && result.claimed) {
-          if (entry.libraryOwned) entry.claims--;
-          else entry.libraryOwned = true;
-        }
+        if (result.claimed) adoptImports([result.photo]);
         return Effect.succeed({ ...result, claimed: false });
       },
       (result, exit) =>

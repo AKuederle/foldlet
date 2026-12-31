@@ -26,6 +26,7 @@ import { createPortal, flushSync } from "react-dom";
 import {
   getRouteApi,
   useBlocker,
+  useMatchRoute,
   useParams,
   Navigate,
   useNavigate,
@@ -61,6 +62,7 @@ import {
   photoKey,
   clearPhotos,
   decode,
+  adoptImports,
   discardImports,
   blockedMessage,
   storageBlocked,
@@ -352,6 +354,15 @@ export function App() {
     }
     start(project, [], []);
   }
+  const destination = useMatchRoute()({
+    to: "/p/$projectId",
+    pending: true,
+    fuzzy: true,
+    includeSearch: false,
+  });
+  // Once the blocker has flushed the outgoing project, a lazy destination
+  // can still be loading. Do not accept new edits into that closing session.
+  if (projectId && destination && destination.projectId !== projectId) return <Opening />;
   const current = projects[0];
   if (projectId) {
     if (failure)
@@ -847,6 +858,7 @@ function Editor({
         await discardImports(claimed);
         return;
       }
+      adoptImports(claimed);
       toast.success(
         "Updated " +
           result.length +
@@ -873,6 +885,8 @@ function Editor({
     if (item instanceof File) return uploads.load(p.library, item.name, item, p.id, signal);
     if ("source" in item) {
       const linked = item;
+      signal = signal ? AbortSignal.any([signal, linked.source.signal]) : linked.source.signal;
+      signal.throwIfAborted();
       const saved = projectPhotos(p).find(
         (ref) => photoKey(ref) === linked.savedId || matchesHash(ref, linked.hash),
       );
@@ -920,6 +934,7 @@ function Editor({
         !("source" in item && item.source.signal.aborted) &&
         commitImport(index, assign(face, ids, image))
       ) {
+        if (claimed) adoptImports([image]);
         if ("source" in item) {
           item.savedId = photoKey(image);
           links.refresh();
@@ -1214,6 +1229,7 @@ function Editor({
           save={(updated) => {
             if (draft) {
               if (draft.linked) draft.linked.savedId = photoKey(updated);
+              if (draftImport.current) adoptImports([draftImport.current]);
               draftImport.current = null;
               updateFace(assign(face, targets, updated));
               setSelection(null);

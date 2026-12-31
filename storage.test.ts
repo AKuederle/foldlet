@@ -1,4 +1,5 @@
 import { create, snapshotOf } from "./src/projects.ts";
+import { resolve } from "node:path";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,6 +16,7 @@ declare global {
     __appDbOpens?: number;
     __failQuota?: boolean;
     __quotaFails?: number;
+    resumeFolderRead?: () => void;
   }
 }
 
@@ -242,6 +244,80 @@ try {
     await tabA.goBack();
     await tabA.waitForSelector("#hex");
     assert.equal(new URL(tabA.url()).pathname, "/p/" + first.id);
+    // Opening without editing should survive a fresh visit to the root.
+    await tabA.goto(url);
+    await tabA.waitForSelector("#hex");
+    assert.equal(new URL(tabA.url()).pathname, "/p/" + first.id);
+    await context.close();
+  }
+
+  // Cross-project navigation must close the outgoing drop target even if
+  // loading the lazy Design route takes longer than the save guard.
+  {
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const first = snapshotOf(create("Outgoing", 3));
+    const second = snapshotOf(create("Destination", 3));
+    await page.addInitScript(
+      (projects) => {
+        localStorage.setItem("fotoflex.workspace", JSON.stringify(projects));
+      },
+      [first, second],
+    );
+    const chunk = /p\._projectId\.index-.*\.js$/;
+    const release = Promise.withResolvers<void>();
+    await page.route(chunk, async (route) => {
+      await release.promise;
+      await route.continue();
+    });
+    await page.goto(new URL("/p/" + first.id + "/preview", url).href);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Connect folder").click();
+    await page.locator(".folderChoice input[webkitdirectory]").setInputFiles(resolve("public"));
+    await page.locator(".folderBrowser").waitFor();
+    await button("Project photos").click();
+    await page.getByRole("tab", { name: "Linked folders" }).click();
+    await button("Select Peak.jpg").click();
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        if (this.name === "Peak.jpg") {
+          File.prototype.arrayBuffer = read;
+          await new Promise<void>((resume) => (window.resumeFolderRead = resume));
+        }
+        return read.call(this);
+      };
+    });
+    await button("Add to project (1)").click();
+    await page.waitForFunction(() => window.resumeFolderRead);
+    await page.locator('dialog [title="Close"]').click();
+    const switchProject = async () => {
+      await page.click(".project");
+      await page.locator(".projectChoice").filter({ hasText: "Destination" }).click();
+    };
+    await switchProject();
+    await page.getByText(/Wait for photo imports/).waitFor();
+    assert.equal(new URL(page.url()).pathname, "/p/" + first.id + "/preview");
+    await page.evaluate(() => window.resumeFolderRead!());
+    await waitForWorkspace(
+      page,
+      (rows) => rows.find((p) => p.id === first.id)?.library.length === 1,
+    );
+    const requested = page.waitForRequest(chunk);
+    await switchProject();
+    try {
+      await requested;
+      await page.locator(".library").waitFor({ state: "detached", timeout: 1500 });
+    } finally {
+      release.resolve();
+    }
+    await page.waitForSelector("#hex");
+    assert.equal(await page.locator(".project").innerText(), "Destination");
+    assert.equal(await page.locator(".folderBrowser").count(), 0);
+    const stored = await rawWorkspace(page);
+    assert.deepEqual(stored.find((p) => p.id === second.id)?.library, []);
+    assert.doesNotMatch(JSON.stringify(stored), /public\//);
     await context.close();
   }
 
