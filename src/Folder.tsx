@@ -1,30 +1,33 @@
 import type { Connect, Source, PhotoFolder } from "./sources";
-import { useEffect, useRef, useState } from "react";
+import { observable } from "./observable";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FolderOpen, HardDrive, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { deviceFolder, pickDirectory, scanFolder } from "./sources";
 
 export function useFolders() {
-  const [folders, setFolders] = useState<PhotoFolder[]>([]);
+  // A refresh may finish while another project is decoding. Even an older
+  // navigation callback must disconnect the latest replacement source.
+  const [registry] = useState(() => observable<PhotoFolder[]>([]));
+  const folders = useSyncExternalStore(registry.subscribe, registry.get);
   const connect: Connect = (next, previous) => {
-    if (previous?.signal.aborted) {
+    const current = registry.get();
+    if (previous && !current.includes(previous)) {
       next?.disconnect();
       return;
     }
     previous?.disconnect();
-    setFolders((current) =>
-      previous
-        ? current.flatMap((folder) => (folder === previous ? (next ? [next] : []) : [folder]))
-        : next
-          ? [...current, next]
-          : current,
-    );
+    if (previous) {
+      registry.set(
+        current.flatMap((folder) => (folder === previous ? (next ? [next] : []) : [folder])),
+      );
+    } else if (next) registry.set([...current, next]);
   };
   function reset(next: PhotoFolder[] = []) {
-    folders.forEach((folder) => folder.disconnect());
-    setFolders(next);
+    registry.get().forEach((folder) => folder.disconnect());
+    registry.set(next);
   }
-  return { folders, connect, reset, refresh: () => setFolders((current) => current.slice()) };
+  return { folders, connect, reset, refresh: () => registry.set(registry.get().slice()) };
 }
 
 export function ConnectFolder({

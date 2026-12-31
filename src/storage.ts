@@ -180,6 +180,8 @@ class ProjectWriter {
         const job = (this.current = this.jobs.shift()!);
         const snapshot = job.kind === "retry" ? this.dirty : job.snapshot;
         if (!snapshot) {
+          if (!this.jobs.length && this.state.status === "saving")
+            this.setState({ status: "saved" });
           job.done.resolve();
           continue;
         }

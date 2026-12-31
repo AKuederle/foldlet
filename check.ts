@@ -651,6 +651,7 @@ function createFakeIndexedDB() {
   const explicit = save({ ...editableProject, name: "Explicit save B" });
   const queuedRetry = retrySave();
   await Promise.all([explicit, queuedRetry]);
+  assert.equal(saveState.get().status, "saved");
   assert.equal((await initial())[0].name, "Explicit save B");
 
   fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));

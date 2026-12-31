@@ -248,6 +248,16 @@ try {
     await tabA.goto(url);
     await tabA.waitForSelector("#hex");
     assert.equal(new URL(tabA.url()).pathname, "/p/" + first.id);
+
+    // A newer revision notification must survive activation with an older read.
+    await tabB.evaluate((id) => {
+      const channel = new BroadcastChannel("fotoflex.workspace");
+      channel.postMessage({ type: "saved", id, rev: 99, tabId: "other" });
+      channel.close();
+    }, second.id);
+    await tabA.click(".project");
+    await tabA.locator(".projectChoice").filter({ hasText: "Second" }).click();
+    await tabA.getByText(/Another tab changed/).waitFor({ timeout: 4000 });
     await context.close();
   }
 
@@ -291,6 +301,8 @@ try {
     });
     await button("Add to project (1)").click();
     await page.waitForFunction(() => window.resumeFolderRead);
+    const canLeave = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    assert.equal(await page.evaluate(canLeave), false);
     await page.locator('dialog [title="Close"]').click();
     const switchProject = async () => {
       await page.click(".project");
@@ -304,11 +316,12 @@ try {
       page,
       (rows) => rows.find((p) => p.id === first.id)?.library.length === 1,
     );
+    await page.waitForFunction(canLeave);
     const requested = page.waitForRequest(chunk);
     await switchProject();
     try {
       await requested;
-      await page.locator(".library").waitFor({ state: "detached", timeout: 1500 });
+      await page.locator("main[inert] .library").waitFor({ timeout: 1500 });
     } finally {
       release.resolve();
     }

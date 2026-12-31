@@ -108,7 +108,8 @@ function LocalPhotoPreview({ item }: { item: Local }) {
 
 export function usePhotoUpload(project: WorkspaceProject | undefined, store: Store) {
   const [pending] = useState(() => observable(0));
-  const uploads = useSyncExternalStore(pending.subscribe, pending.get);
+  const isBusy = () => pending.get() > 0;
+  const busy = useSyncExternalStore(pending.subscribe, isBusy);
   const [repairs, setRepairs] = useState<Map<string, RepairedPhoto> | null>(null);
   async function load(...args: Parameters<typeof importPhoto>) {
     // Direct drops and linked placements also have to finish before a
@@ -241,8 +242,8 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
   }
 
   return {
-    busy: uploads > 0,
-    isBusy: () => pending.get() > 0,
+    busy,
+    isBusy,
     upload,
     add,
     load,

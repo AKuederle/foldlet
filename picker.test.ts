@@ -87,7 +87,25 @@ try {
   await button("Options for Mountains").click();
   const replacement = page.waitForEvent("filechooser");
   await menu("Refresh folder").click();
+  // Hold a refresh between listing and hashing. An import from the old
+  // selection would be cancelled when the refreshed source replaces it.
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    const paused = new Promise<void>((resume) =>
+      window.addEventListener("resume-refresh", () => resume(), { once: true }),
+    );
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === "Mountains.jpg") {
+        File.prototype.arrayBuffer = read;
+        await paused;
+      }
+      return read.call(this);
+    };
+  });
   await (await replacement).setFiles(join(tmp, "Mountains"));
+  await page.getByText("Refreshing…").waitFor();
+  assert(await button("Add to project (1)").isDisabled());
+  await page.evaluate(() => window.dispatchEvent(new Event("resume-refresh")));
   await button("Add to project (0)").waitFor();
   assert.equal(await added.count(), 0);
   assert.equal(await button("Select same.jpg").count(), 2);

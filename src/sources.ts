@@ -112,9 +112,16 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
   }
 }
 
-export async function refreshFolder(folder: PhotoFolder, replacement?: Source) {
+export async function refreshFolder(
+  folder: PhotoFolder,
+  replacement?: Source,
+  owner?: AbortSignal,
+) {
   const { label, root, list, signal } = folder;
-  const refreshed = await scanFolder(replacement ?? source(label, root, list), signal);
+  const refreshed = await scanFolder(
+    replacement ?? source(label, root, list),
+    owner ? AbortSignal.any([signal, owner]) : signal,
+  );
   if (refreshed.unreadable) {
     refreshed.disconnect();
     throw Error("Some files could not be read. The previous listing is still available.");

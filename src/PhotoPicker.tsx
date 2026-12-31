@@ -178,15 +178,27 @@ function PhotoGrid({
 
 type LinkedProps = Pick<PickerProps, "tile" | "connect"> & {
   folder: PhotoFolder;
+  setRefreshing: (busy: boolean) => void;
   busy: boolean;
   saved: (item: Listed) => PhotoRef | undefined;
   selected: ReturnType<typeof useSelection<Listed>>;
   grid: (items: Entry[]) => React.ReactNode;
 };
-function FolderGroup({ tile, connect, folder, busy, saved, selected, grid }: LinkedProps) {
+function FolderGroup({
+  tile,
+  connect,
+  folder,
+  busy,
+  saved,
+  selected,
+  grid,
+  setRefreshing,
+}: LinkedProps) {
   const [expanded, expand] = useState(true);
   const [menu, showMenu] = useState(false);
   const [loading, setLoading] = useState(false);
+  const refreshTask = useRef<AbortController>(null);
+  useEffect(() => () => refreshTask.current?.abort(), []);
   const [error, setError] = useState("");
   const directory = useRef<HTMLInputElement>(null);
   const events = useLongPress();
@@ -195,16 +207,21 @@ function FolderGroup({ tile, connect, folder, busy, saved, selected, grid }: Lin
   const manual = !folder.root.handle;
   async function refresh(files?: FileList | null) {
     setError("");
+    const task = new AbortController();
+    refreshTask.current = task;
+    setRefreshing(true);
     setLoading(true);
     try {
       const replacement = files ? deviceFolder(files) : undefined;
       if (replacement && replacement.root.name !== folder.root.name)
         throw Error("Choose the same folder to refresh it.");
-      const next = await refreshFolder(folder, replacement);
-      connect(next, folder);
+      const next = await refreshFolder(folder, replacement, task.signal);
+      if (task.signal.aborted) next.disconnect();
+      else connect(next, folder);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      setRefreshing(false);
       setLoading(false);
     }
   }
@@ -315,7 +332,8 @@ export function PhotoPicker({
   const item = items.find((t) => key(t) === selected);
   const projectSelection = useSelection<string>(),
     linkedSelection = useSelection<Listed>();
-  const busy = uploads.busy || deleting;
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = uploads.busy || deleting || refreshing;
   const byPhoto = useMemo(() => {
     const map = new Map<string, number[]>();
     project.faces.forEach((face, index) => {
@@ -627,7 +645,7 @@ export function PhotoPicker({
                 <FolderGroup
                   key={folder.id}
                   connect={updateFolder}
-                  {...{ folder, busy, saved, tile, grid }}
+                  {...{ folder, busy, saved, tile, grid, setRefreshing }}
                   selected={linkedSelection}
                 />
               ))}
@@ -643,7 +661,7 @@ export function PhotoPicker({
                 }}
               >
                 <ImagePlus />
-                {busy ? "Adding…" : "Add to project (" + imports.length + ")"}
+                {uploads.busy ? "Adding…" : "Add to project (" + imports.length + ")"}
               </button>
             </div>
           )}

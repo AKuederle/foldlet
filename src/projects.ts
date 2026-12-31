@@ -379,17 +379,21 @@ export function matchesHash(item: PhotoRef, hash: string | undefined) {
 // IDs are private storage keys owned by
 // one project, so deleting a duplicate cannot remove another project's file.
 export function importPhoto(
-  library: PhotoRef[],
+  library: PhotoRef[] | (() => PhotoRef[]),
   name: string,
   file: Blob,
   projectId: string,
   signal?: AbortSignal,
 ) {
+  // Another drop can commit while this one is reading or converting its file.
+  const currentLibrary = () => (typeof library === "function" ? library() : library);
   const acquire = Effect.gen(function* () {
     const importer = yield* ImageImporter;
     const { sourceHash, prepare } = yield* importer.capture(file);
     const existingMatch = sourceHash
-      ? library.find((item) => matchesHash(item, sourceHash) && !(item.id && isStaged(item.id)))
+      ? currentLibrary().find(
+          (item) => matchesHash(item, sourceHash) && !(item.id && isStaged(item.id)),
+        )
       : undefined;
     if (existingMatch) {
       const existing = yield* Effect.tryPromise(() => decode({ ...reset, ...existingMatch })).pipe(
@@ -403,7 +407,7 @@ export function importPhoto(
     // The scope owns one lease until the caller accepts the prepared photo.
     return yield* Effect.acquireUseRelease(
       Effect.tryPromise(() =>
-        stageImport(library, name, projectId, blob, hash, sourceHash, existingMatch),
+        stageImport(currentLibrary(), name, projectId, blob, hash, sourceHash, existingMatch),
       ),
       (result) => {
         if (signal?.aborted) return Effect.interrupt;

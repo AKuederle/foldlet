@@ -284,7 +284,7 @@ export function App() {
     starting.current = null;
   }
   useBlocker({
-    enableBeforeUnload: () => saveState.get().status !== "saved",
+    enableBeforeUnload: () => uploads.isBusy() || saveState.get().status !== "saved",
     shouldBlockFn: async ({ current, next }) => {
       if (
         !("projectId" in current.params) ||
@@ -361,8 +361,8 @@ export function App() {
     includeSearch: false,
   });
   // Once the blocker has flushed the outgoing project, a lazy destination
-  // can still be loading. Do not accept new edits into that closing session.
-  if (projectId && destination && destination.projectId !== projectId) return <Opening />;
+  // can still be loading. Keep undo history if the user cancels the switch.
+  const leaving = !!destination && destination.projectId !== projectId;
   const current = projects[0];
   if (projectId) {
     if (failure)
@@ -375,6 +375,7 @@ export function App() {
     return (
       <Editor
         key={projectId}
+        leaving={leaving}
         p={current}
         {...{ projects, store, links, uploads, start, restore }}
       />
@@ -406,6 +407,7 @@ export function App() {
   return <Navigate to="/p/$projectId" params={{ projectId: current.id }} replace />;
 }
 function Editor({
+  leaving,
   p,
   projects,
   store,
@@ -414,6 +416,7 @@ function Editor({
   start,
   restore,
 }: {
+  leaving: boolean;
   p: Project;
   projects: WorkspaceProject[];
   store: Store;
@@ -530,7 +533,7 @@ function Editor({
   const { forget, recover, record, undo, redo, canUndo, canRedo, undoToast } = useHistory(
     p,
     change,
-    !printing && !activeModal,
+    !leaving && !printing && !activeModal,
     (restored) => {
       setSelection(null);
       const row = document.activeElement?.closest("#rows .row");
@@ -831,7 +834,7 @@ function Editor({
       try {
         for (const file of list.slice(0, limit)) {
           const imported = await uploads.load(
-            [...p.library, ...created],
+            () => [...latest.current.p.library, ...created],
             file.name,
             file,
             p.id,
@@ -941,13 +944,11 @@ function Editor({
         }
         if (view === "/p/$projectId/preview" && latest.current.view === view) showDesign();
       } else if (claimed) await discardImports([image]);
-    } catch (error) {
+    } catch {
       if (lifetime.signal.aborted) return;
       if ("source" in item) {
         if (!item.source.signal.aborted)
-          toast.error(
-            "Could not place photo. " + (error instanceof Error ? error.message : String(error)),
-          );
+          toast.error("Could not read this photo. Refresh or reconnect the folder and try again.");
         return;
       }
       toast.error("Could not place this photo. Try another image.");
@@ -1037,7 +1038,7 @@ function Editor({
   const editing = draft?.photo ?? (f.empty ? undefined : f);
   return (
     <>
-      <header>
+      <header inert={leaving}>
         <Brand />
         <button className="project" onClick={() => show("Projects")}>
           <Folder />
@@ -1065,6 +1066,7 @@ function Editor({
         </button>
       </header>
       <main
+        inert={leaving}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();

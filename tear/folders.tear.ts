@@ -48,6 +48,7 @@ async function observe(page: Page) {
   const photos = page.locator(".linkedGroup .projectGrid button");
   const project = page.locator(".libraryScroll > .libraryGrid button");
   return {
+    errors: await page.locator(".linkedGroup [role=alert]").allTextContents(),
     entries: await photos.evaluateAll((items) => items.map((item) => item.ariaLabel).sort()),
     selected: await photos.evaluateAll((items) =>
       items
@@ -155,6 +156,7 @@ export default test<Action, State, { browser: typeof browser }>({
     if (state.linked && state.coast) photos.push("Coast");
     const label = (photo: Photo) =>
       (state.saved.includes(photo) ? "Added " : "Select ") + filename(photo);
+    expect(browser.errors, "folder-read-errors").toEqual([]);
     expect(browser.entries, "linked-photos").toEqual(photos.map(label).sort());
     expect(browser.selected, "selected-photos").toEqual(state.selected.map(label).sort());
     expect(browser.add, "import-count").toEqual(
