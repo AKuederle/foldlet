@@ -111,6 +111,25 @@ export function assign(face: Face, indices: number[], photo: Tile): Face {
   }
   return { ...face, tiles, selected: indices[0] };
 }
+// Rotate the crop about the face centre, accounting for each tile's local origin.
+// The bottom wedge (index 3) has its centre corner pointing straight up.
+export const centerUpTile = 3;
+export function orientCrop(photo: Photo, from: number, to: number): Photo {
+  if (from === to) return photo;
+  const a = centerOf(from),
+    b = centerOf(to);
+  const angle = ((to - from) * Math.PI) / 3;
+  const c = Math.cos(angle),
+    s = Math.sin(angle);
+  const { x, y } = crop(photo, from);
+  return {
+    ...photo,
+    r: photo.r + (photo.flip * (to - from) * 2) / 3,
+    x: (x + a.x) * c - (y + a.y) * s - b.x,
+    y: (x + a.x) * s + (y + a.y) * c - b.y,
+  };
+}
+
 export function transfer(t: Photo, from: number, to: number): Photo;
 export function transfer(t: Tile, from: number, to: number): Tile;
 export function transfer(t: Tile, from: number, to: number): Tile {

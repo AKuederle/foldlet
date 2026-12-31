@@ -1145,6 +1145,7 @@ function Editor({
       {modal === "photo" && editing && (
         <PhotoEditor
           dialog={photoDialog}
+          existing={!draft}
           photo={editing}
           grouping={draft?.grouping}
           tile={draft ? (targets.length > 1 ? targets : targets[0]) : region}

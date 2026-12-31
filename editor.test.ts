@@ -310,6 +310,41 @@ try {
     db.close();
     return stores.every((keys) => keys.length === 1 && keys[0] === id);
   }, control.id);
+  // The guide turns independently of the photo and is remembered across reloads.
+  await gallery.locator('dialog [title="Close"]').click();
+  await gallery.addInitScript(() => {
+    const proto = CanvasRenderingContext2D.prototype;
+    const arc = proto.arc;
+    proto.arc = function (...args) {
+      if (this.canvas.id === "detailPhoto") this.canvas.dataset.corner = String(args[1]);
+      return arc.apply(this, args);
+    };
+    const draw = proto.drawImage;
+    proto.drawImage = new Proxy(draw, {
+      apply(fn, ctx, args) {
+        if (ctx.canvas.id === "detailPhoto")
+          ctx.canvas.dataset.transform = ctx.getTransform().toFloat32Array().toString();
+        return Reflect.apply(fn, ctx, args);
+      },
+    });
+  });
+  await gallery.reload();
+  await gallery.locator(".row button:first-of-type").nth(1).click();
+  await button("Edit photo").click();
+  const detail = gallery.locator("#detailPhoto");
+  const matrix = await detail.getAttribute("data-transform");
+  assert(matrix && Number(await detail.getAttribute("data-corner")) > 0);
+  await button("Center up").tap();
+  assert(Number(await detail.getAttribute("data-corner")) < 0);
+  assert.equal(await detail.getAttribute("data-transform"), matrix);
+  await button("Done").click();
+  await gallery.waitForSelector("#detailPhoto", { state: "detached" });
+  await savedProjects(gallery);
+  await gallery.reload();
+  await button("Edit photo").click();
+  assert.equal(await button("Center up").getAttribute("aria-pressed"), "true");
+  assert.equal(await detail.getAttribute("data-transform"), matrix);
+  await button("Cancel").click();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
