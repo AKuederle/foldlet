@@ -389,15 +389,19 @@ export async function importPhoto(
     }
     const existing = pruneStagedIndex(projectHashKey);
     if (existing) {
-      const decoded = await decode({ ...reset, ...existing.ref });
-      const current = pruneStagedIndex(projectHashKey);
-      if (current === existing) existing.claims++;
-      return {
-        photo: decoded,
-        created: false,
-        repaired: false,
-        claimed: current === existing,
-      };
+      existing.claims++;
+      try {
+        const decoded = await decode({ ...reset, ...existing.ref });
+        return {
+          photo: decoded,
+          created: false,
+          repaired: false,
+          claimed: true,
+        };
+      } catch (error) {
+        await discardImports([existing.ref]).catch(() => {});
+        throw error;
+      }
     }
   }
 

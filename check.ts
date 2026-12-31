@@ -603,7 +603,7 @@ function createFakeIndexedDB() {
   assert.equal((await initial())[0].name, "Unsaved edit");
 
   // A retry queued behind an in-flight explicit save must not overwrite the explicit save
-  // if that explicit save succeeds.
+  // if that explicit save succeeds; a later autosave C after retry + save(B) must still win.
   fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
   autosave([{ ...editableProject, name: "Failed autosave A" }]);
   await flushPendingSave();
@@ -612,13 +612,23 @@ function createFakeIndexedDB() {
   await Promise.all([explicit, queuedRetry]);
   assert.equal((await initial())[0].name, "Explicit save B");
 
+  fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+  autosave([{ ...editableProject, name: "Failed autosave A2" }]);
+  await flushPendingSave();
+  const retryFirst = retrySave();
+  const explicitSecond = save([{ ...editableProject, name: "Explicit save B2" }]);
+  autosave([{ ...editableProject, name: "Latest autosave C2" }]);
+  await Promise.all([retryFirst, explicitSecond]);
+  await flushPendingSave();
+  assert.equal((await initial())[0].name, "Latest autosave C2");
+
   // Malformed workspace records must reject instead of opening as empty.
   const validSnapshot = fake.stores.get("workspace")!.get("current");
   fake.stores.get("workspace")!.set("current", { projects: expected });
   await assert.rejects(initial, /corrupted/);
   assert.deepEqual(fake.stores.get("workspace")!.get("current"), { projects: expected });
   fake.stores.get("workspace")!.set("current", validSnapshot);
-  assert.equal((await initial())[0].name, "Explicit save B");
+  assert.equal((await initial())[0].name, "Latest autosave C2");
 
   // Legacy localStorage migration: invalid or newer snapshots are rejected untouched;
   // valid legacy snapshots migrate once into IDB and remove the localStorage key.
