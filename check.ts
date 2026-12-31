@@ -808,7 +808,12 @@ function createFakeIndexedDB() {
     const repaired = await importPhoto([missing], "lost.jpg", cancelling, "proj-concurrent");
     assert.equal(repaired.repaired, true);
     assert.equal(repaired.photo.id, missing.id);
+    await importPhoto([missing], "lost.jpg", cancelling, "proj-concurrent");
     await discardImports([repaired.photo]);
+    const fresh = await importPhoto([], "lost.jpg", cancelling, "proj-concurrent");
+    assert.equal(fresh.created, true);
+    assert.notEqual(fresh.photo.id, missing.id);
+    await discardImports([fresh.photo]);
   } finally {
     if (origImage)
       Object.defineProperty(globalThis, "Image", { configurable: true, value: origImage });

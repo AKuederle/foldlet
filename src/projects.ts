@@ -69,7 +69,10 @@ export function convertIfHeic(
 
 // Coordinate overlapping imports of identical bytes within one project so
 // concurrent folder/desktop actions consolidate onto a single staged ID.
-const stagedByProjectHash = new Map<string, { ref: PhotoRef; claims: number; repaired: boolean }>();
+const stagedByProjectHash = new Map<
+  string,
+  { ref: PhotoRef; claims: number; repaired: boolean; libraryOwned: boolean }
+>();
 const stagedKeyById = new Map<string, string>();
 const inFlightImports = new Map<
   string,
@@ -392,9 +395,16 @@ export function importPhoto(
       ),
       (result) => {
         if (signal?.aborted) return Effect.interrupt;
-        // A successful repair belongs to the existing library entry, not the
-        // picker draft. Keep its temporary lease until the writer commits.
-        return Effect.succeed(result.repaired ? { ...result, claimed: false } : result);
+        if (!result.repaired) return Effect.succeed(result);
+        // Only the first accepted repair transfers its lease to the library.
+        // Concurrent importers still own their leases until they settle.
+        const key = result.photo.id && stagedKeyById.get(result.photo.id);
+        const entry = key && stagedByProjectHash.get(key);
+        if (entry && result.claimed) {
+          if (entry.libraryOwned) entry.claims--;
+          else entry.libraryOwned = true;
+        }
+        return Effect.succeed({ ...result, claimed: false });
       },
       (result, exit) =>
         Exit.isFailure(exit) && result.claimed
@@ -474,6 +484,7 @@ async function stageImport(
         ref: referenceOf(item),
         claims: 1,
         repaired: !!match,
+        libraryOwned: false,
       });
       stagedKeyById.set(item.id, projectHashKey);
     }
