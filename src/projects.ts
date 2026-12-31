@@ -1,13 +1,17 @@
 import {
   six,
   workspaceSchema,
+  storedProject,
   samples,
   type PhotoRef,
-  type Placement,
+  type TileCrop,
   type Project,
   type Photo,
   type Tile,
+  type StoredProject,
+  schemaVersion,
   type SavedProject,
+  referenceOf,
   type SavedTile,
   type WorkspaceProject,
   type Face,
@@ -16,6 +20,7 @@ import {
 } from "./domain.ts";
 import { defaultDiameter, defaultFormat, formats } from "./print.ts";
 import { createAtom } from "@tanstack/react-store";
+import { serializeFace } from "./placements.ts";
 import { blankFace, sampleFace } from "./triangles.ts";
 
 const projectKey = "fotoflex.workspace";
@@ -151,7 +156,7 @@ export function example() {
     library: samples,
     faces: [
       sampleFace([photos[0], 6]),
-      sampleFace(...photos.map((photo): [Placement, number] => [photo, 1])),
+      sampleFace(...photos.map((photo): [TileCrop, number] => [photo, 1])),
       sampleFace([photos[2], 3], [photos[1], 2], [photos[4], 1]),
       sampleFace([photos[3], 2], [photos[5], 2], [photos[0], 2]),
     ],
@@ -175,39 +180,38 @@ export async function decode<T extends PhotoRef>(data: T, file?: Blob) {
   }
   return { ...data, img };
 }
-// A hash link may open a second tab. Never write an older snapshot over
+// Never write an older snapshot over
 // edits another tab has saved since this one read the workspace.
 export class WorkspaceConflict extends Error {}
 let snapshot: string | null;
+// Delete redundant blobs only after the remapped document is durable.
+const redundant = new Map<string, PhotoRef>();
 export function initial() {
   snapshot = localStorage.getItem(projectKey);
-  const projects: SavedProject[] = workspaceSchema.parse(JSON.parse(snapshot ?? "[]"));
+  const raw = JSON.parse(snapshot ?? "[]");
+  if (Array.isArray(raw) && raw.some((p) => p?.schemaVersion > schemaVersion))
+    throw Error(
+      "This workspace needs a newer version of fotoflex. Your projects have not been changed.",
+    );
+  const projects = workspaceSchema.parse(raw);
   if (projects.some((p) => p.format >= formats.length)) throw Error("Invalid print format");
-  return projects;
+  return projects.map(({ id, name, n, library }, i) => ({
+    id,
+    name,
+    n,
+    library,
+    stored: raw[i] as StoredProject,
+  }));
 }
 // A second tab compares snapshots byte-for-byte. Emit fields in the same order
 // whether a project came from storage, an archive or an in-memory edit.
-export function referenceOf(item: PhotoRef): PhotoRef {
-  return item.id !== undefined ? { name: item.name, id: item.id } : { name: item.name };
-}
-function savedTile(tile: Tile | SavedTile): SavedTile {
-  const placed = tile.empty ? ("unavailable" in tile ? tile.unavailable : undefined) : tile;
-  if (!placed) return { empty: true };
-  const { zoom, x, y, r, flip, group } = placed;
-  return { ...referenceOf(placed), zoom, x, y, r, flip, group };
-}
-function snapshotOf({
-  id,
-  name,
-  n,
-  index,
-  format,
-  diameter,
-  printStyle,
-  library,
-  faces,
-}: WorkspaceProject): SavedProject {
+
+export { referenceOf };
+export function snapshotOf(project: WorkspaceProject): StoredProject {
+  if ("stored" in project) return project.stored;
+  const { id, name, n, index, format, diameter, printStyle, library, faces } = project;
   return {
+    schemaVersion,
     id,
     name,
     n,
@@ -216,11 +220,14 @@ function snapshotOf({
     diameter,
     printStyle,
     library: library.map(referenceOf),
-    faces: faces.map(({ selected, tiles }) => ({ selected, tiles: six(tiles.map(savedTile)) })),
+    faces: faces.map(serializeFace),
   };
 }
-export function save(projects: WorkspaceProject[], signal?: AbortSignal) {
-  const next = JSON.stringify(projects.map(snapshotOf));
+export async function save(projects: WorkspaceProject[], signal?: AbortSignal) {
+  const snapshots = projects.map(snapshotOf);
+  // A conversion must be readable before it replaces any existing data.
+  if (snapshots[0]) storedProject.parse(snapshots[0]);
+  const next = JSON.stringify(snapshots);
   return navigator.locks.request(projectKey, async () => {
     signal?.throwIfAborted();
     const current = localStorage.getItem(projectKey);
@@ -256,6 +263,15 @@ export function save(projects: WorkspaceProject[], signal?: AbortSignal) {
       throw error;
     }
     snapshot = next;
+    const unused = [...redundant.values()].filter((item) => !next.includes(item.id!));
+    if (unused.length) {
+      await discardImports(unused).then(
+        () => {
+          for (const item of unused) redundant.delete(item.id!);
+        },
+        () => {},
+      );
+    }
     for (const [id] of imports) {
       pendingPhotos.delete(id);
       pendingThumbnails.delete(id);
@@ -290,10 +306,10 @@ async function photosBatch(ids: string[]): Promise<Map<string, Blob>> {
 // A single project can use the same photo across many groups.
 export async function restoreFaces(
   faces: Face<SavedTile>[],
-  onError: (tile: Placement) => void,
+  onError: (tile: TileCrop) => void,
 ): Promise<Face[]> {
   const images = new Map<string, HTMLImageElement | null>();
-  const local: [string, Placement][] = [];
+  const local: [string, TileCrop][] = [];
   const staticTasks = [];
   for (const face of faces) {
     for (const tile of face.tiles) {
@@ -322,7 +338,7 @@ export async function restoreFaces(
       for (const [, tile] of local) onError(tile);
       local.length = 0;
     }
-    async function restorePhoto([key, tile]: [string, Placement]) {
+    async function restorePhoto([key, tile]: [string, TileCrop]) {
       const blob = blobs.get(key);
       if (!blob) {
         onError(tile);
@@ -380,4 +396,114 @@ export function clearPhotos(faces: Face[], keys: ReadonlySet<string>): Face[] {
       }),
     ),
   }));
+}
+
+export async function checksum(bytes: Uint8Array<ArrayBuffer>) {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function imageHash(blob: Blob) {
+  return checksum(new Uint8Array(await blob.arrayBuffer()));
+}
+
+// The hash identifies file content. IDs are private storage keys owned by
+// one project, so deleting a duplicate cannot remove another project's file.
+export async function importPhoto(library: PhotoRef[], name: string, file: Blob) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const hash = await checksum(bytes);
+  const match = library.find((item) => item.hash === hash);
+  if (match) {
+    const existing = await decode({ ...reset, ...match }).catch(() => null);
+    if (existing) return { photo: existing, created: false, repaired: false };
+    if (!match.id) throw Error("Sample unavailable");
+  }
+  // Persist the exact bytes hashed above. A device File can change on disk.
+  const item = match ?? { id: crypto.randomUUID(), name, hash };
+  const image = await decode({ ...reset, ...item }, new Blob([bytes], { type: file.type }));
+  return { photo: image, created: !match, repaired: !!match };
+}
+
+async function storedHash(id: string) {
+  try {
+    const blob = await photo(id);
+    return blob && (await imageHash(blob));
+  } catch {
+    return undefined;
+  }
+}
+
+export function missingKeys(project: Project) {
+  return new Set(
+    project.faces.flatMap((f) =>
+      f.tiles.flatMap((t) => (t.unavailable ? [photoKey(t.unavailable)] : [])),
+    ),
+  );
+}
+export function recoverFaces(faces: Face[], images: Map<string, HTMLImageElement>) {
+  return faces.map((face) => {
+    if (!face.tiles.some((t) => t.unavailable && images.has(photoKey(t.unavailable)))) return face;
+    return {
+      ...face,
+      tiles: six(
+        face.tiles.map((t) => {
+          if (!t.unavailable) return t;
+          const img = images.get(photoKey(t.unavailable));
+          return img ? { ...t.unavailable, img } : t;
+        }),
+      ),
+    };
+  });
+}
+export async function restoreProject(
+  project: SavedProject,
+  onError: (tile: TileCrop) => void,
+): Promise<Project> {
+  const library: PhotoRef[] = [];
+  const unique = new Map<string, PhotoRef>();
+  const refs = new Map<string, PhotoRef>();
+  for (const entry of [
+    ...project.library,
+    ...project.faces.flatMap((f) => f.tiles).filter((t) => !t.empty),
+  ]) {
+    if (refs.has(photoKey(entry))) continue;
+    const ref = referenceOf(entry);
+    if (ref.id && !ref.hash) {
+      ref.hash = await storedHash(ref.id);
+    }
+    if (ref.hash) {
+      const match = unique.get(ref.hash);
+      // A cached digest can outlive the IndexedDB original. Never retire
+      // another copy in favour of a missing or unreadable file.
+      if (!match) unique.set(ref.hash, ref);
+      else if (match.id) {
+        const digest = await storedHash(match.id);
+        if (digest !== ref.hash) {
+          if (!ref.id || (await storedHash(ref.id)) === ref.hash) unique.set(ref.hash, ref);
+          else unique.delete(ref.hash);
+        }
+      }
+    }
+    refs.set(photoKey(entry), ref);
+  }
+  for (const [key, ref] of refs) {
+    const canonical = ref.hash && unique.get(ref.hash);
+    if (!canonical || canonical === ref) library.push(ref);
+    else {
+      refs.set(key, canonical);
+      if (ref.id) redundant.set(ref.id, ref);
+    }
+  }
+  const normalized = project.faces.map((face) => ({
+    ...face,
+    tiles: six(
+      face.tiles.map((t): SavedTile => {
+        if (t.empty) return t;
+        const { name, id, hash, ...crop } = t;
+        return { ...crop, ...refs.get(photoKey(t))! };
+      }),
+    ),
+  }));
+  const { loading, ...fields } = project;
+  return { ...fields, library, faces: await restoreFaces(normalized, onError) };
 }

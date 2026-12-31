@@ -1,3 +1,4 @@
+import { serializeFace, projectFace } from "./placements";
 import { z } from "zod";
 import {
   six,
@@ -8,13 +9,15 @@ import {
   printDiameter,
   printStyle,
   type Project,
-  type Placement,
+  schemaVersion,
+  placementSchema,
+  distinctTriangles,
   type Tile,
   type PhotoRef,
   type Restore,
 } from "./domain";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { decode, discardImports, photo, photoKey, projectPhotos } from "./projects";
+import { checksum, decode, discardImports, photo, photoKey, projectPhotos } from "./projects";
 import { draw } from "./render";
 import { formats } from "./print";
 
@@ -28,11 +31,6 @@ function check(condition: unknown): asserts condition {
 function sizeCheck(size: number) {
   if (size > maxBytes) throw Error("This project exceeds the 256 MiB backup limit.");
 }
-async function checksum(bytes: Uint8Array<ArrayBuffer>) {
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
 const mime = z.string().regex(/^(?:image\/[a-z0-9.+-]+)?$/i);
 const archiveTile = cropSchema.extend({ photo: z.int().nonnegative(), group: groupId });
 // Reject oversized arrays before Zod walks their elements and collects issues.
@@ -55,6 +53,21 @@ const archiveSchema = z.object({
     z.object({ name: z.string().min(1).max(1024), type: mime, hash: z.string() }),
     maxPhotos,
   ),
+});
+const currentArchive = archiveSchema.extend({
+  schemaVersion: z.literal(schemaVersion),
+  faces: limited(
+    z.object({
+      selected: wedge,
+      placements: limited(placementSchema.extend({ photo: z.int().nonnegative() }), 6).refine(
+        distinctTriangles,
+      ),
+    }),
+    1000,
+  ),
+});
+const oldArchive = archiveSchema.extend({
+  schemaVersion: z.literal(1).optional(),
   faces: limited(
     z.object({
       selected: wedge,
@@ -110,7 +123,8 @@ export async function makeBackup(project: Project, signal: AbortSignal) {
   check(preview);
   files["preview.png"] = new Uint8Array(await preview.arrayBuffer());
   const ids = new Map(items.map((item, i) => [photoKey(item), i]));
-  const manifest: z.infer<typeof archiveSchema> = {
+  const manifest: z.infer<typeof currentArchive> = {
+    schemaVersion,
     version: 1,
     name,
     n,
@@ -120,13 +134,12 @@ export async function makeBackup(project: Project, signal: AbortSignal) {
     printStyle,
     library,
     preview: await checksum(files["preview.png"]),
-    faces: faces.map(({ selected, tiles }) => ({
-      selected,
-      tiles: tiles.map((t) => {
-        if (t.empty) return null;
-        const photo = ids.get(photoKey(t));
+    faces: faces.map((face) => ({
+      selected: face.selected,
+      placements: serializeFace(face).placements.map((p) => {
+        const photo = ids.get(photoKey(p.photo));
         check(photo !== undefined);
-        return { photo, group: t.group, ...cropSchema.parse(t) };
+        return { ...p, photo };
       }),
     })),
   };
@@ -161,41 +174,59 @@ function unpack(bytes: Uint8Array<ArrayBuffer>) {
   });
 }
 
+class NewerProject extends Error {}
 async function readArchive(blob: Blob) {
   const files = unpack(new Uint8Array(await blob.arrayBuffer()));
   check(files["project.json"] && files["preview.png"] && files["project.sha256"]);
   check((await checksum(files["project.json"])) === strFromU8(files["project.sha256"]));
-  const { name, n, index, format, diameter, printStyle, library, faces, preview } =
-    archiveSchema.parse(JSON.parse(strFromU8(files["project.json"])));
+  const raw = JSON.parse(strFromU8(files["project.json"]));
+  if (raw?.schemaVersion > schemaVersion)
+    throw new NewerProject("This project needs a newer version of fotoflex.");
+  const archive =
+    raw?.schemaVersion === schemaVersion ? currentArchive.parse(raw) : oldArchive.parse(raw);
+  const { name, n, index, format, diameter, printStyle, library, faces, preview } = archive;
   check(name.trim() && faces.length >= n && index < faces.length);
   check(library.length + 3 === Object.keys(files).length);
   check(preview === (await checksum(files["preview.png"])));
-  const originals = [];
+  const originals: File[] = [];
   for (const [i, { name, type, hash }] of library.entries()) {
     const bytes = files["photos/" + i];
     check(bytes && hash === (await checksum(bytes)));
     originals.push(new File([bytes], name, { type }));
   }
-  const photos = library.map(({ name }) => ({ name, id: crypto.randomUUID() }));
-  const restored = faces.map(({ selected, tiles }) => {
-    const groups = new Map<string, { id: string; photo: number }>();
-    return {
-      selected,
-      tiles: tiles.map((tile): { empty: true } | (Placement & { id: string }) => {
-        if (tile === null) return { empty: true };
-        check(tile.photo < photos.length);
-        const { photo, group: groupKey, ...crop } = tile;
-        const result = { ...photos[photo], ...crop };
-        if (groupKey !== undefined) {
-          if (!groups.has(groupKey))
-            groups.set(groupKey, { id: crypto.randomUUID(), photo: tile.photo });
-          const group = groups.get(groupKey)!;
-          check(group.photo === tile.photo);
-          return { ...result, group: group.id };
+  const unique = new Map<string, { name: string; id: string; hash: string }>();
+  const filesToImport: File[] = [];
+  const photos = library.map(({ name, hash }, i) => {
+    const existing = unique.get(hash);
+    if (existing) return existing;
+    const item = { name, hash, id: crypto.randomUUID() };
+    unique.set(hash, item);
+    filesToImport.push(originals[i]);
+    return item;
+  });
+  function lookup(photo: number) {
+    check(photo < photos.length);
+    return photos[photo];
+  }
+  const restored = faces.map((face) => {
+    if ("placements" in face)
+      return projectFace({
+        selected: face.selected,
+        placements: face.placements.map((p) => ({ ...p, photo: lookup(p.photo) })),
+      });
+    const groups = new Map<string, number>();
+    const tiles = six(
+      face.tiles.map((tile) => {
+        if (!tile) return { empty: true as const };
+        const { photo, ...crop } = tile;
+        if (crop.group) {
+          if (groups.has(crop.group)) check(groups.get(crop.group) === photo);
+          groups.set(crop.group, photo);
         }
-        return result;
+        return { ...lookup(photo), ...crop };
       }),
-    };
+    );
+    return projectFace(serializeFace({ selected: face.selected, tiles }));
   });
   return {
     project: {
@@ -206,10 +237,10 @@ async function readArchive(blob: Blob) {
       format,
       diameter,
       printStyle,
-      library: photos,
+      library: [...unique.values()],
       faces: restored,
     },
-    originals,
+    originals: filesToImport,
   };
 }
 
@@ -218,7 +249,8 @@ export async function restoreBackup(blob: Blob, signal: AbortSignal, open: Resto
   let archive;
   try {
     archive = await readArchive(blob);
-  } catch {
+  } catch (error) {
+    if (error instanceof NewerProject) throw error;
     throw Error(invalid);
   }
   const { project, originals } = archive;
@@ -238,7 +270,7 @@ export async function restoreBackup(blob: Blob, signal: AbortSignal, open: Resto
       tiles: six(
         tiles.map((tile): Tile => {
           if (tile.empty) return tile;
-          const img = images.get(tile.id);
+          const img = images.get(tile.id!);
           check(img);
           return { ...tile, img };
         }),

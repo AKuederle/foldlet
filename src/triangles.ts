@@ -1,5 +1,5 @@
 import { six } from "./domain.ts";
-import type { Address, Empty, Face, Photo, Placement, Region, Tile, Variant } from "./domain.ts";
+import type { Empty, Face, Photo, TileCrop, Region, Tile, Variant } from "./domain.ts";
 import { centerOf, crop } from "./render.ts";
 
 export const allTiles = [0, 1, 2, 3, 4, 5];
@@ -13,7 +13,7 @@ export function fillFaces(faces: Face[], n: Variant) {
 }
 
 // Consecutive runs share a centered crop in face coordinates.
-export function sampleFace(...runs: [Placement, number][]): Face<Placement> {
+export function sampleFace(...runs: [TileCrop, number][]): Face<TileCrop> {
   const tiles = [];
   for (const [sample, count] of runs) {
     if (count === 1) {
@@ -31,30 +31,8 @@ export function sampleFace(...runs: [Placement, number][]): Face<Placement> {
   return { selected: 0, tiles: six(tiles) };
 }
 
-// Opposite orientations need a half turn to preserve the same cutout.
-export function exchange(faces: Face[], a: Address, b: Address) {
-  const result = faces.slice();
-  for (const [from, to] of [
-    [a, b],
-    [b, a],
-  ]) {
-    const target = result[to.index];
-    result[to.index] = {
-      ...target,
-      selected: to.tile,
-      tiles: six(
-        target.tiles.with(
-          to.tile,
-          transfer(faces[from.index].tiles[from.tile], from.tile, to.tile),
-        ),
-      ),
-    };
-  }
-  return result;
-}
-
 // Each wedge stores its local crop so ungrouping preserves the framing.
-export function members(face: Face<Tile | Placement>, i: number) {
+export function members(face: Face<Tile | TileCrop>, i: number) {
   const group = face.tiles[i].group;
   return group ? face.tiles.flatMap((t, j) => (t.group === group ? [j] : [])) : [i];
 }
@@ -130,10 +108,7 @@ export function orientCrop(photo: Photo, from: number, to: number): Photo {
   };
 }
 
-export function transfer(t: Photo, from: number, to: number): Photo;
-export function transfer(t: Tile, from: number, to: number): Tile;
-export function transfer(t: Tile, from: number, to: number): Tile {
-  const { group, ...photo } = t;
-  if (photo.empty) return photo;
-  return from % 2 === to % 2 ? photo : { ...photo, r: (photo.r + 2) % 4, x: -photo.x, y: -photo.y };
+export function transfer(t: Photo, from: number, to: number) {
+  const { group, ...photo } = orientCrop(t, from, to);
+  return photo;
 }

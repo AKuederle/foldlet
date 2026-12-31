@@ -1,5 +1,6 @@
+import { openStored } from "./placements";
 import { downloadFile } from "./download";
-import { six, faceLetter, faceName } from "./domain";
+import { six, faceLetter, faceName, schemaVersion } from "./domain";
 import type {
   WorkspaceProject,
   Project,
@@ -8,7 +9,6 @@ import type {
   PhotoRef,
   Tile,
   Store,
-  Address,
   Restore,
 } from "./domain";
 import type { Model } from "./model";
@@ -64,18 +64,10 @@ import {
   WorkspaceConflict,
   reset,
   save,
-  restoreFaces,
+  restoreProject,
+  missingKeys,
 } from "./projects";
-import {
-  blankFace,
-  fillFaces,
-  exchange,
-  members,
-  reframe,
-  regroup,
-  assign,
-  transfer,
-} from "./triangles";
+import { blankFace, fillFaces, members, reframe, regroup, assign, transfer } from "./triangles";
 import { useHistory } from "./useHistory";
 import { draw, wedgeAt } from "./render";
 import {
@@ -102,7 +94,6 @@ import "./tools-polish.css";
 import "./setup.css";
 import "./picker.css";
 
-type Swap = Address & { id: string; photo: Tile };
 type ViewState = {
   p: Project;
   model: Model;
@@ -112,8 +103,8 @@ type ViewState = {
   selection: number[] | null;
   active: number[];
   tileControls: (i?: number) => React.DOMAttributes<HTMLElement>;
-  swapFrom: Swap | null;
-  setPending: (pending: Swap | null) => void;
+  moving: boolean;
+  setMoving: (value: boolean) => void;
   f: Tile;
   openEditor: () => void;
   updateFace: (face: Face, remember?: boolean) => void;
@@ -133,7 +124,11 @@ export function useWorkspace() {
   return context;
 }
 function editable(project: WorkspaceProject): project is Project {
-  return project.faces.every((face) => face.tiles.every((t) => t.empty || "img" in t));
+  return (
+    !("stored" in project) &&
+    !("loading" in project) &&
+    project.faces.every((face) => face.tiles.every((t) => t.empty || "img" in t))
+  );
 }
 
 export function Opening() {
@@ -293,7 +288,7 @@ export function App() {
     start(project, [], []);
   }
   useEffect(() => {
-    if (!projects.length) return;
+    if (!projects.length || !editable(projects[0])) return;
     save(projects).then(
       () => toast.dismiss("workspace-conflict"),
       (error) => reportSaveError(error, "Could not save this project. Check browser storage."),
@@ -301,19 +296,36 @@ export function App() {
   }, [projects]);
   const current = projects[0];
   useEffect(() => {
-    if (!current || editable(current)) return;
+    if (!current || "stored" in current || editable(current)) return;
     let alive = true;
-    restoreFaces(current.faces, reportMissing).then((faces) => {
-      if (alive) store((all) => all.map((p) => (p.id === current.id ? { ...p, faces } : p)));
+    restoreProject(current, reportMissing).then((restored) => {
+      if (alive) store((all) => all.map((p) => (p.id === current.id ? restored : p)));
     });
     return () => {
       alive = false;
     };
-  }, [current?.id, store]);
+  }, [current, store]);
   if (!current)
     return (
       <div className="welcome">
         <Setup brand={<Brand />} start={start} restore={restore} />
+      </div>
+    );
+  if ("stored" in current)
+    return (
+      <div className="welcome">
+        <div className="setup migration">
+          <Brand />
+          <h1>Open a project</h1>
+          <p>
+            Choose a project to open. Older projects will be migrated to the new format on this
+            device when you open them.
+          </p>
+          <ProjectList
+            projects={projects}
+            choose={(next) => store([activate(next), ...projects.filter((a) => a.id !== next.id)])}
+          />
+        </div>
       </div>
     );
   if (!editable(current)) return <Opening />;
@@ -344,7 +356,7 @@ function Editor({
       "" | "photo" | "Select photo" | "Project photos" | "Projects" | "New project" | "Face options"
     >(""),
     activeModal = modal || (guide ? "Assembly guide" : ""),
-    [pending, setPending] = useState<Swap | null>(null),
+    [moving, setMoving] = useState(false),
     [selection, setSelection] = useState<number[] | null>(null),
     [draft, setDraft] = useState<{
       photo: DecodedPhoto;
@@ -415,7 +427,7 @@ function Editor({
     row?.scrollIntoView({ block: "nearest", inline: "nearest" });
     restoredFocus.current = null;
   }, [faces]);
-  const { forget, record, undo, redo, canUndo, canRedo, undoToast } = useHistory(
+  const { forget, recover, record, undo, redo, canUndo, canRedo, undoToast } = useHistory(
     p,
     change,
     !printing && !activeModal,
@@ -429,6 +441,12 @@ function Editor({
       restoredFocus.current = next >= 0 ? next : Math.min(pos, restored.length - 1);
     },
   );
+  useEffect(() => {
+    if (uploads.repairs) {
+      recover(uploads.repairs);
+      uploads.setRepairs(null);
+    }
+  }, [uploads.repairs]);
   const actions = { ...uploads, manage: () => show("Project photos") };
   const [deleting, setDeleting] = useState(false);
   async function removePhotos(items: PhotoRef[]) {
@@ -452,6 +470,9 @@ function Editor({
     } finally {
       setDeleting(false);
     }
+    for (const folder of links.folders)
+      for (const entry of folder.photos)
+        if (entry.savedId && keys.has(entry.savedId)) delete entry.savedId;
     forget(keys);
     store(withoutPhoto);
     discardImports(items).catch(() => toast.error("Could not remove the stored copy."));
@@ -462,46 +483,23 @@ function Editor({
     if (remember) record(patch);
     else change(patch);
   }
-  const swapFrom =
-    pending && view === "/" && pending.id === p.id && pending.index < faces.length ? pending : null;
   useEffect(() => {
-    if (!pending && !selection) return;
+    if (!moving && !selection) return;
     function cancel(e: KeyboardEvent) {
       if (e.key === "Escape" && !activeModal) {
-        setPending(null);
+        setMoving(false);
         setSelection(null);
       }
     }
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
-  }, [pending, selection, activeModal]);
+  }, [moving, selection, activeModal]);
   useEffect(() => {
-    setPending(null);
+    setMoving(false);
     setHover(null);
-  }, [view, n, p.id, activeModal]);
-  useLayoutEffect(() => {
-    if (!pending) return;
-    const source = faces[pending.index];
-    if (
-      !source ||
-      source.selected !== pending.tile ||
-      members(source, pending.tile).length !== 1 ||
-      source.tiles[pending.tile] !== pending.photo
-    )
-      setPending(null);
-  }, [faces, pending]);
-  function swapTiles(from: Address, i: number) {
-    setPending(null);
-    if (from.index === index && from.tile === i) return;
-    if (faces[from.index].tiles[from.tile].unavailable || face.tiles[i].unavailable)
-      return toast.error("Reload the missing photo before swapping triangles.");
-    record({ faces: exchange(faces, from, { index, tile: i }) });
-  }
+  }, [view, n, index, p.id, activeModal]);
   function selectTile(i: number) {
-    if (swapFrom) {
-      swapTiles(swapFrom, i);
-      return;
-    }
+    setMoving(false);
     if (i !== tile) updateFace({ ...face, selected: i }, false);
   }
   useEffect(() => {
@@ -551,7 +549,7 @@ function Editor({
       setSelection(selection.includes(i) ? selection.filter((j) => j !== i) : [...selection, i]);
     } else {
       selectTile(i);
-      if (!desktop && !swapFrom && face.tiles[i].empty) choose([i]);
+      if (!desktop && face.tiles[i].empty) choose([i]);
     }
   }
   const maxZoom = Math.max(active.length === 1 ? 700 : 350, Math.ceil(f.empty ? 100 : f.zoom));
@@ -583,7 +581,7 @@ function Editor({
           timer: window.setTimeout(() => {
             cancelHold();
             suppressTap.current = true;
-            if (!swapFrom && !selection) setSelection([target]);
+            if (!selection) setSelection([target]);
           }, 480),
         };
       },
@@ -601,7 +599,7 @@ function Editor({
         if (e.detail && suppressTap.current) return;
         const target = i ?? tileAt(e);
         if (target == null) return;
-        if (!selection && !swapFrom && e.shiftKey) setSelection([target]);
+        if (!selection && e.shiftKey) setSelection([target]);
         else tap(target);
       },
     };
@@ -634,9 +632,9 @@ function Editor({
   useEffect(() => {
     const known = new Set(p.library.map((t) => t.id));
     const added = [];
-    for (const { id, name } of faces.flatMap((a) => a.tiles).filter((t) => !t.empty)) {
+    for (const { id, name, hash } of faces.flatMap((a) => a.tiles).filter((t) => !t.empty)) {
       if (!id || known.has(id)) continue;
-      added.push({ id, name });
+      added.push({ id, name, hash });
       known.add(id);
     }
     if (added.length) change({ library: [...added, ...p.library] });
@@ -727,16 +725,16 @@ function Editor({
     const firstTile = list.length >= 6 ? 0 : destination.selected;
     const limit = picked?.length ?? 6;
     try {
-      const decoded = await Promise.allSettled(
-        list
-          .slice(0, limit)
-          .map((file) => decode({ ...reset, id: crypto.randomUUID(), name: file.name }, file)),
-      );
-      const result = decoded
-        .filter((entry) => entry.status === "fulfilled")
-        .map((entry) => entry.value);
-      if (result.length !== decoded.length) {
-        if (result.length) await discardImports(result);
+      const result: DecodedPhoto[] = [];
+      const created: DecodedPhoto[] = [];
+      try {
+        for (const file of list.slice(0, limit)) {
+          const imported = await uploads.load([...p.library, ...created], file.name, file);
+          result.push(imported.photo);
+          if (imported.created) created.push(imported.photo);
+        }
+      } catch {
+        await discardImports(created);
         return toast.error("Could not import these photos. Check file formats and storage.");
       }
       let updated;
@@ -748,7 +746,7 @@ function Editor({
         updated = { tiles, selected: picked?.[0] ?? firstTile };
       }
       if (!commitImport(start, updated)) {
-        await discardImports(result);
+        await discardImports(created);
         return;
       }
       toast.success(
@@ -770,35 +768,45 @@ function Editor({
     setOpening(false);
     return () => requestPhoto.current?.abort();
   }, [modal]);
+  async function resolvePhoto(
+    item: File | LibraryItem | { file: File; name: string },
+    signal?: AbortSignal,
+  ) {
+    if (item instanceof File) return uploads.load(p.library, item.name, item);
+    if ("source" in item) {
+      const linked = item;
+      const saved = projectPhotos(p).find(
+        (ref) => photoKey(ref) === linked.savedId || (linked.hash && ref.hash === linked.hash),
+      );
+      if (!saved || missingKeys(p).has(photoKey(saved))) {
+        const file = await original(item, signal ?? item.source.signal);
+        signal?.throwIfAborted();
+        return uploads.load(p.library, item.name, file);
+      }
+      item = saved;
+    }
+    if ("file" in item) return uploads.load(p.library, item.name, item.file);
+    const data = { ...reset, ...referenceOf(item) };
+    const photo = "img" in item ? { ...data, img: item.img } : await decode(data);
+    return { photo, created: false };
+  }
   async function pickPhoto(item: File | LibraryItem) {
     const request = new AbortController();
     requestPhoto.current?.abort();
     requestPhoto.current = request;
     setOpening(true);
     try {
-      const file =
-        item instanceof File
-          ? item
-          : "source" in item
-            ? await original(item, request.signal)
-            : undefined;
-      if (request.signal.aborted) return;
-      const data =
-        item instanceof File || "source" in item
-          ? { ...reset, id: crypto.randomUUID(), name: item.name }
-          : { ...referenceOf(item), ...reset };
-      const photo =
-        "img" in item && item.img ? { ...data, img: item.img } : await decode(data, file);
+      const { photo, created } = await resolvePhoto(item, request.signal);
       if (
         request.signal.aborted ||
         !dialog.current?.open ||
         latest.current.modal !== "Select photo" ||
         draftImport.current
       ) {
-        if (file) await discardImports([photo]);
+        if (created) await discardImports([photo]);
         return;
       }
-      if (file) draftImport.current = photo;
+      if (created) draftImport.current = photo;
       setDraft({ photo, linked: "source" in item ? item : undefined });
       show("photo");
     } catch {
@@ -809,35 +817,22 @@ function Editor({
   }
   async function place(item: LibraryItem | { file: File; name: string }, target?: number | null) {
     if (selection?.length === 0 && target == null) return;
-    if ("source" in item && item.savedId) {
-      const id = item.savedId;
-      item = projectPhotos(p).find((ref) => ref.id === id) ?? item;
-    }
     const ids =
       selection?.length && (target == null || selection.includes(target))
         ? selection
         : members(face, target ?? tile);
     try {
-      const file =
-        "source" in item
-          ? await original(item, item.source.signal)
-          : "file" in item
-            ? item.file
-            : undefined;
-      const ref =
-        "file" in item || "source" in item
-          ? { name: item.name, id: crypto.randomUUID() }
-          : referenceOf(item);
-      const data = { ...reset, ...ref };
-      const image =
-        "img" in item && item.img ? { ...data, img: item.img } : await decode(data, file);
+      const { photo: image, created } = await resolvePhoto(item);
       if (
         !("source" in item && item.source.signal.aborted) &&
         commitImport(index, assign(face, ids, image))
       ) {
-        if ("source" in item) item.savedId = image.id;
+        if ("source" in item) {
+          item.savedId = photoKey(image);
+          links.refresh();
+        }
         if (view === "/preview" && latest.current.view === view) showDesign();
-      } else if (file) await discardImports([image]);
+      } else if (created) await discardImports([image]);
     } catch (error) {
       if ("source" in item) {
         if (!item.source.signal.aborted)
@@ -853,7 +848,7 @@ function Editor({
     if (!desktop) return {};
     return {
       onDoubleClick() {
-        if (!selection && !swapFrom) openEditor();
+        if (!selection) openEditor();
       },
       onDragOver(e) {
         if (!libraryDrag.current && !e.dataTransfer.types.includes("Files")) return;
@@ -888,7 +883,7 @@ function Editor({
   }
   function addFace() {
     setSelection(null);
-    setPending(null);
+    setMoving(false);
     record({ faces: faces.toSpliced(n, 0, blankFace()), index: n });
   }
   function deleteFace(i: number) {
@@ -945,7 +940,7 @@ function Editor({
   }
   function chooseProject(next: WorkspaceProject) {
     links.reset();
-    store([next, ...projects.filter((a) => a.id !== next.id)]);
+    store([activate(next), ...projects.filter((a) => a.id !== next.id)]);
     show("");
     showDesign();
   }
@@ -1095,8 +1090,8 @@ function Editor({
               selection,
               active,
               tileControls,
-              swapFrom,
-              setPending,
+              moving,
+              setMoving,
               f,
               openEditor,
               updateFace,
@@ -1143,7 +1138,7 @@ function Editor({
           }}
           save={(updated) => {
             if (draft) {
-              if (draft.linked) draft.linked.savedId = updated.id;
+              if (draft.linked) draft.linked.savedId = photoKey(updated);
               draftImport.current = null;
               updateFace(assign(face, targets, updated));
               setSelection(null);
@@ -1251,17 +1246,7 @@ function Editor({
                   showDesign();
                 }}
               />
-              {projects.map((a) => (
-                <button
-                  key={a.id}
-                  className="projectChoice"
-                  aria-pressed={a.id === p.id}
-                  onClick={() => chooseProject(a)}
-                >
-                  <span>{a.name}</span>
-                  <span>{a.n} faces</span>
-                </button>
-              ))}
+              <ProjectList projects={projects} current={p.id} choose={chooseProject} />
               <Button onClick={() => show("New project")}>
                 <Plus />
                 New project
@@ -1425,5 +1410,38 @@ export function AssemblyDownload({ p, model }: { p: Project; model: Model }) {
       <Download />
       {busy ? "Preparing guide…" : "Assembly guide (A4 PDF)"}
     </button>
+  );
+}
+
+function activate(project: WorkspaceProject) {
+  return "stored" in project ? { ...openStored(project.stored), loading: true as const } : project;
+}
+function ProjectList({
+  projects,
+  current,
+  choose,
+}: {
+  projects: WorkspaceProject[];
+  current?: string;
+  choose: (project: WorkspaceProject) => void;
+}) {
+  return (
+    <>
+      {projects.map((a) => (
+        <button
+          key={a.id}
+          className="projectChoice"
+          aria-pressed={a.id === current}
+          onClick={() => choose(a)}
+        >
+          <span>{a.name}</span>
+          <span>
+            {"stored" in a && a.stored.schemaVersion !== schemaVersion
+              ? "Migrates on open"
+              : a.n + " faces"}
+          </span>
+        </button>
+      ))}
+    </>
   );
 }

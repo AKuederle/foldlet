@@ -399,3 +399,32 @@ dialog[aria-label="Projects"] #body form button[data-variant="outline"] {
 .photoConfirm {
   padding-bottom: 10px;
 }
+.migration .projectChoice {
+  width: 100%;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+}
+.migration p {
+  color: var(--gray);
+  line-height: 1.5;
+}
+.floating button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.floating button[aria-disabled] {
+  min-width: 44px;
+  min-height: 44px;
+}
+.floating button[aria-disabled] svg {
+  display: block;
+}
+@media (max-width: 480px) {
+  .floating:has(button[aria-label="Move"]) strong {
+    display: none;
+  }
+  .floating:has(button[aria-label="Move"]) button {
+    padding-inline: 5px;
+  }
+}

@@ -1,8 +1,19 @@
+import { toast } from "sonner";
+import { moveFace } from "../placements";
 import { createFileRoute } from "@tanstack/react-router";
 import { Photo, useWorkspace } from "../App";
 import { six, faceName } from "../domain";
 import { members, allTiles } from "../triangles";
-import { Pencil, ImagePlus, ImageUp, ArrowLeftRight, Plus, X } from "lucide-react";
+import {
+  Pencil,
+  ImagePlus,
+  ImageUp,
+  MoveHorizontal,
+  RotateCw,
+  RotateCcw,
+  Plus,
+  X,
+} from "lucide-react";
 export const Route = createFileRoute("/")({ component: DesignView });
 function DesignView() {
   const {
@@ -13,18 +24,33 @@ function DesignView() {
     selection,
     active,
     tileControls,
-    swapFrom,
-    setPending,
+    moving,
+    setMoving,
     f,
     openEditor,
     updateFace,
-    tile,
     choose,
     setSelection,
     canGroup,
     groupSelection,
   } = useWorkspace();
   const { index, n } = p;
+  function moveButton(direction: 1 | -1) {
+    const next = moveFace(face, direction);
+    const label = direction === 1 ? "Clockwise" : "Counterclockwise";
+    return (
+      <button
+        aria-label={label}
+        title={label}
+        aria-disabled={!next}
+        onClick={() =>
+          next ? updateFace(next) : toast("No other space is available for this tile group.")
+        }
+      >
+        {direction === 1 ? <RotateCw /> : <RotateCcw />}
+      </button>
+    );
+  }
   return (
     <div className="space">
       <div className="editor">
@@ -47,13 +73,11 @@ function DesignView() {
           </div>
           {!selection && (
             <div className="floating glass">
-              {swapFrom ? (
+              {moving && !f.empty ? (
                 <>
-                  <strong role="status">Tap a destination triangle</strong>
-                  <button onClick={() => setPending(null)}>
-                    <X />
-                    Cancel
-                  </button>
+                  {moveButton(-1)}
+                  <button onClick={() => setMoving(false)}>Done</button>
+                  {moveButton(1)}
                 </>
               ) : (
                 <>
@@ -78,17 +102,12 @@ function DesignView() {
                     >
                       Ungroup
                     </button>
-                  ) : (
-                    !f.empty && (
-                      <button
-                        onClick={() =>
-                          setPending({ index, tile, id: p.id, photo: face.tiles[tile] })
-                        }
-                      >
-                        <ArrowLeftRight />
-                        Swap
-                      </button>
-                    )
+                  ) : null}
+                  {!f.empty && (
+                    <button aria-label="Move" onClick={() => setMoving(true)}>
+                      <MoveHorizontal />
+                      Move
+                    </button>
                   )}
                   <button onClick={() => choose(active)}>
                     {f.empty ? <ImagePlus /> : <ImageUp />}

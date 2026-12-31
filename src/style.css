@@ -1542,7 +1542,7 @@ dialog {
     padding-inline: 5px;
   }
   .multiBar button.primary svg,
-  .floating button:has(svg):last-child svg {
+  .floating button:not([aria-disabled]):has(svg):last-child svg {
     display: none;
   }
   .printActions button {

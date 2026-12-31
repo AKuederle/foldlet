@@ -1,3 +1,5 @@
+import { moveFace } from "./src/placements.ts";
+import { snapshotOf } from "./src/projects.ts";
 import { flatStrip, openChain } from "./src/strip.ts";
 import { six } from "./src/domain.ts";
 import type { State } from "./src/model.ts";
@@ -107,11 +109,11 @@ import {
   orientCrop,
   centerUpTile,
   allTiles,
-  exchange,
   assign,
   members,
   reframe,
   regroup,
+  blankFace,
 } from "./src/triangles.ts";
 
 // Every printed corner must sample the same photo point in either editor orientation.
@@ -294,14 +296,24 @@ const original = {
 const empty = assign(face, allTiles, { empty: true });
 assert(empty.tiles.every((t) => t.empty));
 assert.deepEqual(members(empty, 2), [2]);
-const first = assign(face, [1], { ...original, id: "a", name: "A.jpg" });
-const second = assign(first, [4], { ...original, id: "b", name: "B.jpg" });
-const a = { index: 0, tile: 1 },
-  b = { index: 0, tile: 4 };
-const moved = exchange([second], a, b);
-assert.equal(placed(moved[0].tiles[4]).x, -original.x);
-assert.deepEqual(members(moved[0], 0), [0, 2, 3, 5]);
-assert.deepEqual(exchange(moved, b, a)[0].tiles, second.tiles);
+const pair = assign(blankFace(), [5, 0], original);
+const adjacent = assign(pair, [1], { ...original, name: "Coast.jpg", id: "a" });
+const moved = moveFace({ ...adjacent, selected: 5 }, 1)!;
+assert.deepEqual(members(moved, 0), [0, 1]);
+assert.equal(moved.selected, 0);
+assert.equal(placed(moved.tiles[5]).name, "Coast.jpg");
+assert(Math.abs(placed(moved.tiles[5]).r - original.r - 4 / 3) < 1e-8);
+const back = moveFace(moved, -1)!;
+for (const i of [5, 0, 1]) {
+  const before = crop(placed(adjacent.tiles[i]), i),
+    after = crop(placed(back.tiles[i]), i);
+  assert(Math.hypot(before.x - after.x, before.y - after.y, before.w - after.w) < 1e-8);
+}
+const disconnected = assign(blankFace(), [0, 2], original);
+const blocked = assign(disconnected, [1, 3, 4, 5], original);
+assert.equal(moveFace({ ...blocked, selected: 0 }, 1), null);
+const skipped = assign(disconnected, [1, 5], original);
+assert.deepEqual(members(moveFace({ ...skipped, selected: 0 }, 1)!, 2), [2, 4]);
 
 // The browser serializes local framing and group membership, never decoded images.
 const storage = new Map([["fotoflex.projects", '[{"name":"old"}]']]);
@@ -322,12 +334,17 @@ await save([
     })),
   },
 ]);
-const expected = JSON.parse(JSON.stringify([project]));
+const expected = JSON.parse(JSON.stringify([snapshotOf(project)]));
 const workspaceKey = "fotoflex.workspace";
 assert.deepEqual(JSON.parse(storage.get(workspaceKey)!), expected);
-assert.deepEqual(initial(), expected);
+assert.deepEqual(initial().map(snapshotOf), expected);
+storage.set(workspaceKey, JSON.stringify([{ ...expected[0], schemaVersion: 999 }]));
+assert.throws(initial, /newer version/);
+const overlapping = structuredClone(expected[0]);
+overlapping.faces[0].placements[0].triangles = [0, 0];
 const storedFace = project.faces[0];
 for (const invalid of [
+  overlapping,
   { ...project, library: [{ name: "../unknown.jpg" }] },
   {
     ...project,

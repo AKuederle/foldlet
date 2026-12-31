@@ -1,7 +1,8 @@
 # Project-specific review guidelines
 review_guidelines = """
-fotoflex is experimental. Permit breaking changes to APIs and saved projects.
-Flag migrations, compatibility aliases, legacy readers and shims, and require
-all in-repository callers and tests to change together. Check that the delivery
-summary identifies breaking changes. Protect the local-only photo workflow.
+Preserve saved projects and .fotoflex backups. Check schema versions, fixture
+coverage, upgrade notices and migration on open. Protect original photos and
+unopened projects. Permit other breaking changes when callers and tests are
+updated together. Flag unrelated compatibility aliases or shims. Protect the
+local-only photo workflow and identify breaking changes in the delivery summary.
 """

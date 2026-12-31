@@ -1,5 +1,5 @@
 import { chromium } from "playwright";
-import { copyFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, appendFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -27,6 +27,8 @@ try {
     mkdirSync(join(folder, "summer"), { recursive: true });
     copyFileSync("public/Peak.jpg", join(folder, "summer", "same.jpg"));
     copyFileSync("public/Desert.jpg", join(folder, name + ".jpg"));
+    appendFileSync(join(folder, "summer", "same.jpg"), name);
+    appendFileSync(join(folder, name + ".jpg"), name);
     await button("Link folder").click();
     await page.locator(".folderChoice input[webkitdirectory]").setInputFiles(folder);
     await button("Options for " + name).waitFor();
@@ -77,6 +79,18 @@ try {
   assert.equal(await button("Select same.jpg").getAttribute("aria-pressed"), "false");
   await button("Cancel").click();
   await tab("Linked folders").click();
+  await button("Options for Mountains").click();
+  await page.keyboard.press("Escape");
+  await button("Select Mountains.jpg").click();
+  appendFileSync(join(tmp, "Mountains", "summer", "same.jpg"), "changed");
+  appendFileSync(join(tmp, "Mountains", "Mountains.jpg"), "changed");
+  await button("Options for Mountains").click();
+  const replacement = page.waitForEvent("filechooser");
+  await menu("Refresh folder").click();
+  await (await replacement).setFiles(join(tmp, "Mountains"));
+  await button("Add to project (0)").waitFor();
+  assert.equal(await added.count(), 0);
+  assert.equal(await button("Select same.jpg").count(), 2);
   await button("Options for Mountains").click();
   await menu("Unlink folder").click();
   assert.equal(await page.locator(".pickerSection").count(), 1);

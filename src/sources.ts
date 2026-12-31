@@ -1,5 +1,12 @@
 export type Directory = { key: string; name: string; handle?: FileSystemDirectoryHandle };
-type FileEntry = { key: string; name: string; folder?: false; unreadable?: false };
+type FileEntry = {
+  hash?: string;
+  revision?: string;
+  key: string;
+  name: string;
+  folder?: false;
+  unreadable?: false;
+};
 type Entry<T> =
   | (Directory & { folder: true; unreadable?: false })
   | (FileEntryBase & { unreadable: true; folder?: false })
@@ -28,7 +35,7 @@ export type Source<T extends FileEntry = PhotoEntry> = Capabilities<T> & {
 export type Listed = PhotoEntry & { source: Source; label: string; savedId?: string };
 export type PhotoFolder = Source & { photos: Listed[]; unreadable: boolean };
 export type Connect = (source: PhotoFolder | null, previous?: PhotoFolder) => void;
-import { imageFiles } from "./projects.ts";
+import { imageHash, imageFiles } from "./projects.ts";
 import { photoQueries, folderPreviewOptions } from "./thumbnails.ts";
 
 // Only opaque session IDs and relative entry keys belong in the query cache.
@@ -96,6 +103,7 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
       if (!photos.some((other) => other !== item && other.name === item.name))
         item.label = item.name;
       void photoQueries.prefetchQuery(folderPreviewOptions(item));
+      if ("file" in item) item.hash = await imageHash(item.file).catch(() => undefined);
     }
     return { ...folder, photos, unreadable };
   } catch (error) {
@@ -107,17 +115,14 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
 export async function refreshFolder(folder: PhotoFolder, replacement?: Source) {
   const { label, root, list, choose, signal } = folder;
   const refreshed = await scanFolder(replacement ?? source(label, root, list, { choose }), signal);
+  if (refreshed.unreadable) {
+    refreshed.disconnect();
+    throw Error("Some files could not be read. The previous listing is still available.");
+  }
   const old = new Map(folder.photos.map((item) => [item.key, item]));
   for (const item of refreshed.photos) {
     const previous = old.get(item.key);
-    if (!previous) continue;
-    if (
-      "file" in item &&
-      "file" in previous &&
-      (item.file.size !== previous.file.size ||
-        item.file.lastModified !== previous.file.lastModified)
-    )
-      continue;
+    if (!previous || !sameEntry(previous, item)) continue;
     item.savedId = previous.savedId;
   }
   return refreshed;
@@ -231,7 +236,7 @@ function davSource<T extends FileEntry>(
           "X-Requested-With": "XMLHttpRequest",
           "Content-Type": "application/xml",
         },
-        body: '<propfind xmlns="DAV:"><prop><resourcetype/><getcontenttype/></prop></propfind>',
+        body: '<propfind xmlns="DAV:"><prop><resourcetype/><getcontenttype/><getetag/></prop></propfind>',
       });
       const xml = new DOMParser().parseFromString(await response.text(), "application/xml");
       const nodes = (el: Document | Element, tag: string) => [
@@ -267,6 +272,7 @@ function davSource<T extends FileEntry>(
         entries.push(
           makeEntry({
             key: entry,
+            revision: nodes(node, "getetag")[0]?.textContent ?? undefined,
             name,
 
             type,
@@ -288,14 +294,26 @@ function davSource<T extends FileEntry>(
   return { ...session, upload };
 }
 export function nextcloud(link: string): Source {
-  return davSource<PhotoEntry>(link, false, ({ key, name, type, download, thumbnail }) => ({
-    key,
-    name,
-    type,
-    download,
-    thumbnail,
-  }));
+  return davSource<PhotoEntry>(
+    link,
+    false,
+    ({ key, name, type, download, thumbnail, revision }) => ({
+      revision,
+      key,
+      name,
+      type,
+      download,
+      thumbnail,
+    }),
+  );
 }
 export function projectShare(link: string) {
   return davSource<ArchiveEntry>(link, true, ({ key, name, read }) => ({ key, name, read }));
+}
+
+export function sameEntry(a: Listed, b: Listed) {
+  return (
+    a.key === b.key &&
+    (a.hash && b.hash ? a.hash === b.hash : !!a.revision && a.revision === b.revision)
+  );
 }

@@ -201,7 +201,10 @@ try {
   for (let i = 1; i <= 12; i++) await touch("touchMove", from.y + 18 + ((to.y - from.y) * i) / 12);
   await touch("touchEnd");
   await p.waitForFunction(
-    () => JSON.parse(localStorage["fotoflex.workspace"])[0].faces[1].tiles[1].empty,
+    () =>
+      JSON.parse(localStorage["fotoflex.workspace"])[0].faces[1].placements.length === 1 &&
+      JSON.parse(localStorage["fotoflex.workspace"])[0].faces[1].placements[0].triangles.length ===
+        1,
   );
   const moved = await state();
   assert.equal(moved.faces[1].tiles[0].name, "Coast.jpg");
@@ -243,7 +246,9 @@ try {
     await p.evaluate(async (wait) => {
       const dt = new DataTransfer();
       dt.items.add(
-        new File([await (await fetch("Forest.jpg")).blob()], "test.jpg", { type: "image/jpeg" }),
+        new File([await (await fetch("Forest.jpg")).blob(), wait ? "two" : "one"], "test.jpg", {
+          type: "image/jpeg",
+        }),
       );
       if (wait) {
         const decode = Image.prototype.decode;
@@ -261,8 +266,8 @@ try {
   }
   await drop();
   await p.waitForFunction(() =>
-    JSON.parse(localStorage["fotoflex.workspace"])[0].faces[3].tiles.some(
-      (t: { name?: string }) => t.name === "test.jpg",
+    JSON.parse(localStorage["fotoflex.workspace"])[0].faces[3].placements.some(
+      (t: { photo: { name: string } }) => t.photo.name === "test.jpg",
     ),
   );
   const prior = await state();

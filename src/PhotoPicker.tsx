@@ -23,12 +23,13 @@ import {
   type Connect,
   type Listed,
   refreshFolder,
+  sameEntry,
   deviceFolder,
   scanFolder,
 } from "./sources";
 import { ConnectFolder } from "./Folder";
 import { PhotoPreview, Thumbnail, type LibraryItem, type usePhotoUpload } from "./Library";
-import { photoKey as key, projectPhotos } from "./projects";
+import { missingKeys, photoKey as key, projectPhotos } from "./projects";
 
 type TilePicker = {
   label: string;
@@ -328,6 +329,7 @@ export function PhotoPicker({
   const [selected, select] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [confirm, ask] = useState(false);
+  const expandedFaces = useSelection<number>();
   const item = items.find((t) => key(t) === selected);
   const projectSelection = useSelection<string>(),
     linkedSelection = useSelection<Listed>();
@@ -350,16 +352,24 @@ export function PhotoPicker({
   const chosen = item ? [item] : items.filter((photo) => projectSelection.values.has(key(photo)));
   const unused = items.filter((photo) => !usage(photo).length);
   const local = new Map(items.map((item) => [key(item), item]));
-  const saved = (photo: Listed) => (photo.savedId ? local.get(photo.savedId) : undefined);
+  const hashes = new Map(items.filter((t) => t.hash).map((t) => [t.hash, t]));
+  const missing = missingKeys(project);
+  const saved = (photo: Listed) => {
+    const match = photo.savedId
+      ? local.get(photo.savedId)
+      : photo.hash
+        ? hashes.get(photo.hash)
+        : undefined;
+    return match && !missing.has(key(match)) ? match : undefined;
+  };
   const updateFolder: Connect = (next, previous) => {
     if (previous)
       linkedSelection.set((current) => {
         const remaining = new Set([...current].filter((item) => item.source.id !== previous.id));
         if (next) {
-          const keys = new Set(
-            previous.photos.filter((item) => current.has(item)).map((item) => item.key),
-          );
-          for (const item of next.photos) if (keys.has(item.key)) remaining.add(item);
+          for (const item of next.photos)
+            if (previous.photos.some((old) => current.has(old) && sameEntry(old, item)))
+              remaining.add(item);
         }
         return remaining;
       });
@@ -537,7 +547,19 @@ export function PhotoPicker({
               project.faces.map((face, j) => {
                 if (!face.tiles.some((t) => !t.empty)) return null;
                 return (
-                  <details key={j} className="cropGroup">
+                  <details
+                    key={j}
+                    className="cropGroup"
+                    onToggle={(e) => {
+                      const open = e.currentTarget.open;
+                      expandedFaces.set((prev) => {
+                        const next = new Set(prev);
+                        if (open) next.add(j);
+                        else next.delete(j);
+                        return next;
+                      });
+                    }}
+                  >
                     <summary>
                       <ChevronDown />
                       {faceName(j)}{" "}
@@ -547,24 +569,25 @@ export function PhotoPicker({
                       </small>
                     </summary>
                     <div className="reuse">
-                      {face.tiles.map((t, k) =>
-                        t.empty ? null : (
-                          <button
-                            key={k}
-                            aria-label={
-                              (tile ? "Copy" : "Preview") +
-                              " face " +
-                              faceLetter(j) +
-                              " triangle " +
-                              (k + 1)
-                            }
-                            onClick={() => (tile ? tile.copy(t, k) : select(key(t)))}
-                          >
-                            {wedge(t, k)}
-                            <span>{k + 1}</span>
-                          </button>
-                        ),
-                      )}
+                      {expandedFaces.values.has(j) &&
+                        face.tiles.map((t, k) =>
+                          t.empty ? null : (
+                            <button
+                              key={k}
+                              aria-label={
+                                (tile ? "Copy" : "Preview") +
+                                " face " +
+                                faceLetter(j) +
+                                " triangle " +
+                                (k + 1)
+                              }
+                              onClick={() => (tile ? tile.copy(t, k) : select(key(t)))}
+                            >
+                              {wedge(t, k)}
+                              <span>{k + 1}</span>
+                            </button>
+                          ),
+                        )}
                     </div>
                   </details>
                 );

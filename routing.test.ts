@@ -1,3 +1,4 @@
+import { uploadFixture } from "./test-workspace.ts";
 declare global {
   interface Window {
     finishDecode: () => void;
@@ -102,14 +103,16 @@ try {
       await p.waitForSelector("#hex");
       assert.equal(
         await p.evaluate(
-          () => JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].tiles[0].name,
+          () => JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].placements[0].photo.name,
         ),
         "Forest.jpg",
       );
       await p.evaluate(async () => {
         const dt = new DataTransfer();
         dt.items.add(
-          new File([await (await fetch("Coast.jpg")).blob()], "async.jpg", { type: "image/jpeg" }),
+          new File([await (await fetch("Coast.jpg")).blob(), "fixture"], "async.jpg", {
+            type: "image/jpeg",
+          }),
         );
         const decode = Image.prototype.decode;
         Image.prototype.decode = async function () {
@@ -129,7 +132,8 @@ try {
       await p.evaluate(() => window.finishDecode());
       await p.waitForFunction(
         () =>
-          JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].tiles[0].name === "async.jpg",
+          JSON.parse(localStorage["fotoflex.workspace"])[0].faces[0].placements[0].photo.name ===
+          "async.jpg",
       );
       assert(await p.locator("#layout canvas").isVisible());
       const tab = await p.context().newPage();
@@ -173,13 +177,15 @@ try {
           ),
         );
       const before = await storedFiles();
-      await tab.setInputFiles("#files", "public/Peak.jpg");
+      await tab.setInputFiles("#files", uploadFixture("Peak.jpg"));
       await tab.getByText(/Another tab changed/).waitFor({ timeout: 4000 });
       assert.deepEqual(await storedFiles(), before);
       await tab.evaluate(async () => {
         const dt = new DataTransfer();
         dt.items.add(
-          new File([await (await fetch("Coast.jpg")).blob()], "reject.jpg", { type: "image/jpeg" }),
+          new File([await (await fetch("Coast.jpg")).blob(), "fixture2"], "reject.jpg", {
+            type: "image/jpeg",
+          }),
         );
         document
           .querySelector("main")!
