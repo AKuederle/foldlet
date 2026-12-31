@@ -622,13 +622,24 @@ function createFakeIndexedDB() {
   await flushPendingSave();
   assert.equal((await initial())[0].name, "Latest autosave C2");
 
+  // If a newer edit arrives while a failing autosave + queued retry are running,
+  // the retry completing must automatically drain the newer edit without a manual flush.
+  fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+  autosave([{ ...editableProject, name: "Failing A3" }]);
+  await Promise.resolve();
+  const retryA3 = retrySave();
+  autosave([{ ...editableProject, name: "Pending B3" }]);
+  await retryA3;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await initial())[0].name, "Pending B3");
+
   // Malformed workspace records must reject instead of opening as empty.
   const validSnapshot = fake.stores.get("workspace")!.get("current");
   fake.stores.get("workspace")!.set("current", { projects: expected });
   await assert.rejects(initial, /corrupted/);
   assert.deepEqual(fake.stores.get("workspace")!.get("current"), { projects: expected });
   fake.stores.get("workspace")!.set("current", validSnapshot);
-  assert.equal((await initial())[0].name, "Latest autosave C2");
+  assert.equal((await initial())[0].name, "Pending B3");
 
   // Legacy localStorage migration: invalid or newer snapshots are rejected untouched;
   // valid legacy snapshots migrate once into IDB and remove the localStorage key.

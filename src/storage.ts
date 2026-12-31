@@ -664,11 +664,19 @@ export function retrySave(): Promise<void> {
   if (!latestScheduled) return Promise.resolve();
   const target = latestScheduled;
   const targetSeq = scheduleSeq;
-  autosavePending = false;
   return enqueueWrite(async () => {
     if (targetSeq <= lastCommittedSeq) return;
     await commitWorkspace(target, { trackState: true });
     if (targetSeq > lastCommittedSeq) lastCommittedSeq = targetSeq;
+    if (scheduleSeq === targetSeq) {
+      autosavePending = false;
+    } else if (autosavePending && !autosaveQueued && !autosaveRunning) {
+      autosaveQueued = true;
+      queueMicrotask(() => {
+        autosaveQueued = false;
+        void drainAutosave();
+      });
+    }
   });
 }
 
