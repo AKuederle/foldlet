@@ -106,10 +106,12 @@ import { sheet, geometry, packing, finishedSize, formats, formatGroups } from ".
 import {
   autosave,
   create,
+  discardImports,
   example,
   flushPendingSave,
   importPhoto,
   initial,
+  retrySave,
   save,
   decode,
   restoreFaces,
@@ -581,6 +583,26 @@ function createFakeIndexedDB() {
   await flushPendingSave();
   assert.equal((await initial())[0].name, "Draft 3");
 
+  // A failed explicit save (e.g. failed delete/restore) must not replace the retry target.
+  fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+  autosave([{ ...editableProject, name: "Unsaved edit" }]);
+  await flushPendingSave();
+  fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+  await assert.rejects(
+    save([{ ...editableProject, name: "Rejected explicit save" }]),
+    (err: unknown) => err instanceof StorageError && err.kind === "quota",
+  );
+  await retrySave();
+  assert.equal((await initial())[0].name, "Unsaved edit");
+
+  // Malformed workspace records must reject instead of opening as empty.
+  const validSnapshot = fake.stores.get("workspace")!.get("current");
+  fake.stores.get("workspace")!.set("current", { projects: expected });
+  await assert.rejects(initial, /corrupted/);
+  assert.deepEqual(fake.stores.get("workspace")!.get("current"), { projects: expected });
+  fake.stores.get("workspace")!.set("current", validSnapshot);
+  assert.equal((await initial())[0].name, "Unsaved edit");
+
   // Legacy localStorage migration: invalid or newer snapshots are rejected untouched;
   // valid legacy snapshots migrate once into IDB and remove the localStorage key.
   fake.stores.get("workspace")!.clear();
@@ -637,6 +659,16 @@ function createFakeIndexedDB() {
     assert.equal(first.photo.id, second.photo.id);
     assert.equal(first.created, true);
     assert.equal(second.created, false);
+    // Committing and then explicitly deleting the deduplicated photo must remove it from IDB.
+    await save([
+      {
+        ...editableProject,
+        library: [{ id: first.photo.id!, name: first.photo.name, hash: first.photo.hash }],
+      },
+    ]);
+    assert.equal(fake.stores.get("photos")!.has(first.photo.id!), true);
+    await discardImports([{ id: first.photo.id!, name: first.photo.name }]);
+    assert.equal(fake.stores.get("photos")!.has(first.photo.id!), false);
   } finally {
     if (origImage)
       Object.defineProperty(globalThis, "Image", { configurable: true, value: origImage });

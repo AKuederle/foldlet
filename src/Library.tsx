@@ -121,6 +121,7 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
     setUploads((n) => n + 1);
     const added: PhotoRef[] = [];
     let batch: PhotoRef[] = [];
+    let lastInsertedKey: string | null = null;
     const links = new Map<Listed, PhotoRef>();
     let restored = false;
     let rejected = 0;
@@ -145,7 +146,20 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
             if (key(existing) !== key(item)) superseded.push(item);
             return false;
           });
-          return fresh.length ? { ...p, library: [...fresh, ...p.library] } : p;
+          if (!fresh.length) return p;
+          const anchorIndex = lastInsertedKey
+            ? p.library.findIndex((item) => key(item) === lastInsertedKey)
+            : -1;
+          const nextLibrary =
+            anchorIndex >= 0
+              ? [
+                  ...p.library.slice(0, anchorIndex + 1),
+                  ...fresh,
+                  ...p.library.slice(anchorIndex + 1),
+                ]
+              : [...fresh, ...p.library];
+          lastInsertedKey = key(fresh[fresh.length - 1]);
+          return { ...p, library: nextLibrary };
         }),
       );
       if (superseded.length) await discardImports(superseded);

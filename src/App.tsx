@@ -429,7 +429,13 @@ function Editor({
       toast.error(saveStatus.message, {
         id: "workspace-save-error",
         duration: Infinity,
-        action: { label: "Retry", onClick: () => void retrySave() },
+        action: {
+          label: "Retry",
+          onClick: (event) => {
+            event.preventDefault();
+            void retrySave().catch(() => {});
+          },
+        },
       });
     }
   }, [saveStatus]);

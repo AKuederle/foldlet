@@ -59,9 +59,11 @@ const stagedThumbnails = new Map<string, Blob>();
 const stagedOnlyIds = new Set<string>();
 const redundantIds = new Set<string>();
 const discardListeners = new Set<(id: string) => void>();
+const commitListeners = new Set<(ids: string[]) => void>();
 
 let writerQueue: Promise<void> = Promise.resolve();
 let latestScheduled: StoredProject[] | null = null;
+let scheduleSeq = 0;
 let autosavePending = false;
 let autosaveQueued = false;
 let autosaveRunning = false;
@@ -94,6 +96,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
 export function onDiscard(listener: (id: string) => void) {
   discardListeners.add(listener);
   return () => discardListeners.delete(listener);
+}
+
+export function onCommit(listener: (ids: string[]) => void) {
+  commitListeners.add(listener);
+  return () => commitListeners.delete(listener);
 }
 
 export function stagePhoto(id: string, blob: Blob, thumb: Blob, isNew = true) {
@@ -267,9 +274,19 @@ function clearLegacyWorkspace() {
 }
 
 function normalizeRecord(value: unknown): WorkspaceRecord | undefined {
-  if (!value || typeof value !== "object") return undefined;
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object") {
+    throw Error("Stored workspace data is corrupted. Your projects have not been changed.");
+  }
   const candidate = value as { rev?: unknown; projects?: unknown };
-  if (typeof candidate.rev !== "number" || !Array.isArray(candidate.projects)) return undefined;
+  if (
+    typeof candidate.rev !== "number" ||
+    !Number.isInteger(candidate.rev) ||
+    candidate.rev < 0 ||
+    !Array.isArray(candidate.projects)
+  ) {
+    throw Error("Stored workspace data is corrupted. Your projects have not been changed.");
+  }
   return { rev: candidate.rev, projects: candidate.projects as StoredProject[] };
 }
 
@@ -308,11 +325,20 @@ export async function loadWorkspace(): Promise<StoredProject[]> {
               reject(tx.error ?? requestError ?? new DOMException("Aborted", "AbortError"));
             const getReq = store.get(WORKSPACE_KEY);
             getReq.onsuccess = () => {
-              const existing = normalizeRecord(getReq.result);
-              if (existing) {
-                result = existing;
-              } else {
-                store.put(result, WORKSPACE_KEY);
+              try {
+                const existing = normalizeRecord(getReq.result);
+                if (existing) {
+                  result = existing;
+                } else {
+                  store.put(result, WORKSPACE_KEY);
+                }
+              } catch (err) {
+                requestError = err;
+                try {
+                  tx.abort();
+                } catch {
+                  // Transaction may already be aborting.
+                }
               }
             };
           }),
@@ -568,6 +594,9 @@ async function commitWorkspace(
     stagedThumbnails.delete(id);
     stagedOnlyIds.delete(id);
   }
+  if (committedImports.length) {
+    for (const listener of commitListeners) listener(committedImports);
+  }
   for (const id of deletedRedundant) {
     redundantIds.delete(id);
     for (const listener of discardListeners) listener(id);
@@ -602,6 +631,7 @@ async function drainAutosave() {
 }
 
 export function scheduleSave(projects: StoredProject[]) {
+  scheduleSeq++;
   latestScheduled = projects;
   autosavePending = true;
   if (autosaveQueued || autosaveRunning) return;
@@ -613,9 +643,14 @@ export function scheduleSave(projects: StoredProject[]) {
 }
 
 export function saveNow(projects: StoredProject[], signal?: AbortSignal): Promise<void> {
-  autosavePending = false;
-  latestScheduled = projects;
-  return enqueueWrite(() => commitWorkspace(projects, { signal, trackState: false }));
+  const seqAtCall = scheduleSeq;
+  return enqueueWrite(async () => {
+    await commitWorkspace(projects, { signal, trackState: false });
+    if (scheduleSeq === seqAtCall) {
+      latestScheduled = projects;
+      autosavePending = false;
+    }
+  });
 }
 
 export function retrySave(): Promise<void> {

@@ -26,6 +26,7 @@ import {
   isStaged,
   loadWorkspace,
   markRedundant,
+  onCommit,
   onDiscard,
   readPhoto,
   readPhotosBatch,
@@ -56,21 +57,31 @@ export const THUMB_MAX_SIDE = 320;
 
 // Coordinate overlapping imports of identical bytes within one project so
 // concurrent folder/desktop actions consolidate onto a single staged ID.
-const stagedByProjectHash = new Map<string, { ref: PhotoRef; refs: number }>();
+const stagedByProjectHash = new Map<string, PhotoRef>();
 const stagedKeyById = new Map<string, string>();
 const inFlightImports = new Map<
   string,
   Promise<{ photo: Photo; created: boolean; repaired: boolean }>
 >();
 
+onCommit((ids) => {
+  for (const id of ids) {
+    const projectHashKey = stagedKeyById.get(id);
+    if (projectHashKey) {
+      stagedByProjectHash.delete(projectHashKey);
+      stagedKeyById.delete(id);
+    }
+  }
+});
+
 function pruneStagedIndex(projectHashKey: string) {
-  const entry = stagedByProjectHash.get(projectHashKey);
-  if (entry && entry.ref.id && !isStaged(entry.ref.id)) {
+  const ref = stagedByProjectHash.get(projectHashKey);
+  if (ref && ref.id && !isStaged(ref.id)) {
     stagedByProjectHash.delete(projectHashKey);
-    stagedKeyById.delete(entry.ref.id);
+    stagedKeyById.delete(ref.id);
     return undefined;
   }
-  return entry;
+  return ref;
 }
 
 export function drawThumbnailBlob(
@@ -112,11 +123,6 @@ export async function discardImports(images: PhotoRef[]) {
     if (!id) continue;
     const projectHashKey = stagedKeyById.get(id);
     if (projectHashKey) {
-      const entry = stagedByProjectHash.get(projectHashKey);
-      if (entry && entry.refs > 1) {
-        entry.refs--;
-        continue;
-      }
       stagedByProjectHash.delete(projectHashKey);
       stagedKeyById.delete(id);
     }
@@ -348,8 +354,6 @@ export async function importPhoto(
     const running = inFlightImports.get(projectHashKey);
     if (running) {
       const first = await running;
-      const entry = pruneStagedIndex(projectHashKey);
-      if (entry) entry.refs++;
       return {
         photo: { ...reset, ...referenceOf(first.photo), img: first.photo.img },
         created: false,
@@ -358,9 +362,8 @@ export async function importPhoto(
     }
     const existing = pruneStagedIndex(projectHashKey);
     if (existing) {
-      existing.refs++;
       return {
-        photo: await decode({ ...reset, ...existing.ref }),
+        photo: await decode({ ...reset, ...existing }),
         created: false,
         repaired: false,
       };
@@ -380,8 +383,7 @@ export async function importPhoto(
       isNew: !match,
     });
     if (projectHashKey && !match && item.id) {
-      const ref = referenceOf(item);
-      stagedByProjectHash.set(projectHashKey, { ref, refs: 1 });
+      stagedByProjectHash.set(projectHashKey, referenceOf(item));
       stagedKeyById.set(item.id, projectHashKey);
     }
     return { photo: image, created: !match, repaired: !!match };

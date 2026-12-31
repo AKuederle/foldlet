@@ -11,6 +11,7 @@ import {
 declare global {
   interface Window {
     __fotoflexDb?: IDBDatabase;
+    __appDbOpens?: number;
     __failQuota?: boolean;
     __quotaFails?: number;
   }
@@ -54,11 +55,14 @@ try {
     const errors: Error[] = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.addInitScript(() => {
+      window.__appDbOpens = 0;
       const origOpen = indexedDB.open.bind(indexedDB);
       indexedDB.open = function (name: string, version?: number) {
         const req = version !== undefined ? origOpen(name, version) : origOpen(name);
-        if (name === "fotoflex") {
+        // Track only the app's versioned open, not unversioned test inspection opens.
+        if (name === "fotoflex" && version !== undefined) {
           req.addEventListener("success", () => {
+            window.__appDbOpens = (window.__appDbOpens ?? 0) + 1;
             window.__fotoflexDb = req.result;
           });
         }
@@ -69,17 +73,20 @@ try {
     await page.getByRole("button", { name: "Open example", exact: true }).click();
     await page.waitForSelector("#hex");
     await waitForWorkspace(page, (list) => list.length === 1);
+    const opensBeforeClose = await page.evaluate(() => window.__appDbOpens ?? 0);
+    assert.equal(opensBeforeClose, 1);
 
-    // Force-close the live IDB connection like mobile Chrome after returning from photo picker.
+    // Force-close the app's live IDB connection like mobile Chrome after returning from photo picker.
     await page.evaluate(() => {
       const db = window.__fotoflexDb;
-      if (!db) throw new Error("Expected live IDB connection");
+      if (!db) throw new Error("Expected live app IDB connection");
       db.close();
       db.dispatchEvent(new Event("close"));
     });
 
     await page.locator("#files").setInputFiles(uploadFixture("Peak.jpg"));
     await waitForWorkspace(page, (list) => list[0]?.library?.length === 7);
+    assert.equal(await page.evaluate(() => window.__appDbOpens ?? 0), opensBeforeClose + 1);
     assert.equal(await page.getByText(/Could not save/).count(), 0);
     await page.reload();
     await page.waitForSelector("#hex");
@@ -88,7 +95,7 @@ try {
     await context.close();
   }
 
-  // 3. QuotaExceededError shows one deduplicated classified toast with Retry and recovers.
+  // 3. QuotaExceededError shows one deduplicated classified toast, survives failed retries, and recovers.
   {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -96,6 +103,8 @@ try {
     });
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
     await page.addInitScript(() => {
       window.__quotaFails = 0;
       const origPut = IDBObjectStore.prototype.put;
@@ -120,13 +129,23 @@ try {
     // Deduplicated toast: never spam multiple error toasts.
     assert.equal(await page.getByText(/Browser storage is full/).count(), 1);
 
+    // Two consecutive failed retries must keep the warning + Retry action visible without errors.
+    const retryButton = page.getByRole("button", { name: "Retry", exact: true });
+    await retryButton.click();
+    await page.waitForFunction(() => (window.__quotaFails ?? 0) >= 3);
+    await retryButton.click();
+    await page.waitForFunction(() => (window.__quotaFails ?? 0) >= 4);
+    assert.equal(await page.getByText(/Browser storage is full/).count(), 1);
+    assert.equal(await retryButton.isVisible(), true);
+
     await page.evaluate(() => (window.__failQuota = false));
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await retryButton.click();
     await page.getByText(/Browser storage is full/).waitFor({ state: "hidden" });
     await waitForWorkspace(page, (list) => list[0]?.faces?.length === 6);
     await page.reload();
     await page.waitForSelector("#hex");
     assert.equal((await rawWorkspace(page))[0].faces.length, 6);
+    assert.deepEqual(errors, []);
     await context.close();
   }
 
@@ -148,6 +167,38 @@ try {
     await tabA.getByRole("button", { name: /^Face B/ }).click();
     await waitForWorkspace(tabA, (list) => list[0]?.index === 1);
     await tabB.getByText(/Another tab changed/).waitFor({ timeout: 4000 });
+    await context.close();
+  }
+
+  // 5. Batch uploads crossing the 5-item publish chunk preserve selection order ahead of existing photos.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(url);
+    await page.getByRole("button", { name: "Open example", exact: true }).click();
+    await page.waitForSelector("#hex");
+    const baseBytes = readFileSync("public/Peak.jpg");
+    const names = [
+      "batch-1.jpg",
+      "batch-2.jpg",
+      "batch-3.jpg",
+      "batch-4.jpg",
+      "batch-5.jpg",
+      "batch-6.jpg",
+    ];
+    await page.locator("#files").setInputFiles(
+      names.map((name, i) => ({
+        name,
+        mimeType: "image/jpeg",
+        buffer: Buffer.concat([baseBytes, Buffer.from(`batch-${i}`)]),
+      })),
+    );
+    await waitForWorkspace(page, (list) => list[0]?.library?.length === 12);
+    const savedNames = (await rawWorkspace(page))[0].library
+      .slice(0, 6)
+      .map((item: { name: string }) => item.name);
+    assert.deepEqual(savedNames, names);
     await context.close();
   }
 

@@ -241,6 +241,7 @@ try {
   await p.locator(".row button:first-child").nth(3).focus();
   await p.keyboard.press("Alt+ArrowUp");
   await p.keyboard.press("Alt+ArrowUp");
+  await waitForWorkspace(p, (list) => list[0]?.faces?.[1]?.placements?.length === 0);
   assert.deepEqual((await state()).faces[1], before.faces[3]);
   async function drop(wait = false) {
     await p.evaluate(async (wait) => {
