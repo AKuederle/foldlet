@@ -791,6 +791,24 @@ function createFakeIndexedDB() {
     const retry = await importPhoto([], "retry.jpg", cancelling, "proj-concurrent");
     assert.equal(retry.created, true);
     await discardImports([retry.photo]);
+
+    // Cancelling a repair must not leave bytes that hide a missing original.
+    const missing = { id: "missing-repair", name: "lost.jpg", hash: retry.photo.hash };
+    const stopRepair = new AbortController();
+    Image.prototype.decode = async () => {
+      stopRepair.abort();
+    };
+    try {
+      await assert.rejects(
+        importPhoto([missing], "lost.jpg", cancelling, "proj-concurrent", stopRepair.signal),
+      );
+    } finally {
+      Image.prototype.decode = decodeImage;
+    }
+    const repaired = await importPhoto([missing], "lost.jpg", cancelling, "proj-concurrent");
+    assert.equal(repaired.repaired, true);
+    assert.equal(repaired.photo.id, missing.id);
+    await discardImports([repaired.photo]);
   } finally {
     if (origImage)
       Object.defineProperty(globalThis, "Image", { configurable: true, value: origImage });

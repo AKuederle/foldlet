@@ -1,3 +1,5 @@
+import { observable } from "./observable";
+import { useSyncExternalStore } from "react";
 import type { PhotoRef, Photo, Tile, Project, WorkspaceProject, Store } from "./domain";
 import type { PhotoFolder, Connect, Listed } from "./sources";
 import type { PreviewRef } from "./thumbnails";
@@ -104,7 +106,8 @@ function LocalPhotoPreview({ item }: { item: Local }) {
 }
 
 export function usePhotoUpload(project: WorkspaceProject | undefined, store: Store) {
-  const [uploads, setUploads] = useState(0);
+  const [pending] = useState(() => observable(0));
+  const uploads = useSyncExternalStore(pending.subscribe, pending.get);
   const [repairs, setRepairs] = useState<Map<string, RepairedPhoto> | null>(null);
   async function load(...args: Parameters<typeof importPhoto>) {
     const result = await importPhoto(...args);
@@ -126,7 +129,7 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
   }
   async function add(images: (File | Listed)[], target = project) {
     if (!target) return;
-    setUploads((n) => n + 1);
+    pending.set(pending.get() + 1);
     const added: PhotoRef[] = [];
     let batch: PhotoRef[] = [];
     let lastInsertedKey: string | null = null;
@@ -228,11 +231,19 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
-      setUploads((n) => n - 1);
+      pending.set(pending.get() - 1);
     }
   }
 
-  return { busy: uploads > 0, upload, add, load, repairs, setRepairs };
+  return {
+    busy: uploads > 0,
+    isBusy: () => pending.get() > 0,
+    upload,
+    add,
+    load,
+    repairs,
+    setRepairs,
+  };
 }
 
 export function PhotoActions({

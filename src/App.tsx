@@ -289,14 +289,15 @@ export function App() {
         ("projectId" in next.params && current.params.projectId === next.params.projectId)
       )
         return false;
-      if (uploads.busy) {
+      function blockImport() {
         abandonStart();
         toast.info("Wait for photo imports to finish before switching projects.");
         return true;
       }
+      if (uploads.isBusy()) return blockImport();
       try {
         await flushPendingSave();
-        return false;
+        return uploads.isBusy() && blockImport();
       } catch (error) {
         abandonStart();
         reportSaveError(error, "Save this project before switching.");
@@ -323,7 +324,8 @@ export function App() {
       },
       (error) => {
         pending?.folders.forEach((folder) => folder.disconnect());
-        if (!controller.signal.aborted) setFailure(String(error));
+        if (!controller.signal.aborted)
+          setFailure(error instanceof Error ? error.message : "Could not open project.");
       },
     );
     return () => controller.abort();
@@ -336,6 +338,8 @@ export function App() {
   }
   async function restore(project: Project, signal: AbortSignal) {
     try {
+      await flushPendingSave();
+      signal.throwIfAborted();
       await save(project, signal);
     } catch (error) {
       throw Error(

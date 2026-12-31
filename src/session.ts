@@ -56,12 +56,14 @@ function createSession(catalog: WorkspaceProject[]) {
     async open(id: string, signal: AbortSignal, draft?: WorkspaceProject) {
       // Inactive documents may have changed in another tab since startup.
       if (draft && "stored" in draft) throw Error("Expected a newly created project");
-      const record = draft
+      const read = draft
         ? undefined
         : await runtime.runPromise(
-            Effect.flatMap(ProjectStore, (store) => store.read(id)),
+            Effect.either(Effect.flatMap(ProjectStore, (store) => store.read(id))),
             { signal },
           );
+      if (read && Either.isLeft(read)) throw read.left;
+      const record = read?.right;
       const missing: PhotoRef[] = [];
       const source = draft ?? openStored(record!.project);
       const project =

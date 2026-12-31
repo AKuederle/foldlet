@@ -69,7 +69,7 @@ export function convertIfHeic(
 
 // Coordinate overlapping imports of identical bytes within one project so
 // concurrent folder/desktop actions consolidate onto a single staged ID.
-const stagedByProjectHash = new Map<string, { ref: PhotoRef; claims: number }>();
+const stagedByProjectHash = new Map<string, { ref: PhotoRef; claims: number; repaired: boolean }>();
 const stagedKeyById = new Map<string, string>();
 const inFlightImports = new Map<
   string,
@@ -390,7 +390,12 @@ export function importPhoto(
       Effect.tryPromise(() =>
         stageImport(library, name, projectId, blob, hash, sourceHash, existingMatch),
       ),
-      (result) => (signal?.aborted ? Effect.interrupt : Effect.succeed(result)),
+      (result) => {
+        if (signal?.aborted) return Effect.interrupt;
+        // A successful repair belongs to the existing library entry, not the
+        // picker draft. Keep its temporary lease until the writer commits.
+        return Effect.succeed(result.repaired ? { ...result, claimed: false } : result);
+      },
       (result, exit) =>
         Exit.isFailure(exit) && result.claimed
           ? Effect.promise(() => discardImports([result.photo]))
@@ -433,7 +438,7 @@ async function stageImport(
       return {
         photo: decoded,
         created: false,
-        repaired: false,
+        repaired: existing.repaired,
         claimed: true,
       };
     } catch (error) {
@@ -463,9 +468,13 @@ async function stageImport(
         }
       : { id: crypto.randomUUID(), name, hash, ...(sourceHash ? { sourceHash } : {}) };
     const image = await decode({ ...reset, ...item }, blob);
-    const claimed = !match && !!item.id;
+    const claimed = !!item.id;
     if (claimed && item.id) {
-      stagedByProjectHash.set(projectHashKey, { ref: referenceOf(item), claims: 1 });
+      stagedByProjectHash.set(projectHashKey, {
+        ref: referenceOf(item),
+        claims: 1,
+        repaired: !!match,
+      });
       stagedKeyById.set(item.id, projectHashKey);
     }
     return { photo: image, created: !match, repaired: !!match, claimed };
