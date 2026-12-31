@@ -79,7 +79,9 @@ try {
   await page.getByText("Already in this project").waitFor();
   assert.equal((await library()).length, 8);
 
-  // 3. Linked folder: identical HEIC shows as Added; new HEIC shows decoded thumbnail before import.
+  // 3. Linked folder after reload: identical HEIC still shows as Added (via durable sourceHash) with decoded thumbnail.
+  await page.reload();
+  await page.waitForSelector("#hex");
   const folder = join(tmp, "PhonePhotos");
   mkdirSync(folder, { recursive: true });
   copyFileSync("fixtures/sample-opaque.heic", join(folder, "already-imported.heic"));
@@ -172,7 +174,31 @@ try {
   await fresh.waitForSelector("#hex");
   await fresh.locator("input#files").setInputFiles(["fixtures/sample-opaque.heic"]);
   await fresh.getByText("Restored missing photos").waitFor();
-  assert.equal((await readStoredPhoto(fresh, restoredOpaque.id))?.type, "image/jpeg");
+  const repairedInfo = await fresh.evaluate(async (photoId) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open("fotoflex", 2);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const blob = await new Promise<Blob | undefined>((resolve, reject) => {
+      const req = db.transaction("photos").objectStore("photos").get(photoId);
+      req.onsuccess = () => resolve(req.result as Blob | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    const digest = blob
+      ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())), (b) =>
+          b.toString(16).padStart(2, "0"),
+        ).join("")
+      : null;
+    const saved = JSON.parse(localStorage["fotoflex.workspace"])[0].library.find(
+      (item: { id?: string }) => item.id === photoId,
+    );
+    return { type: blob?.type, digest, hash: saved?.hash, sourceHash: saved?.sourceHash };
+  }, restoredOpaque.id);
+  assert.equal(repairedInfo.type, "image/jpeg");
+  assert.equal(repairedInfo.hash, repairedInfo.digest);
+  assert.equal(repairedInfo.sourceHash, rawOpaqueHash);
   await freshContext.close();
 
   // 6. Native fast path: stub createImageBitmap for HEIC to verify JPEG (opaque) / PNG (alpha).

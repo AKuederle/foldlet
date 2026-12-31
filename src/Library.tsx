@@ -19,7 +19,7 @@ import {
   imageFiles,
   projectPhotos,
   photoKey as key,
-  resolvePhotoHash,
+  type RepairedPhoto,
 } from "./projects";
 import { useQuery } from "@tanstack/react-query";
 import { photoQueries, previewId, previewOptions, folderPreviewOptions } from "./thumbnails";
@@ -106,13 +106,19 @@ function LocalPhotoPreview({ item }: { item: Local }) {
 
 export function usePhotoUpload(project: WorkspaceProject | undefined, store: Store) {
   const [uploads, setUploads] = useState(0);
-  const [repairs, setRepairs] = useState<Map<string, HTMLImageElement> | null>(null);
+  const [repairs, setRepairs] = useState<Map<string, RepairedPhoto> | null>(null);
   async function load(...args: Parameters<typeof importPhoto>) {
     const result = await importPhoto(...args);
     if (result.repaired) {
       const id = key(result.photo);
       void photoQueries.invalidateQueries({ queryKey: ["photo", id] });
-      setRepairs((current) => new Map(current).set(id, result.photo.img));
+      setRepairs((current) =>
+        new Map(current).set(id, {
+          img: result.photo.img,
+          hash: result.photo.hash,
+          sourceHash: result.photo.id !== undefined ? result.photo.sourceHash : undefined,
+        }),
+      );
     }
     return result;
   }
@@ -254,17 +260,18 @@ export function Library({
     .flatMap((f) => f.tiles)
     .filter((t) => !t.empty);
   const items = projectPhotos(project);
-  const savedByHash = new Map(items.filter((t) => t.hash).map((t) => [t.hash, key(t)]));
+  const savedByHash = new Map<string, string>();
+  for (const item of items) {
+    if (item.hash) savedByHash.set(item.hash, key(item));
+    if (item.id !== undefined && item.sourceHash) savedByHash.set(item.sourceHash, key(item));
+  }
   function grid(list: LibraryItem[]) {
     return (
       <div className="libraryGrid">
         {list.map((item) => {
           const id =
             "source" in item
-              ? (item.savedId ??
-                (item.hash
-                  ? (savedByHash.get(item.hash) ?? savedByHash.get(resolvePhotoHash(item.hash)))
-                  : undefined))
+              ? (item.savedId ?? (item.hash ? savedByHash.get(item.hash) : undefined))
               : key(item);
           const chosen = !active.empty && id === key(active);
           const placed = used.some((t) => key(t) === id);

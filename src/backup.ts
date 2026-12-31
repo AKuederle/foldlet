@@ -51,7 +51,15 @@ const archiveSchema = z.object({
   printStyle,
   preview: z.string(),
   library: limited(
-    z.object({ name: z.string().min(1).max(1024), type: mime, hash: z.string() }),
+    z.object({
+      name: z.string().min(1).max(1024),
+      type: mime,
+      hash: z.string(),
+      sourceHash: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+    }),
     maxPhotos,
   ),
 });
@@ -111,10 +119,17 @@ export async function makeBackup(project: Project, signal: AbortSignal) {
     sizeCheck(size);
     const bytes = new Uint8Array(await blob.arrayBuffer());
     files["photos/" + i] = bytes;
+    const sourceHash =
+      item.id !== undefined && item.sourceHash
+        ? item.sourceHash
+        : blob !== raw
+          ? await checksum(new Uint8Array(await raw.arrayBuffer()))
+          : undefined;
     library.push({
       name: item.name,
       type: mime.safeParse(type).success ? type : "",
       hash: await checksum(bytes),
+      ...(sourceHash ? { sourceHash } : {}),
     });
   }
   const canvas = document.createElement("canvas");
@@ -196,12 +211,18 @@ async function readArchive(blob: Blob) {
     check(bytes && hash === (await checksum(bytes)));
     originals.push(new File([bytes], name, { type }));
   }
-  const unique = new Map<string, { name: string; id: string; hash: string }>();
+  const unique = new Map<
+    string,
+    { name: string; id: string; hash: string; sourceHash?: string }
+  >();
   const filesToImport: File[] = [];
-  const photos = library.map(({ name, hash }, i) => {
+  const photos = library.map(({ name, hash, sourceHash }, i) => {
     const existing = unique.get(hash);
-    if (existing) return existing;
-    const item = { name, hash, id: crypto.randomUUID() };
+    if (existing) {
+      if (sourceHash && !existing.sourceHash) existing.sourceHash = sourceHash;
+      return existing;
+    }
+    const item = { name, hash, id: crypto.randomUUID(), ...(sourceHash ? { sourceHash } : {}) };
     unique.set(hash, item);
     filesToImport.push(originals[i]);
     return item;
@@ -261,12 +282,14 @@ export async function restoreBackup(blob: Blob, signal: AbortSignal, open: Resto
     project.faces.flatMap(({ tiles }) => tiles.flatMap((t) => (t.empty ? [] : [t.id]))),
   );
   const images = new Map<string, HTMLImageElement>();
+  const byId = new Map(project.library.map((item) => [item.id, item]));
   try {
     for (const [i, item] of project.library.entries()) {
       signal.throwIfAborted();
       const raw = originals[i];
       const normalized = await convertIfHeic(raw);
       if (normalized !== raw) {
+        if (!item.sourceHash) item.sourceHash = item.hash;
         item.hash = await checksum(new Uint8Array(await normalized.arrayBuffer()));
       }
       const { img } = await decode(item, normalized);
@@ -279,7 +302,12 @@ export async function restoreBackup(blob: Blob, signal: AbortSignal, open: Resto
           if (tile.empty) return tile;
           const img = images.get(tile.id!);
           check(img);
-          return { ...tile, img };
+          const ref = byId.get(tile.id!);
+          return {
+            ...tile,
+            ...(ref ? { hash: ref.hash, ...(ref.sourceHash ? { sourceHash: ref.sourceHash } : {}) } : {}),
+            img,
+          };
         }),
       ),
     }));
