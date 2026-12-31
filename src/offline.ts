@@ -15,7 +15,8 @@ self.addEventListener("activate", (event) => {
             .filter((key) => key.startsWith("fotoflex-shell-") && key !== cacheName)
             .map((key) => caches.delete(key)),
         ),
-      ),
+      )
+      .then(() => self.clients.claim()),
   );
 });
 self.addEventListener("fetch", (event) => {

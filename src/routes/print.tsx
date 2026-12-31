@@ -22,21 +22,14 @@ function PrintView() {
   const page = Route.useSearch({ select: (search) => search.page });
   const navigate = Route.useNavigate();
   const { format } = p;
+  function showSheet(sheet: number, replace = false) {
+    return navigate({ search: (prev) => ({ ...prev, page: sheet }), resetScroll: false, replace });
+  }
   return (
     <>
       <div className="space">
         {size.fits ? (
-          <Page
-            p={p}
-            model={model}
-            page={page - 1}
-            onPageChange={(next) =>
-              navigate({
-                search: (prev) => ({ ...prev, page: next + 1 }),
-                resetScroll: false,
-              })
-            }
-          />
+          <Page p={p} model={model} page={page - 1} onPageChange={(next) => showSheet(next + 1)} />
         ) : (
           <div className="invalidSize">
             {size.value > size.max
@@ -48,7 +41,15 @@ function PrintView() {
         )}
       </div>
       <div id="footer">
-        <PrintSize key={p.id} project={p} change={change} />
+        <PrintSize
+          key={p.id}
+          project={p}
+          change={(patch) => {
+            change(patch);
+            if (patch.printStyle && patch.printStyle !== p.printStyle && page !== 1)
+              void showSheet(1, true);
+          }}
+        />
         <div className="printActions">
           <button id="go" className="primary" disabled={!size.fits} onClick={() => window.print()}>
             <Printer /> Print / Save PDF

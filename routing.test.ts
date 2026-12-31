@@ -284,6 +284,10 @@ try {
   await searchPage.waitForSelector("#layout canvas");
   assert.equal(await searchPage.locator(".space .pagePicker span").innerText(), "Print 3 of 3");
 
+  await searchPage.getByRole("radio", { name: "Folding" }).click();
+  await searchPage.waitForURL(new URL("/print", url).href);
+  assert.match(await searchPage.locator(".space .pagePicker span").innerText(), /^Print 1 of /);
+
   // Root loader errors surface errorComponent and recover via router.invalidate().
   await searchPage.evaluate(() => {
     localStorage.setItem("fotoflex.workspace", "{broken");
@@ -304,7 +308,14 @@ try {
   await six.getByText("Hexa-hexaflexagon", { exact: true }).click();
   await six.getByRole("button", { name: "Continue" }).click();
   await six.getByRole("button", { name: "Create project" }).click();
+  await six.waitForSelector("#hex");
+  await six.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const stage = await six.locator("#stage").elementHandle();
+  assert(stage);
+  await six.context().setOffline(true);
   await six.getByRole("link", { name: "Print", exact: true }).click();
+  await six.waitForSelector("#layout canvas");
+  assert(await stage.evaluate((el) => el.isConnected));
   assert.equal(await six.locator("#size-details strong").innerText(), "5 prints");
   await six.getByRole("radio", { name: "Folding" }).click();
   assert(await six.locator("#go").isDisabled());
@@ -312,8 +323,12 @@ try {
   await six.waitForSelector("#layout canvas");
   assert(await six.getByRole("radio", { name: "20 cm" }).isChecked());
   assert(await six.locator("#go").isEnabled());
-  await six.evaluate(() => navigator.serviceWorker.ready.then(() => true));
-  await six.context().setOffline(true);
+  const format = await six.locator("#layout-format").inputValue();
+  await six.waitForFunction(
+    (value) => JSON.parse(localStorage["fotoflex.workspace"])[0].format === Number(value),
+    format,
+  );
+
   for (const [path, selector] of [
     ["/print", "#layout canvas"],
     ["/preview", ".preview canvas"],
