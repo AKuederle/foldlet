@@ -104,12 +104,12 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
 
 export async function pickDirectory() {
   const handle = await window.showDirectoryPicker({ mode: "read" });
-  let count = 0;
   return source(
     "Device folder",
     { key: "", name: handle.name, handle },
     async ({ key, handle }, signal) => {
       if (!handle) throw Error("Missing directory handle");
+      let count = 0;
       const children: Entry<PhotoEntry>[] = [];
       for await (const entry of handle.values()) {
         signal.throwIfAborted();

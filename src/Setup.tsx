@@ -206,6 +206,9 @@ export function Setup({
                     <strong>
                       {folder.root.name} · {folder.photos.length}
                     </strong>
+                    {folder.unreadable && (
+                      <p role="alert">Some files or folders could not be read.</p>
+                    )}
                   </>
                 ) : (
                   <ConnectFolder connect={setFolder} onBusy={setConnecting} />
