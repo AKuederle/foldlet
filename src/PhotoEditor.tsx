@@ -87,7 +87,11 @@ export function PhotoEditor({
   );
   function turnGuide(next: boolean) {
     if (next === up) return;
-    localStorage.setItem(orientationKey, String(next));
+    try {
+      localStorage.setItem(orientationKey, String(next));
+    } catch {
+      // A full storage quota should not prevent editing.
+    }
     setUp(next);
     // Keep the photo in screen coordinates. Clamp only if the new mask exposes an edge.
     const { x, y } = crop(f, next ? centerUpTile : target);

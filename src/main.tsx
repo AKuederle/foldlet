@@ -389,7 +389,11 @@ function Editor({
     >(""),
     [pending, setPending] = useState<Swap | null>(null),
     [selection, setSelection] = useState<number[] | null>(null),
-    [draft, setDraft] = useState<{ photo: DecodedPhoto; grouping?: boolean } | null>(null),
+    [draft, setDraft] = useState<{
+      photo: DecodedPhoto;
+      grouping?: boolean;
+      copied?: boolean;
+    } | null>(null),
     [targets, setTargets] = useState<number[]>([]),
     [hover, setHover] = useState<number | null>(null);
   const [wide, setWide] = useState(() => matchMedia("(min-width: 961px)").matches);
@@ -1145,7 +1149,7 @@ function Editor({
       {modal === "photo" && editing && (
         <PhotoEditor
           dialog={photoDialog}
-          existing={!draft}
+          existing={!draft || !!draft.copied}
           photo={editing}
           grouping={draft?.grouping}
           tile={draft ? (targets.length > 1 ? targets : targets[0]) : region}
@@ -1276,6 +1280,7 @@ function Editor({
                             onClick={() => {
                               const source = transfer(t, k, targets[0]);
                               setDraft({
+                                copied: true,
                                 photo: targets.length === 1 ? source : { ...source, ...reset },
                               });
                               show("photo");

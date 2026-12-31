@@ -345,6 +345,17 @@ try {
   assert.equal(await button("Center up").getAttribute("aria-pressed"), "true");
   assert.equal(await detail.getAttribute("data-transform"), matrix);
   await button("Cancel").click();
+  await gallery.locator(".row button:first-of-type").nth(3).click();
+  await gallery.click('[data-tile="0"]');
+  await button("Copy face B triangle 1").click();
+  assert.equal(await detail.getAttribute("data-transform"), matrix);
+  await button("Done").click();
+  await gallery.waitForSelector("#detailPhoto", { state: "detached" });
+  const [copied] = await savedProjects(gallery);
+  const source = copied.faces[1].tiles[0],
+    dest = copied.faces[3].tiles[0];
+  assert(!source.empty && !dest.empty);
+  assert.equal(dest.r, source.r);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
