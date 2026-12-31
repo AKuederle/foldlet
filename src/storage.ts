@@ -64,6 +64,7 @@ const commitListeners = new Set<(ids: string[]) => void>();
 let writerQueue: Promise<void> = Promise.resolve();
 let latestScheduled: StoredProject[] | null = null;
 let scheduleSeq = 0;
+let lastCommittedSeq = 0;
 let autosavePending = false;
 let autosaveQueued = false;
 let autosaveRunning = false;
@@ -616,9 +617,14 @@ async function drainAutosave() {
   try {
     while (autosavePending && latestScheduled) {
       const target = latestScheduled;
+      const targetSeq = scheduleSeq;
       autosavePending = false;
       try {
-        await enqueueWrite(() => commitWorkspace(target, { trackState: true }));
+        await enqueueWrite(async () => {
+          if (targetSeq <= lastCommittedSeq) return;
+          await commitWorkspace(target, { trackState: true });
+          if (targetSeq > lastCommittedSeq) lastCommittedSeq = targetSeq;
+        });
       } catch {
         // Error and conflict states are published to saveState; stop retrying until
         // the next user edit or explicit retrySave().
@@ -646,6 +652,7 @@ export function saveNow(projects: StoredProject[], signal?: AbortSignal): Promis
   const seqAtCall = scheduleSeq;
   return enqueueWrite(async () => {
     await commitWorkspace(projects, { signal, trackState: false });
+    if (seqAtCall > lastCommittedSeq) lastCommittedSeq = seqAtCall;
     if (scheduleSeq === seqAtCall) {
       latestScheduled = projects;
       autosavePending = false;
@@ -656,8 +663,12 @@ export function saveNow(projects: StoredProject[], signal?: AbortSignal): Promis
 export function retrySave(): Promise<void> {
   if (!latestScheduled) return Promise.resolve();
   const target = latestScheduled;
+  const targetSeq = scheduleSeq;
   autosavePending = false;
-  return enqueueWrite(() => commitWorkspace(target, { trackState: true }));
+  return enqueueWrite(async () => {
+    await commitWorkspace(target, { trackState: true });
+    if (targetSeq > lastCommittedSeq) lastCommittedSeq = targetSeq;
+  });
 }
 
 export function flushPendingSave(): Promise<void> {
@@ -672,6 +683,8 @@ export function resetStorageForTesting() {
   autosavePending = false;
   autosaveQueued = false;
   latestScheduled = null;
+  scheduleSeq = 0;
+  lastCommittedSeq = 0;
   dbPromise = undefined;
   expectedRev = 0;
   persistRequested = false;

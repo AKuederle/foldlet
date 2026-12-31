@@ -106,6 +106,7 @@ import { sheet, geometry, packing, finishedSize, formats, formatGroups } from ".
 import {
   autosave,
   create,
+  deleteStoredPhotos,
   discardImports,
   example,
   flushPendingSave,
@@ -583,6 +584,12 @@ function createFakeIndexedDB() {
   await flushPendingSave();
   assert.equal((await initial())[0].name, "Draft 3");
 
+  // A pending autosave scheduled before an explicit save must not overwrite it afterward.
+  autosave([{ ...editableProject, name: "Older autosave" }]);
+  await save([{ ...editableProject, name: "Newer explicit save" }]);
+  await flushPendingSave();
+  assert.equal((await initial())[0].name, "Newer explicit save");
+
   // A failed explicit save (e.g. failed delete/restore) must not replace the retry target.
   fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
   autosave([{ ...editableProject, name: "Unsaved edit" }]);
@@ -659,7 +666,8 @@ function createFakeIndexedDB() {
     assert.equal(first.photo.id, second.photo.id);
     assert.equal(first.created, true);
     assert.equal(second.created, false);
-    // Committing and then explicitly deleting the deduplicated photo must remove it from IDB.
+    // If the creator cancels after another placement adopted/committed the shared import,
+    // discardImports must keep the committed original intact; explicit deleteStoredPhotos removes it.
     await save([
       {
         ...editableProject,
@@ -668,7 +676,28 @@ function createFakeIndexedDB() {
     ]);
     assert.equal(fake.stores.get("photos")!.has(first.photo.id!), true);
     await discardImports([{ id: first.photo.id!, name: first.photo.name }]);
+    assert.equal(fake.stores.get("photos")!.has(first.photo.id!), true);
+    await deleteStoredPhotos([{ id: first.photo.id!, name: first.photo.name }]);
     assert.equal(fake.stores.get("photos")!.has(first.photo.id!), false);
+
+    // If the creator cancels BEFORE commit while another overlapping import holds a claim,
+    // the shared staged blob must remain staged for the surviving import to commit.
+    const fileC = new Blob(["shared-before-commit"], { type: "image/jpeg" });
+    const [drop1, drop2] = await Promise.all([
+      importPhoto([], "c1.jpg", fileC, "proj-concurrent"),
+      importPhoto([], "c2.jpg", fileC, "proj-concurrent"),
+    ]);
+    assert.equal(drop1.photo.id, drop2.photo.id);
+    await discardImports([drop1.photo]);
+    await save([
+      {
+        ...editableProject,
+        library: [{ id: drop2.photo.id!, name: drop2.photo.name, hash: drop2.photo.hash }],
+      },
+    ]);
+    assert.equal(fake.stores.get("photos")!.has(drop2.photo.id!), true);
+    await deleteStoredPhotos([drop2.photo]);
+    assert.equal(fake.stores.get("photos")!.has(drop2.photo.id!), false);
   } finally {
     if (origImage)
       Object.defineProperty(globalThis, "Image", { configurable: true, value: origImage });

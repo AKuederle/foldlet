@@ -57,7 +57,7 @@ export const THUMB_MAX_SIDE = 320;
 
 // Coordinate overlapping imports of identical bytes within one project so
 // concurrent folder/desktop actions consolidate onto a single staged ID.
-const stagedByProjectHash = new Map<string, PhotoRef>();
+const stagedByProjectHash = new Map<string, { ref: PhotoRef; claims: number }>();
 const stagedKeyById = new Map<string, string>();
 const inFlightImports = new Map<
   string,
@@ -75,13 +75,13 @@ onCommit((ids) => {
 });
 
 function pruneStagedIndex(projectHashKey: string) {
-  const ref = stagedByProjectHash.get(projectHashKey);
-  if (ref && ref.id && !isStaged(ref.id)) {
+  const entry = stagedByProjectHash.get(projectHashKey);
+  if (entry && entry.ref.id && !isStaged(entry.ref.id)) {
     stagedByProjectHash.delete(projectHashKey);
-    stagedKeyById.delete(ref.id);
+    stagedKeyById.delete(entry.ref.id);
     return undefined;
   }
-  return ref;
+  return entry;
 }
 
 export function drawThumbnailBlob(
@@ -116,7 +116,31 @@ export function drawThumbnailBlob(
   });
 }
 
+// Cancel unpublished temporary imports without disturbing blobs adopted or
+// already committed by another concurrent placement.
 export async function discardImports(images: PhotoRef[]) {
+  const idsToDrop: string[] = [];
+  for (const image of images) {
+    const id = image?.id;
+    if (!id || !isStaged(id)) continue;
+    const projectHashKey = stagedKeyById.get(id);
+    if (projectHashKey) {
+      const entry = stagedByProjectHash.get(projectHashKey);
+      if (entry && entry.claims > 1) {
+        entry.claims--;
+        continue;
+      }
+      stagedByProjectHash.delete(projectHashKey);
+      stagedKeyById.delete(id);
+    }
+    idsToDrop.push(id);
+  }
+  if (!idsToDrop.length) return;
+  await discardBlobs(idsToDrop);
+}
+
+// Explicit project-photo deletion removes committed originals and thumbnails.
+export async function deleteStoredPhotos(images: PhotoRef[]) {
   const idsToDrop: string[] = [];
   for (const image of images) {
     const id = image?.id;
@@ -354,6 +378,8 @@ export async function importPhoto(
     const running = inFlightImports.get(projectHashKey);
     if (running) {
       const first = await running;
+      const entry = pruneStagedIndex(projectHashKey);
+      if (entry) entry.claims++;
       return {
         photo: { ...reset, ...referenceOf(first.photo), img: first.photo.img },
         created: false,
@@ -362,8 +388,9 @@ export async function importPhoto(
     }
     const existing = pruneStagedIndex(projectHashKey);
     if (existing) {
+      existing.claims++;
       return {
-        photo: await decode({ ...reset, ...existing }),
+        photo: await decode({ ...reset, ...existing.ref }),
         created: false,
         repaired: false,
       };
@@ -383,7 +410,7 @@ export async function importPhoto(
       isNew: !match,
     });
     if (projectHashKey && !match && item.id) {
-      stagedByProjectHash.set(projectHashKey, referenceOf(item));
+      stagedByProjectHash.set(projectHashKey, { ref: referenceOf(item), claims: 1 });
       stagedKeyById.set(item.id, projectHashKey);
     }
     return { photo: image, created: !match, repaired: !!match };

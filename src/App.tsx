@@ -57,6 +57,7 @@ import {
   photoKey,
   clearPhotos,
   decode,
+  deleteStoredPhotos,
   discardImports,
   blockedMessage,
   storageBlocked,
@@ -507,7 +508,7 @@ function Editor({
         if (entry.savedId && keys.has(entry.savedId)) delete entry.savedId;
     forget(keys);
     store(withoutPhoto);
-    discardImports(items).catch(() => toast.error("Could not remove the stored copy."));
+    deleteStoredPhotos(items).catch(() => toast.error("Could not remove the stored copy."));
     return true;
   }
   function updateFace(updated: Face, remember = true) {
