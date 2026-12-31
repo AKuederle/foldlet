@@ -661,11 +661,12 @@ export function saveNow(projects: StoredProject[], signal?: AbortSignal): Promis
 }
 
 export function retrySave(): Promise<void> {
-  if (!latestScheduled) return Promise.resolve();
-  const target = latestScheduled;
-  const targetSeq = scheduleSeq;
+  const capturedSeq = scheduleSeq;
   autosavePending = false;
   return enqueueWrite(async () => {
+    if (!latestScheduled || capturedSeq <= lastCommittedSeq) return;
+    const target = latestScheduled;
+    const targetSeq = scheduleSeq;
     await commitWorkspace(target, { trackState: true });
     if (targetSeq > lastCommittedSeq) lastCommittedSeq = targetSeq;
   });

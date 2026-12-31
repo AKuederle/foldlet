@@ -602,13 +602,23 @@ function createFakeIndexedDB() {
   await retrySave();
   assert.equal((await initial())[0].name, "Unsaved edit");
 
+  // A retry queued behind an in-flight explicit save must not overwrite the explicit save
+  // if that explicit save succeeds.
+  fake.setNextPutError(new DOMException("Full", "QuotaExceededError"));
+  autosave([{ ...editableProject, name: "Failed autosave A" }]);
+  await flushPendingSave();
+  const explicit = save([{ ...editableProject, name: "Explicit save B" }]);
+  const queuedRetry = retrySave();
+  await Promise.all([explicit, queuedRetry]);
+  assert.equal((await initial())[0].name, "Explicit save B");
+
   // Malformed workspace records must reject instead of opening as empty.
   const validSnapshot = fake.stores.get("workspace")!.get("current");
   fake.stores.get("workspace")!.set("current", { projects: expected });
   await assert.rejects(initial, /corrupted/);
   assert.deepEqual(fake.stores.get("workspace")!.get("current"), { projects: expected });
   fake.stores.get("workspace")!.set("current", validSnapshot);
-  assert.equal((await initial())[0].name, "Unsaved edit");
+  assert.equal((await initial())[0].name, "Explicit save B");
 
   // Legacy localStorage migration: invalid or newer snapshots are rejected untouched;
   // valid legacy snapshots migrate once into IDB and remove the localStorage key.
@@ -698,6 +708,21 @@ function createFakeIndexedDB() {
     assert.equal(fake.stores.get("photos")!.has(drop2.photo.id!), true);
     await deleteStoredPhotos([drop2.photo]);
     assert.equal(fake.stores.get("photos")!.has(drop2.photo.id!), false);
+
+    // Cancelling a batch containing two identical staged photos releases both claims so
+    // a subsequent upload of the same bytes creates a fresh library entry.
+    const fileD = new Blob(["duplicate-in-cancelled-batch"], { type: "image/jpeg" });
+    const dup1 = await importPhoto([], "d1.jpg", fileD, "proj-concurrent");
+    const dup2 = await importPhoto([], "d2.jpg", fileD, "proj-concurrent");
+    assert.equal(dup1.created, true);
+    assert.equal(dup1.claimed, true);
+    assert.equal(dup2.created, false);
+    assert.equal(dup2.claimed, true);
+    await discardImports([dup1.photo, dup2.photo]);
+    const readded = await importPhoto([], "d3.jpg", fileD, "proj-concurrent");
+    assert.equal(readded.created, true);
+    assert.notEqual(readded.photo.id, dup1.photo.id);
+    await discardImports([readded.photo]);
   } finally {
     if (origImage)
       Object.defineProperty(globalThis, "Image", { configurable: true, value: origImage });

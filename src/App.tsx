@@ -760,14 +760,16 @@ function Editor({
     try {
       const result: DecodedPhoto[] = [];
       const created: DecodedPhoto[] = [];
+      const claimed: DecodedPhoto[] = [];
       try {
         for (const file of list.slice(0, limit)) {
           const imported = await uploads.load([...p.library, ...created], file.name, file, p.id);
           result.push(imported.photo);
           if (imported.created) created.push(imported.photo);
+          if (imported.claimed) claimed.push(imported.photo);
         }
       } catch {
-        await discardImports(created);
+        await discardImports(claimed);
         return toast.error("Could not import these photos. Check file formats and storage.");
       }
       let updated;
@@ -779,7 +781,7 @@ function Editor({
         updated = { tiles, selected: picked?.[0] ?? firstTile };
       }
       if (!commitImport(start, updated)) {
-        await discardImports(created);
+        await discardImports(claimed);
         return;
       }
       toast.success(
@@ -813,7 +815,7 @@ function Editor({
     if ("file" in item) return uploads.load(p.library, item.name, item.file, p.id);
     const data = { ...reset, ...referenceOf(item) };
     const photo = "img" in item ? { ...data, img: item.img } : await decode(data);
-    return { photo, created: false };
+    return { photo, created: false, claimed: false };
   }
   async function pickPhoto(item: File | LibraryItem) {
     const request = new AbortController();
@@ -821,17 +823,17 @@ function Editor({
     requestPhoto.current = request;
     setOpening(true);
     try {
-      const { photo, created } = await resolvePhoto(item);
+      const { photo, claimed } = await resolvePhoto(item);
       if (
         request.signal.aborted ||
         !dialog.current?.open ||
         latest.current.modal !== "Select photo" ||
         draftImport.current
       ) {
-        if (created) await discardImports([photo]);
+        if (claimed) await discardImports([photo]);
         return;
       }
-      if (created) draftImport.current = photo;
+      if (claimed) draftImport.current = photo;
       setDraft({ photo, linked: "source" in item ? item : undefined });
       show("photo");
     } catch {
@@ -847,7 +849,7 @@ function Editor({
         ? selection
         : members(face, target ?? tile);
     try {
-      const { photo: image, created } = await resolvePhoto(item);
+      const { photo: image, claimed } = await resolvePhoto(item);
       if (
         !("source" in item && item.source.signal.aborted) &&
         commitImport(index, assign(face, ids, image))
@@ -857,7 +859,7 @@ function Editor({
           links.refresh();
         }
         if (view === "/preview" && latest.current.view === view) showDesign();
-      } else if (created) await discardImports([image]);
+      } else if (claimed) await discardImports([image]);
     } catch (error) {
       if ("source" in item) {
         if (!item.source.signal.aborted)

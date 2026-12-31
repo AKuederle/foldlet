@@ -61,7 +61,7 @@ const stagedByProjectHash = new Map<string, { ref: PhotoRef; claims: number }>()
 const stagedKeyById = new Map<string, string>();
 const inFlightImports = new Map<
   string,
-  Promise<{ photo: Photo; created: boolean; repaired: boolean }>
+  Promise<{ photo: Photo; created: boolean; repaired: boolean; claimed: boolean }>
 >();
 
 onCommit((ids) => {
@@ -384,15 +384,19 @@ export async function importPhoto(
         photo: { ...reset, ...referenceOf(first.photo), img: first.photo.img },
         created: false,
         repaired: first.repaired,
+        claimed: !!entry,
       };
     }
     const existing = pruneStagedIndex(projectHashKey);
     if (existing) {
-      existing.claims++;
+      const decoded = await decode({ ...reset, ...existing.ref });
+      const current = pruneStagedIndex(projectHashKey);
+      if (current === existing) existing.claims++;
       return {
-        photo: await decode({ ...reset, ...existing.ref }),
+        photo: decoded,
         created: false,
         repaired: false,
+        claimed: current === existing,
       };
     }
   }
@@ -401,7 +405,7 @@ export async function importPhoto(
     const match = library.find((item) => item.hash === hash);
     if (match) {
       const existing = await decode({ ...reset, ...match }).catch(() => null);
-      if (existing) return { photo: existing, created: false, repaired: false };
+      if (existing) return { photo: existing, created: false, repaired: false, claimed: false };
       if (!match.id) throw Error("Sample unavailable");
     }
     // Persist the exact bytes hashed above. A device File can change on disk.
@@ -409,11 +413,12 @@ export async function importPhoto(
     const image = await decode({ ...reset, ...item }, new Blob([bytes], { type: file.type }), {
       isNew: !match,
     });
-    if (projectHashKey && !match && item.id) {
+    const claimed = !match && !!item.id;
+    if (projectHashKey && claimed && item.id) {
       stagedByProjectHash.set(projectHashKey, { ref: referenceOf(item), claims: 1 });
       stagedKeyById.set(item.id, projectHashKey);
     }
-    return { photo: image, created: !match, repaired: !!match };
+    return { photo: image, created: !match, repaired: !!match, claimed };
   };
 
   if (!projectHashKey) return run();
