@@ -6,12 +6,33 @@ import { Button } from "@/components/ui/button";
 import { configured, connectDrive, loadGoogle } from "./drive";
 import { deviceFolder, pickDirectory, nextcloud, scanFolder } from "./sources";
 
+export function useFolders() {
+  const [folders, setFolders] = useState<PhotoFolder[]>([]);
+  const connect: Connect = (next, previous) => {
+    previous?.disconnect();
+    setFolders((current) =>
+      previous
+        ? current.flatMap((folder) => (folder === previous ? (next ? [next] : []) : [folder]))
+        : next
+          ? [...current, next]
+          : current,
+    );
+  };
+  function reset(next: PhotoFolder[] = []) {
+    folders.forEach((folder) => folder.disconnect());
+    setFolders(next);
+  }
+  return { folders, connect, reset };
+}
+
 export function ConnectFolder({
   connect,
   onBusy,
+  label = "Connect folder",
 }: {
   connect: Connect;
   onBusy?: (busy: boolean) => void;
+  label?: string;
 }) {
   type Mode = "" | "sources" | "google" | "nextcloud" | "ready";
   const [mode, setMode] = useState<Mode>("");
@@ -35,8 +56,10 @@ export function ConnectFolder({
     fail("");
     try {
       const result = await action(controller.signal);
-      if (result) connect(await scanFolder(result, controller.signal));
-      else if (!controller.signal.aborted) setMode("ready");
+      if (result) {
+        connect(await scanFolder(result, controller.signal));
+        setMode("");
+      } else if (!controller.signal.aborted) setMode("ready");
     } catch (error) {
       if (!controller.signal.aborted) fail(error instanceof Error ? error.message : String(error));
     } finally {
@@ -50,13 +73,13 @@ export function ConnectFolder({
     return (
       <Button variant="outline" className="connectFolder" onClick={() => change("sources")}>
         <FolderOpen />
-        Connect folder
+        {label}
       </Button>
     );
   return (
     <div className="folderChoice">
       <div className="between">
-        <strong>Connect folder</strong>
+        <strong>{label}</strong>
         <Button variant="ghost" aria-label="Cancel connection" onClick={() => change("")}>
           <X />
         </Button>
@@ -178,7 +201,7 @@ export function ConnectedFolder({
   const [error, fail] = useState("");
   return (
     <div className="folderBrowser">
-      <FolderHeader folder={folder} clear={() => connect(null)} />
+      <FolderHeader folder={folder} clear={() => connect(null, folder)} />
       <strong>
         {folder.root.name} · {folder.photos.length}{" "}
         {folder.photos.length === 1 ? "photo" : "photos"}

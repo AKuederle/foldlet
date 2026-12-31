@@ -33,7 +33,7 @@ try {
     });
   });
   async function connect(token: string) {
-    await click("Connect folder");
+    await click(token === "blocked" ? "Link folder" : "Connect folder");
     await click("Nextcloud");
     await page
       .getByLabel("Public folder link")
@@ -110,14 +110,20 @@ try {
   );
   assert.equal(await exported(), 1);
   await click("Project photos");
-  await page.getByLabel("Preview Cloud peak.jpg").waitFor();
-  await click("Disconnect folder");
+  const tab = (name: string) => page.getByRole("tab", { name }).click();
+  await tab("Linked folders");
+  await page.getByLabel("Added Cloud peak.jpg").waitFor();
+  await click("Options for Public folder");
+  await page.getByRole("menuitem", { name: "Unlink folder" }).click();
   await connect("blocked");
   await page.getByText(/allow CORS/).waitFor();
+  await tab("Project photos");
   await click("Preview Cloud peak.jpg");
   await click("All photos");
+  await tab("Linked folders");
   assert.match(await page.getByLabel("Public folder link").inputValue(), /\/blocked$/);
   await click("Cancel connection");
+  await tab("Project photos");
   assert.doesNotMatch(
     await page.evaluate(() => JSON.stringify(localStorage)),
     /privateToken|nc.example/,

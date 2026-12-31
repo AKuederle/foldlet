@@ -23,9 +23,11 @@ export type Source<T extends FileEntry = PhotoEntry> = Capabilities<T> & {
   disconnect: () => void;
   list: (directory: Directory, signal: AbortSignal) => Entry<T>[] | Promise<Entry<T>[]>;
 };
-export type Listed = PhotoEntry & { source: Source; label: string };
+// This association lives only as long as the folder connection. The project keeps
+// just the local photo, never a provider identifier, file path or share URL.
+export type Listed = PhotoEntry & { source: Source; label: string; savedId?: string };
 export type PhotoFolder = Source & { photos: Listed[]; unreadable: boolean };
-export type Connect = (source: PhotoFolder | null) => void;
+export type Connect = (source: PhotoFolder | null, previous?: PhotoFolder) => void;
 import { imageFiles } from "./projects.ts";
 import { photoQueries, folderPreviewOptions } from "./thumbnails.ts";
 
@@ -100,6 +102,25 @@ export async function scanFolder(folder: Source, signal: AbortSignal): Promise<P
     folder.disconnect();
     throw error;
   }
+}
+
+export async function refreshFolder(folder: PhotoFolder, replacement?: Source) {
+  const { label, root, list, choose, signal } = folder;
+  const refreshed = await scanFolder(replacement ?? source(label, root, list, { choose }), signal);
+  const old = new Map(folder.photos.map((item) => [item.key, item]));
+  for (const item of refreshed.photos) {
+    const previous = old.get(item.key);
+    if (!previous) continue;
+    if (
+      "file" in item &&
+      "file" in previous &&
+      (item.file.size !== previous.file.size ||
+        item.file.lastModified !== previous.file.lastModified)
+    )
+      continue;
+    item.savedId = previous.savedId;
+  }
+  return refreshed;
 }
 
 export async function pickDirectory() {

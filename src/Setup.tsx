@@ -1,8 +1,8 @@
 import type { WorkspaceProject, Project, Variant, Restore } from "./domain";
 import type { PhotoFolder } from "./sources";
-export type Start = (project: WorkspaceProject, files: File[], folder: PhotoFolder | null) => void;
+export type Start = (project: WorkspaceProject, files: File[], folders: PhotoFolder[]) => void;
 import { ProjectCopies } from "./ProjectCopies";
-import { ConnectFolder, FolderHeader } from "./Folder";
+import { ConnectFolder, FolderHeader, useFolders } from "./Folder";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ArrowLeft, Check, ImagePlus, LockKeyhole, Plus, X } from "lucide-react";
 import { create, example, imageFiles, restoreFaces } from "./projects";
@@ -63,11 +63,11 @@ export function Setup({
   const [files, setFiles] = useState<File[]>([]);
 
   const [connecting, setConnecting] = useState(false);
-  const [folder, setFolder] = useState<PhotoFolder | null>(null);
+  const { folders, connect } = useFolders();
   const transferred = useRef(false);
   const releaseFiles = useEffectEvent(() => {
     evictFiles(files);
-    if (!transferred.current) folder?.disconnect();
+    if (!transferred.current) folders.forEach((folder) => folder.disconnect());
   });
   useEffect(() => () => releaseFiles(), []);
   const [error, setError] = useState("");
@@ -110,7 +110,7 @@ export function Setup({
       </div>
       {step === 0 ? (
         <>
-          <Sample open={(p) => start(p, [], null)} />
+          <Sample open={(p) => start(p, [], [])} />
           <button className="setupSecondary" onClick={() => go(1)}>
             <Plus />
             Start blank
@@ -194,28 +194,21 @@ export function Setup({
                 </div>
               )}
               <div className="setupFolder">
-                {folder ? (
-                  <>
-                    <FolderHeader
-                      folder={folder}
-                      clear={() => {
-                        folder.disconnect();
-                        setFolder(null);
-                      }}
-                    />
+                {folders.map((folder) => (
+                  <div key={folder.id}>
+                    <FolderHeader folder={folder} clear={() => connect(null, folder)} />
                     <strong>
                       {folder.root.name} · {folder.photos.length}
                     </strong>
                     {folder.unreadable && (
                       <p role="alert">Some files or folders could not be read.</p>
                     )}
-                  </>
-                ) : (
-                  <ConnectFolder connect={setFolder} onBusy={setConnecting} />
-                )}
+                  </div>
+                ))}
+                <ConnectFolder connect={connect} onBusy={setConnecting} />
                 <small>
-                  Connect up to 100 photos, including subfolders. Only photos you place on a tile
-                  are saved.
+                  Up to 100 photos per folder, including subfolders. Only photos you add to the
+                  project or place on a tile are saved.
                 </small>
               </div>
               {error && <p role="alert">{error}</p>}
@@ -224,7 +217,7 @@ export function Setup({
                 disabled={connecting}
                 onClick={() => {
                   transferred.current = true;
-                  start(create(name.trim() || "My flexagon", n), files, folder);
+                  start(create(name.trim() || "My flexagon", n), files, folders);
                 }}
               >
                 <Check />
