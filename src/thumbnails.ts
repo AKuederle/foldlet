@@ -123,6 +123,7 @@ export function folderPreviewOptions(item: Listed) {
     queryKey: ["folder", item.source.id, item.key, "thumbnail"],
     networkMode: "always",
     retry: false,
+    retryOnMount: false,
     staleTime: Infinity,
     gcTime: Infinity,
     queryFn: () =>

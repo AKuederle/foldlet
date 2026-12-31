@@ -12,7 +12,7 @@ import type {
   Restore,
 } from "./domain";
 import type { Model } from "./model";
-import type { PhotoFolder, Connect, Listed } from "./sources";
+import type { PhotoFolder, Connect } from "./sources";
 import type { LibraryItem } from "./Library";
 import type { Start } from "./Setup";
 import { zipSync } from "fflate";
@@ -806,29 +806,39 @@ function Editor({
     setOpening(false);
     return () => requestPhoto.current?.abort();
   }, [modal]);
-  async function pickPhoto(item: File | Listed) {
+  async function pickPhoto(item: File | LibraryItem) {
     const request = new AbortController();
     requestPhoto.current?.abort();
     requestPhoto.current = request;
     setOpening(true);
     try {
-      const file = item instanceof File ? item : await original(item, request.signal);
+      const file =
+        item instanceof File
+          ? item
+          : "source" in item
+            ? await original(item, request.signal)
+            : undefined;
       if (request.signal.aborted) return;
-      const photo = await decode({ ...reset, id: crypto.randomUUID(), name: file.name }, file);
+      const data =
+        item instanceof File || "source" in item
+          ? { ...reset, id: crypto.randomUUID(), name: item.name }
+          : { ...referenceOf(item), ...reset };
+      const photo =
+        "img" in item && item.img ? { ...data, img: item.img } : await decode(data, file);
       if (
         request.signal.aborted ||
         !dialog.current?.open ||
         latest.current.modal !== "Select photo" ||
         draftImport.current
       ) {
-        await discardImports([photo]);
+        if (file) await discardImports([photo]);
         return;
       }
-      draftImport.current = photo;
+      if (file) draftImport.current = photo;
       setDraft({ photo });
       show("photo");
     } catch {
-      if (!request.signal.aborted) toast.error("Could not open this photo. Try another image.");
+      if (!request.signal.aborted) toast.error("Could not open " + item.name);
     } finally {
       if (!request.signal.aborted) setOpening(false);
     }
@@ -1246,21 +1256,7 @@ function Editor({
                   <button
                     key={photoKey(item)}
                     aria-label={"Use " + item.name}
-                    onClick={async (e) => {
-                      const button = e.currentTarget;
-                      const ref = referenceOf(item);
-                      const img = "img" in item ? item.img : undefined;
-                      try {
-                        const photo = img
-                          ? { ...ref, img, ...reset }
-                          : await decode({ ...ref, ...reset });
-                        if (!button.isConnected || latest.current.modal !== "Select photo") return;
-                        setDraft({ photo });
-                        show("photo");
-                      } catch {
-                        toast.error("Could not open " + item.name);
-                      }
-                    }}
+                    onClick={() => pickPhoto(item)}
                   >
                     <Thumbnail item={item} />
                   </button>

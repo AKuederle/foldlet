@@ -114,6 +114,7 @@ try {
   await click("Disconnect folder");
   await connect("blocked");
   await page.getByText(/allow CORS/).waitFor();
+  assert.match(await page.getByLabel("Public folder link").inputValue(), /\/blocked$/);
   await click("Cancel connection");
   assert.doesNotMatch(
     await page.evaluate(() => JSON.stringify(localStorage)),

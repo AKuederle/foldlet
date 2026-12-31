@@ -61,9 +61,8 @@ export function ConnectFolder({
           <X />
         </Button>
       </div>
-      {busy ? (
-        <p role="status">Connecting…</p>
-      ) : mode === "sources" ? (
+      {busy && <p role="status">Connecting…</p>}
+      {busy && mode !== "nextcloud" ? null : mode === "sources" ? (
         <>
           <small>Up to 100 images, including subfolders.</small>
           <input
@@ -119,6 +118,7 @@ export function ConnectFolder({
                 Public folder link
                 <input
                   type="url"
+                  disabled={busy}
                   autoComplete="off"
                   spellCheck="false"
                   placeholder="https://cloud.example/s/…"
@@ -128,7 +128,10 @@ export function ConnectFolder({
               <small>
                 Use a share without a password. The server must allow cross-origin access.
               </small>
-              <Button onClick={() => run(() => nextcloud(input.current!.value.trim()))}>
+              <Button
+                disabled={busy}
+                onClick={() => run(() => nextcloud(input.current!.value.trim()))}
+              >
                 Connect Nextcloud
               </Button>
             </>
