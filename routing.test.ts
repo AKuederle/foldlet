@@ -44,6 +44,7 @@ try {
     if (library) assert(await library.evaluate((el) => el.isConnected));
     assert.equal(await p.locator("nav a[aria-current=page]").innerText(), "3D preview");
     const previewUrl = p.url();
+    assert.equal(previewUrl, new URL("/preview", url).href);
     await p.getByRole("link", { name: "Design" }).click();
     await p.click('[aria-label="Edit photo"]');
     await p.locator("#zoom").fill("183");
@@ -59,6 +60,7 @@ try {
     await p.waitForSelector(".preview canvas");
     await p.getByRole("link", { name: "Print", exact: true }).click();
     await p.waitForSelector("#layout canvas");
+    assert.equal(new URL(p.url()).pathname, "/print");
     const diameter = (label: string) => p.getByRole("radio", { name: label, exact: true });
     const paper = p.locator("#layout-format");
     assert(await diameter("20 cm").isChecked());
@@ -192,6 +194,30 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   }
+  // Emulate Pages without Vite's SPA fallback or a previously installed service worker.
+  const direct = await browser.newPage({ serviceWorkers: "block" });
+  direct.setDefaultTimeout(5000);
+  await direct.goto(url);
+  await direct.getByRole("button", { name: "Open example" }).click();
+  await direct.waitForSelector("#hex");
+  await direct.route(/\/(preview|print)(\?|$)/, (route) =>
+    route.fulfill({ status: 404, path: "dist/404.html", contentType: "text/html" }),
+  );
+  for (const [path, selector] of [
+    ["preview", ".preview canvas"],
+    ["print", "#layout canvas"],
+  ]) {
+    const target = new URL("/" + path + "?ref=a%26b&mode=test#section", url).href;
+    await direct.goto(target, { waitUntil: "commit" });
+    await direct.waitForSelector(selector);
+    assert.equal(direct.url(), target);
+    await direct.reload({ waitUntil: "commit" });
+    await direct.waitForSelector(selector);
+    assert.equal(direct.url(), target);
+  }
+  await direct.goBack();
+  await direct.waitForSelector(".preview canvas");
+  await direct.close();
   const six = await browser.newPage({ viewport: { width: 360, height: 800 } });
   await six.goto(url);
   await six.getByRole("button", { name: "Start blank" }).click();

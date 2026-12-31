@@ -23,8 +23,9 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (request.mode === "navigate") {
+    if (url.origin !== self.location.origin) return;
+    url.pathname = "/index.html";
     url.search = "";
-    if (url.href === self.registration.scope) url.pathname += "index.html";
   }
   if (!shell.includes(url.href)) return;
   event.respondWith(
