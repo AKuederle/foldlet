@@ -303,6 +303,10 @@ try {
   assert.equal(afterDelete.revokedDeletedThumb, true);
   await page.click('[title="Close"]');
 
+  const nested = path.join(folderDir, "one", "two");
+  fs.mkdirSync(nested, { recursive: true });
+  const first = fs.readdirSync(folderDir).find((name) => name.endsWith(".jpg"))!;
+  fs.renameSync(path.join(folderDir, first), path.join(nested, first));
   // 7. Folder privacy: browsing a local folder renders downsized 320x240 thumbnails,
   // never writes to IDB, and revokes folder URLs when closed.
   await page.getByRole("button", { name: "Connect folder" }).click();
@@ -344,6 +348,17 @@ try {
     folderUrls,
   );
   assert.equal(folderRevoked, true, "Closing device folder must revoke its thumbnail URLs");
+  const small = path.join(nested, "extra");
+  fs.mkdirSync(small);
+  for (let i = 0; i < 99; i++) fs.copyFileSync("public/Peak.jpg", path.join(small, i + ".jpg"));
+  await page.getByRole("button", { name: "Connect folder" }).click();
+  await page.locator("input[webkitdirectory]").setInputFiles(folderDir);
+  await page.getByText(/more than 100 images.*dedicated folder/).waitFor();
+  assert.equal(await page.locator(".folderBrowser").count(), 0);
+  fs.rmSync(path.join(small, "98.jpg"));
+  await page.locator("input[webkitdirectory]").setInputFiles(folderDir);
+  await page.getByText(/folder · 100 photos/).waitFor();
+  await page.click('[title="Close folder"]');
 
   // 8. Place a large photo -> PhotoEditor uses full 3200x2400 original, opens with 1 detail draw & 0 #hex redraws.
   await page.locator(".libraryGrid button").first().click();

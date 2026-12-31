@@ -39,7 +39,7 @@ Run `node perf.bench.ts` against the same preview to measure desktop and CPU-thr
 
 ## Connect folder
 
-Choose a source in setup, the desktop library or **Project photos**. Browse one folder at a time. On devices without the directory picker API the browser supplies a directory file list up front. Place a photo or tap to import it in Project photos to keep a local copy. Disconnect or switch projects to release the session. No provider tokens or share links are saved by fotoflex. Requests go directly to the chosen provider. If previews fail, use filenames. Browsing never substitutes full cloud originals for thumbnails.
+Choose a source in setup, the desktop library or **Project photos**. Connecting scans all accessible subfolders and preloads thumbnails for up to 100 images total. Larger folders are rejected. The tile picker and desktop library show folder photos directly. Only placing a photo on a tile adds it to the project and its backups. Disconnect or switch projects to release the session. No provider tokens or share links are saved by fotoflex. Requests go directly to the chosen provider. If previews fail, use filenames. Browsing never substitutes full cloud originals for thumbnails.
 
 ### Google Drive deployment
 

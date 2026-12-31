@@ -12,12 +12,12 @@ import type {
   Restore,
 } from "./domain";
 import type { Model } from "./model";
-import type { Source, Connect } from "./sources";
+import type { PhotoFolder, Connect, Listed } from "./sources";
 import type { LibraryItem } from "./Library";
 import type { Start } from "./Setup";
 import { zipSync } from "fflate";
 import { ProjectCopies } from "./ProjectCopies";
-import { ConnectFolder, FolderBrowser } from "./Folder";
+import { ConnectFolder, ConnectedFolder } from "./Folder";
 import { original } from "./sources";
 import React, { useEffect, useRef, useState, useMemo, useLayoutEffect } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -302,13 +302,13 @@ function App() {
   useEffect(() => {
     missing.forEach(reportMissing);
   }, [missing]);
-  const [folder, setFolderState] = useState<Source | null>(null);
+  const [folder, setFolderState] = useState<PhotoFolder | null>(null);
   const uploads = usePhotoUpload(projects[0], store);
-  function setFolder(next: Source | null) {
+  function setFolder(next: PhotoFolder | null) {
     folder?.disconnect();
     setFolderState(next);
   }
-  function start(project: WorkspaceProject, files: File[], folder: Source | null) {
+  function start(project: WorkspaceProject, files: File[], folder: PhotoFolder | null) {
     setFolder(folder);
     store((all) => [project, ...all]);
     if (files.length) uploads.upload(files, project);
@@ -368,7 +368,7 @@ function Editor({
   p: Project;
   projects: WorkspaceProject[];
   store: Store;
-  folder: Source | null;
+  folder: PhotoFolder | null;
   setFolder: Connect;
   uploads: ReturnType<typeof usePhotoUpload>;
   start: Start;
@@ -795,6 +795,30 @@ function Editor({
       toast.error("Could not save the image. Check the file format and browser storage.");
     }
   }
+  async function pickPhoto(item: File | Listed, control: HTMLInputElement | HTMLButtonElement) {
+    control.disabled = true;
+    try {
+      const file = item instanceof File ? item : await original(item, item.source.signal);
+      if (!control.isConnected) return;
+      const photo = await decode({ ...reset, id: crypto.randomUUID(), name: file.name }, file);
+      if (
+        !control.isConnected ||
+        !dialog.current?.open ||
+        latest.current.modal !== "Select photo" ||
+        draftImport.current
+      ) {
+        await discardImports([photo]);
+        return;
+      }
+      draftImport.current = photo;
+      setDraft({ photo });
+      show("photo");
+    } catch {
+      if (control.isConnected) toast.error("Could not open this photo. Try another image.");
+    } finally {
+      control.disabled = false;
+    }
+  }
   async function place(item: LibraryItem | { file: File; name: string }, target?: number | null) {
     if (selection?.length === 0 && target == null) return;
     const ids =
@@ -1179,31 +1203,26 @@ function Editor({
                     if (!file) return;
                     const input = e.target;
                     input.value = "";
-                    input.disabled = true;
-                    try {
-                      const photo = await decode(
-                        { ...reset, id: crypto.randomUUID(), name: file.name },
-                        file,
-                      );
-                      if (
-                        !input.isConnected ||
-                        !dialog.current?.open ||
-                        latest.current.modal !== "Select photo"
-                      ) {
-                        await discardImports([photo]);
-                        return;
-                      }
-                      draftImport.current = photo;
-                      setDraft({ photo });
-                      show("photo");
-                    } catch {
-                      toast.error("Could not open this photo. Try another image.");
-                    } finally {
-                      input.disabled = false;
-                    }
+                    await pickPhoto(file, input);
                   }}
                 />
               </label>
+              {folder && folder.photos.length > 0 && (
+                <>
+                  <h3>{folder.root.name}</h3>
+                  <div className="reuse">
+                    {folder.photos.map((item) => (
+                      <button
+                        key={item.key}
+                        aria-label={"Use " + item.name}
+                        onClick={(e) => pickPhoto(item, e.currentTarget)}
+                      >
+                        <Thumbnail item={item} />
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               <h3>Project photos</h3>
               <div className="reuse">
                 {projectPhotos(p).map((item) => (
@@ -1330,27 +1349,12 @@ function Editor({
               {!folder ? (
                 <ConnectFolder connect={setFolder} />
               ) : (
-                <FolderBrowser key={folder.id} folder={folder} connect={setFolder}>
-                  {(items) => (
-                    <>
-                      <p role="status">
-                        {actions.busy ? "Adding photo…" : "Choose a photo to save to this project."}
-                      </p>
-                      <div className="gallery">
-                        {items.map((item) => (
-                          <button
-                            key={item.key}
-                            aria-label={"Import " + item.name}
-                            disabled={actions.busy}
-                            onClick={() => actions.importPhoto(item)}
-                          >
-                            <Thumbnail item={item} />
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </FolderBrowser>
+                <ConnectedFolder key={folder.id} folder={folder} connect={setFolder}>
+                  <p>
+                    Select a tile to use a folder photo. Only photos you place are saved with the
+                    project.
+                  </p>
+                </ConnectedFolder>
               )}
             </ProjectPhotos>
           )}

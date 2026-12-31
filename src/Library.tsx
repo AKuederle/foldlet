@@ -1,6 +1,6 @@
 import { faceLetter } from "./domain";
 import type { PhotoRef, Photo, Tile, Project, WorkspaceProject, Store } from "./domain";
-import type { Source, Connect, Listed } from "./sources";
+import type { PhotoFolder, Connect, Listed } from "./sources";
 import type { PreviewRef } from "./thumbnails";
 export type LibraryItem = PhotoRef | Photo | Listed;
 type Local = PreviewRef & { name: string };
@@ -8,20 +8,13 @@ function local(item: PhotoRef | { file: File; name: string }): item is Local {
   return "file" in item || !!item.id;
 }
 type Actions = ReturnType<typeof usePhotoUpload> & { manage: () => void };
-import { original } from "./sources";
-import { ConnectFolder, FolderBrowser } from "./Folder";
+
+import { ConnectFolder, ConnectedFolder } from "./Folder";
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, ImagePlus, Check, Trash2, ArrowLeft } from "lucide-react";
-import {
-  decode,
-  discardImports,
-  imageFiles,
-  projectPhotos,
-  photoKey as key,
-  usesPhoto,
-} from "./projects";
+import { decode, imageFiles, projectPhotos, photoKey as key, usesPhoto } from "./projects";
 import { useQuery } from "@tanstack/react-query";
-import { previewId, previewOptions } from "./thumbnails";
+import { previewId, previewOptions, cloudPreviewOptions } from "./thumbnails";
 import { toast } from "sonner";
 
 export function reportMissing({ name, id }: { name: string; id?: string }) {
@@ -39,7 +32,7 @@ function usePreview(item: PreviewRef & { name: string }, full: boolean, enabled 
 }
 
 export function Thumbnail({ item }: { item: LibraryItem | { file: File; name: string } }) {
-  if ("download" in item) return <CloudThumbnail key={item.revision} item={item} />;
+  if ("download" in item) return <CloudThumbnail key={item.source.id} item={item} />;
   if (!local(item))
     return (
       <img
@@ -74,18 +67,7 @@ function useVisible(enabled = false) {
 }
 
 function CloudThumbnail({ item }: { item: Extract<Listed, { download: unknown }> }) {
-  const [ref, visible] = useVisible();
-  const { data } = useQuery({
-    queryKey: ["folder", item.source.id, item.key, "thumbnail", item.revision],
-    enabled: visible && !!item.thumbnail,
-    retry: false,
-    staleTime: Infinity,
-    queryFn: async ({ signal }) => {
-      const blob = await item.thumbnail(signal);
-      if (!blob.type.startsWith("image/")) throw Error("No preview");
-      return blob;
-    },
-  });
+  const { data } = useQuery(cloudPreviewOptions(item));
   const [src, set] = useState("");
   useEffect(() => {
     if (!data) return;
@@ -96,9 +78,7 @@ function CloudThumbnail({ item }: { item: Extract<Listed, { download: unknown }>
   return src ? (
     <img draggable={false} src={src} alt={item.name} onError={() => set("")} />
   ) : (
-    <b ref={ref} className="fileLabel">
-      {item.name}
-    </b>
+    <b className="fileLabel">{item.name}</b>
   );
 }
 
@@ -126,15 +106,12 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
   function upload(list: FileList | File[] | null, target = project) {
     return add(imageFiles(list), target);
   }
-  async function add(images: File[], target: WorkspaceProject | undefined, entry?: Listed) {
-    const signal = entry?.source.signal;
-    setUploads((n) => n + 1);
+  async function add(images: File[], target: WorkspaceProject | undefined) {
     if (!target) return;
+    setUploads((n) => n + 1);
     const added: PhotoRef[] = [];
     let rejected = 0;
     try {
-      if (entry) images = [await original(entry, entry.source.signal)];
-      signal?.throwIfAborted();
       if (!images.length) return toast.error("Choose image files to add.");
       for (const file of images) {
         const item = { id: crypto.randomUUID(), name: file.name };
@@ -144,10 +121,6 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
         } catch {
           rejected++;
         }
-      }
-      if (signal?.aborted) {
-        await discardImports(added);
-        return;
       }
       if (rejected && !added.length)
         toast.error(
@@ -173,13 +146,13 @@ export function usePhotoUpload(project: WorkspaceProject | undefined, store: Sto
           );
       }
     } catch (error) {
-      if (!signal?.aborted) toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setUploads((n) => n - 1);
     }
   }
 
-  return { busy: uploads > 0, upload, importPhoto: (entry: Listed) => add([], project, entry) };
+  return { busy: uploads > 0, upload };
 }
 
 export function PhotoActions({
@@ -243,7 +216,7 @@ export function ProjectPhotos({
           </span>
         </div>
         {children}
-        {items.length === 0 && <p>Add photos or open a folder to get started.</p>}
+        {items.length === 0 && <p>Photos you add or place on a tile appear here.</p>}
         <div className="projectGrid">
           {items.map((t) => (
             <button
@@ -320,7 +293,7 @@ export function Library({
 }: {
   project: Project;
   actions: Actions;
-  folder: Source | null;
+  folder: PhotoFolder | null;
   connect: Connect;
   drag: React.RefObject<LibraryItem | null>;
   apply: (item: LibraryItem) => void;
@@ -396,9 +369,9 @@ export function Library({
       <div className="libraryScroll">
         {folder ? (
           <>
-            <FolderBrowser key={folder.id} folder={folder} connect={connect}>
-              {grid}
-            </FolderBrowser>
+            <ConnectedFolder key={folder.id} folder={folder} connect={connect}>
+              {grid(folder.photos)}
+            </ConnectedFolder>
             <h3>Project photos</h3>
           </>
         ) : (

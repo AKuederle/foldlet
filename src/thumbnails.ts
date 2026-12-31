@@ -1,3 +1,4 @@
+import type { Listed } from "./sources.ts";
 export type PreviewRef = { file: File; id?: never } | { id: string; file?: never };
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 import { drawThumbnailBlob, onDiscard, photo, thumbnail } from "./projects.ts";
@@ -111,3 +112,18 @@ export function evictFiles(files: Iterable<File>) {
 }
 
 onDiscard((id) => photoQueries.removeQueries({ queryKey: ["photo", id] }));
+
+export function cloudPreviewOptions(item: Extract<Listed, { download: unknown }>) {
+  return queryOptions({
+    queryKey: ["folder", item.source.id, item.key, "thumbnail"],
+    retry: false,
+    staleTime: Infinity,
+    queryFn: ({ signal }) =>
+      withDecodeSlot(async () => {
+        signal.throwIfAborted();
+        const blob = await item.thumbnail(signal);
+        if (!blob.type.startsWith("image/")) throw Error("No preview");
+        return blob;
+      }),
+  });
+}

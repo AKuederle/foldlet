@@ -24,10 +24,11 @@ export type Source<T extends FileEntry = PhotoEntry> = Capabilities<T> & {
   disconnect: () => void;
   list: (directory: Directory, signal: AbortSignal) => Entry<T>[] | Promise<Entry<T>[]>;
 };
-export type Listed<T extends FileEntry = PhotoEntry> = T & { revision: number; source: Source<T> };
-export type Connect = (source: Source | null) => void;
+export type Listed = PhotoEntry & { source: Source };
+export type PhotoFolder = Source & { photos: Listed[]; unreadable: boolean };
+export type Connect = (source: PhotoFolder | null) => void;
 import { imageFiles } from "./projects.ts";
-import { evictFiles, photoQueries } from "./thumbnails.ts";
+import { evictFiles, photoQueries, previewOptions, cloudPreviewOptions } from "./thumbnails.ts";
 
 // Only opaque session IDs and relative entry keys belong in the query cache.
 // Consumers pass just the resulting File to the project's local import path.
@@ -54,9 +55,42 @@ export function source<T extends FileEntry = PhotoEntry>(
   };
 }
 
+const limitError =
+  "This folder contains more than 100 images, including subfolders. Move up to 100 images into a dedicated folder and connect that folder instead.";
+
+export async function scanFolder(folder: Source, signal: AbortSignal): Promise<PhotoFolder> {
+  const photos: Listed[] = [];
+  const directories = new Map([[folder.root.key, folder.root]]);
+  let unreadable = false;
+  try {
+    for (const directory of directories.values()) {
+      signal.throwIfAborted();
+      const entries = await folder.list(directory, signal);
+      signal.throwIfAborted();
+      for (const item of entries) {
+        if (item.folder) directories.set(item.key, item);
+        else if (item.unreadable) unreadable = true;
+        else {
+          if (photos.length === 100) throw Error(limitError);
+          photos.push({ ...item, source: folder });
+        }
+      }
+    }
+    // Validate the entire selection before requesting any thumbnails.
+    for (const item of photos) {
+      if ("file" in item) void photoQueries.prefetchQuery(previewOptions(item));
+      else void photoQueries.prefetchQuery(cloudPreviewOptions(item));
+    }
+    return { ...folder, photos, unreadable };
+  } catch (error) {
+    folder.disconnect();
+    throw error;
+  }
+}
+
 export async function pickDirectory() {
   const handle = await window.showDirectoryPicker({ mode: "read" });
-  const listings = new Map<string, File[]>();
+  const files: File[] = [];
   return source(
     "Device folder",
     { key: "", name: handle.name, handle },
@@ -76,42 +110,26 @@ export async function pickDirectory() {
             continue;
           }
           if (!file.type.startsWith("image/")) continue;
+          if (files.length === 100) throw Error(limitError);
+          files.push(file);
           children.push({ key: key + name, name, file });
         }
       }
-      evictFiles(listings.get(key) ?? []);
-      listings.set(
-        key,
-        children.flatMap((item) => ("file" in item ? [item.file] : [])),
-      );
       return children;
     },
-    { cleanup: () => listings.forEach(evictFiles) },
+    { cleanup: () => evictFiles(files) },
   );
 }
 
 export function deviceFolder(selection: FileList | null) {
   const files = imageFiles(selection);
+  if (files.length > 100) throw Error(limitError);
   if (!files.length) throw Error("No images found. Try another folder.");
   const root = { key: "", name: files[0].webkitRelativePath.split("/")[0] };
   return source(
     "Device folder",
     root,
-    ({ key }) => {
-      const children = new Map<string, Entry<PhotoEntry>>();
-      for (const file of files) {
-        const path = file.webkitRelativePath.slice(root.name.length + 1);
-        if (!path.startsWith(key)) continue;
-        const [name, child] = path.slice(key.length).split("/");
-        const folder = child !== undefined;
-        const entry = key + name + (folder ? "/" : "");
-        children.set(
-          entry,
-          folder ? { key: entry, name, folder: true } : { key: entry, name, file },
-        );
-      }
-      return [...children.values()];
-    },
+    () => files.map((file) => ({ key: file.webkitRelativePath, name: file.name, file })),
     { cleanup: () => evictFiles(files) },
   );
 }
