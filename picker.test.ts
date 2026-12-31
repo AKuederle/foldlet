@@ -135,15 +135,26 @@ try {
   // replace the temporary list without touching saved copies.
   await page.evaluate(() => {
     Reflect.deleteProperty(window, "showDirectoryPicker");
-    Reflect.deleteProperty(HTMLInputElement.prototype, "webkitdirectory");
   });
   const before = await library();
   const files = page.waitForEvent("filechooser");
   await button("Link folder").click();
-  await (
-    await files
-  ).setFiles([join(tmp, "Mountains", "Mountains.jpg"), join(tmp, "Coast", "Coast.jpg")]);
+  // Simulate a host that reports directory support but supplies flat files.
+  const input = (await files).element();
+  assert(await input.evaluate((node: HTMLInputElement) => node.webkitdirectory));
+  await input.evaluate((node: HTMLInputElement) => {
+    node.webkitdirectory = false;
+  });
+  await input.setInputFiles([
+    join(tmp, "Mountains", "Mountains.jpg"),
+    join(tmp, "Coast", "Coast.jpg"),
+  ]);
   await button("Select Mountains.jpg").click();
+  await button("Options for Selected photos").click();
+  const cancel = page.waitForEvent("filechooser");
+  await menu("Reselect photos").click();
+  await (await cancel).element().dispatchEvent("cancel", { bubbles: true });
+  await button("Add to project (1)").waitFor();
   await button("Options for Selected photos").click();
   const reselect = page.waitForEvent("filechooser");
   await menu("Reselect photos").click();

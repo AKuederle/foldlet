@@ -1260,7 +1260,12 @@ function Editor({
               : ""
         }
         ref={dialog}
-        onCancel={(e) => (deleting ? e.preventDefault() : closeModal())}
+        onCancel={(e) => {
+          // A file input also emits a bubbling cancel when its chooser closes.
+          if (e.target !== e.currentTarget) return;
+          if (deleting) e.preventDefault();
+          else closeModal();
+        }}
         aria-label={activeModal}
       >
         {activeModal === "New project" ? (
