@@ -1,0 +1,97 @@
+import { chromium } from "playwright";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+import { seedSixFaces, savedProjects } from "./test-workspace.ts";
+
+const tmp = mkdtempSync(join(tmpdir(), "fotoflex-picker-"));
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  page.setDefaultTimeout(5000);
+  await seedSixFaces(page);
+  await page.goto(process.argv[2] ?? "http://localhost:4173/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const tab = (name: string) => page.getByRole("tab", { name });
+  const menu = (name: string) => page.getByRole("menuitem", { name });
+  const close = () => page.locator('dialog [title="Close"]').click();
+  const project = async () => (await savedProjects(page))[0];
+  const library = async () => (await project()).library;
+  await button("Project photos").click();
+  await tab("Linked folders").click();
+  for (const name of ["Mountains", "Coast"]) {
+    const folder = join(tmp, name);
+    mkdirSync(join(folder, "summer"), { recursive: true });
+    copyFileSync("public/Peak.jpg", join(folder, "summer", "same.jpg"));
+    copyFileSync("public/Desert.jpg", join(folder, name + ".jpg"));
+    await button("Link folder").click();
+    await page.locator(".folderChoice input[webkitdirectory]").setInputFiles(folder);
+    await button("Options for " + name).waitFor();
+  }
+  assert.equal((await library()).length, 6);
+  await button("Select Coast.jpg").click();
+  const first = page.locator(".pickerSection").first();
+  await first.click();
+  assert.equal(await first.getAttribute("aria-expanded"), "false");
+  await first.click({ delay: 600 });
+  await menu("Select all 2 remaining").click();
+  await button("Add to project (3)").waitFor();
+  await button("Options for Mountains").click();
+  await menu("Deselect all").click();
+  await button("Add to project (1)").waitFor();
+  await first.click();
+  await button("Select same.jpg").first().click();
+  await button("Add to project (2)").click();
+  const added = button("Added same.jpg");
+  await added.waitFor();
+  assert.equal(await added.getAttribute("aria-description"), "In project · Not placed");
+  assert.equal(await button("Select same.jpg").count(), 1);
+  assert.equal((await library()).length, 8);
+  await button("Options for Mountains").click();
+  const fileChooser = page.waitForEvent("filechooser");
+  await menu("Refresh folder").click();
+  await (await fileChooser).setFiles(join(tmp, "Mountains"));
+  await added.waitFor();
+  await close();
+  await button("Replace").click();
+  await button("Use same.jpg").first().waitFor();
+  assert.equal(await tab("Linked folders").getAttribute("aria-selected"), "true");
+  assert.equal(await button("Link folder").count(), 0);
+  await button("Use same.jpg").first().click();
+  await page.waitForSelector("#detailPhoto");
+  await button("Done").click();
+  await page.waitForSelector("#detailPhoto", { state: "detached" });
+  assert.equal((await library()).length, 8);
+  await button("Project photos").click();
+  assert.equal(await added.getAttribute("aria-description"), "Used on active faces");
+  await tab("Project photos").click();
+  await button("Select").click();
+  await button("Select all").click();
+  await page.getByText("8 selected", { exact: true }).waitFor();
+  await button("Select all unused").click();
+  assert.equal(await button("Select Forest.jpg").getAttribute("aria-pressed"), "false");
+  assert.equal(await button("Select Coast.jpg").first().getAttribute("aria-pressed"), "true");
+  assert.equal(await button("Select same.jpg").getAttribute("aria-pressed"), "false");
+  await button("Cancel").click();
+  await tab("Linked folders").click();
+  await button("Options for Mountains").click();
+  await menu("Unlink folder").click();
+  assert.equal(await page.locator(".pickerSection").count(), 1);
+  assert.equal((await library()).length, 8);
+  assert.doesNotMatch(
+    await page.evaluate(() => JSON.stringify(localStorage)),
+    /Mountains|summer\//,
+  );
+  await page.reload();
+  await button("Project photos").click();
+  assert.equal(await tab("Linked folders").getAttribute("aria-selected"), "true");
+  assert.equal(await page.locator(".pickerSection").count(), 0);
+  assert.equal((await library()).length, 8);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+  rmSync(tmp, { recursive: true, force: true });
+}

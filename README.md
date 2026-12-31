@@ -15,7 +15,7 @@ npm run dev
 - `npm run build` builds the static site in `dist/` with Vite+. TanStack Router generates its route tree from `src/routes`. The [GitHub Pages fallback](https://tanstack.com/router/latest/docs/how-to/deploy-to-production#github-pages) copies `index.html` to `404.html` so the router handles deep links directly.
 - [GitHub Actions](.github/workflows/pages.yml) tests and deploys `main` to GitHub Pages.
 
-For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, `node print.test.ts`, and `node thumbnails.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
+For browser tests, run `npx playwright install chromium`, then `npm run build && npm run preview`. In another terminal, run `node picker.test.ts`, `node editor.test.ts`, `node faces.test.ts`, `node preview.test.ts`, `node setup.test.ts`, `node startup.test.ts`, `node routing.test.ts`, `node print.test.ts`, and `node thumbnails.test.ts`. Each accepts a preview URL as its first argument (default `http://localhost:4173/`).
 
 Run `node perf.bench.ts` against the same preview to measure desktop and CPU-throttled mobile interactions with twelve generated 12 MP photos. It accepts the same URL argument.
 
@@ -39,7 +39,7 @@ Run `node perf.bench.ts` against the same preview to measure desktop and CPU-thr
 
 ## Connect folder
 
-Choose a source in setup, the desktop library or **Project photos**. Connecting scans all accessible subfolders and preloads thumbnails for up to 100 images total. Larger folders are rejected. The tile picker and desktop library show folder photos directly. Only placing a photo on a tile adds it to the project and its backups. Disconnect or switch projects to release the session. No provider tokens or share links are saved by fotoflex. Requests go directly to the chosen provider. If previews fail, use filenames. Browsing never substitutes full cloud originals for thumbnails.
+Choose a source in setup, the desktop library or **Project photos**. Each connection scans accessible subfolders and preloads thumbnails for up to 100 images. Larger folders are rejected. [PhotoPicker.tsx](src/PhotoPicker.tsx) shares the project and tile grids and remembers the source tab in `fotoflex.photoTab`. Placing a linked photo or explicitly adding it imports a local copy for the project and backups. Folder connections and their import mappings last until unlink, project switch or reload. No provider tokens or share links are saved by fotoflex. Requests go directly to the chosen provider. If previews fail, use filenames. Browsing never substitutes full cloud originals for thumbnails.
 
 ### Google Drive deployment
 

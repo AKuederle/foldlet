@@ -347,6 +347,7 @@ try {
   await button("Cancel").click();
   await gallery.locator(".row button:first-of-type").nth(3).click();
   await gallery.click('[data-tile="0"]');
+  await gallery.locator(".cropGroup summary").filter({ hasText: "Face B" }).click();
   await button("Copy face B triangle 1").click();
   assert.equal(await detail.getAttribute("data-transform"), matrix);
   await button("Done").click();

@@ -408,7 +408,7 @@ try {
   await page.getByText("Replace", { exact: true }).click();
   await page.waitForSelector(".sourcePicker[open]");
   await page.waitForFunction(() => {
-    const imgs = [...document.querySelectorAll<HTMLImageElement>(".sourcePicker .reuse img")];
+    const imgs = [...document.querySelectorAll<HTMLImageElement>(".sourcePicker .projectGrid img")];
     return imgs.length === 3 && imgs.every((i) => i.complete && i.naturalWidth === 320);
   });
   const pickerMetrics = await page.evaluate(() => ({
