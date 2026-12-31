@@ -18,6 +18,7 @@ import {
 } from "./domain";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { checksum, decode, discardImports, photo, photoKey, projectPhotos } from "./projects";
+import { convertIfHeic } from "./heic";
 import { draw } from "./render";
 import { formats } from "./print";
 
@@ -100,9 +101,10 @@ export async function makeBackup(project: Project, signal: AbortSignal) {
   let size = 0;
   for (const [i, item] of items.entries()) {
     signal.throwIfAborted();
-    const blob = await original(item);
-    if (!blob?.size)
+    const raw = await original(item);
+    if (!raw?.size)
       throw Error("Missing original for " + item.name + ". Replace it before saving.");
+    const blob = await convertIfHeic(raw);
     const type = blob.type.split(";")[0].trim();
     if (!item.name || item.name.length > 1024) throw Error("Invalid original for " + item.name);
     size += blob.size;
@@ -262,7 +264,12 @@ export async function restoreBackup(blob: Blob, signal: AbortSignal, open: Resto
   try {
     for (const [i, item] of project.library.entries()) {
       signal.throwIfAborted();
-      const { img } = await decode(item, originals[i]);
+      const raw = originals[i];
+      const normalized = await convertIfHeic(raw);
+      if (normalized !== raw) {
+        item.hash = await checksum(new Uint8Array(await normalized.arrayBuffer()));
+      }
+      const { img } = await decode(item, normalized);
       if (placed.has(item.id)) images.set(item.id, img);
     }
     const faces = project.faces.map(({ selected, tiles }) => ({

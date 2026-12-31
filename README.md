@@ -23,7 +23,7 @@ Run `node perf.bench.ts` against the same preview to measure desktop and CPU-thr
 
 [domain.ts](src/domain.ts) defines the Zod schemas for stored projects, photo references and crops. [placements.ts](src/placements.ts) stores one face-centred transform per photo placement and projects it onto the six editor wedges. Rotation is in degrees. Project schema 2 is independent of the ZIP container version. The project list flags older data and opening a project upgrades it. Unopened projects retain their original format. Run `node migration.test.ts` against a production preview to test the v1 fixtures.
 
-Original file bytes are matched by SHA-256 within each project. Reusing an image preserves independent placements, including those on inactive faces. UUIDs keep IndexedDB ownership separate across projects. Linked cloud files without a provider hash are compared when imported.
+Original file bytes are matched by SHA-256 within each project. HEIC/HEIF photos are converted on import and backup to JPEG (opaque) or PNG (transparent) so saved projects and `.fotoflex` copies remain portable across browsers; this discards the original HEIC container and metadata, so keep source HEIC files separately if needed. Reusing an image preserves independent placements, including those on inactive faces. UUIDs keep IndexedDB ownership separate across projects. Linked cloud files without a provider hash are compared when imported.
 
 [sources.ts](src/sources.ts) separates folder navigation, photo downloads and project transfers. Provider credentials stay in the session. [backup.ts](src/backup.ts) validates the versioned JSON manifest and ZIP entries before opening a local copy.
 

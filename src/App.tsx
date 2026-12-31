@@ -66,6 +66,7 @@ import {
   save,
   restoreProject,
   missingKeys,
+  resolvePhotoHash,
 } from "./projects";
 import { blankFace, fillFaces, members, reframe, regroup, assign, transfer } from "./triangles";
 import { useHistory } from "./useHistory";
@@ -775,8 +776,11 @@ function Editor({
     if (item instanceof File) return uploads.load(p.library, item.name, item);
     if ("source" in item) {
       const linked = item;
+      const linkedHash = resolvePhotoHash(linked.hash);
       const saved = projectPhotos(p).find(
-        (ref) => photoKey(ref) === linked.savedId || (linked.hash && ref.hash === linked.hash),
+        (ref) =>
+          photoKey(ref) === linked.savedId ||
+          (linked.hash && (ref.hash === linked.hash || ref.hash === linkedHash)),
       );
       if (!saved || missingKeys(p).has(photoKey(saved))) {
         const file = await original(item, signal ?? item.source.signal);

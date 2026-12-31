@@ -1,5 +1,6 @@
 export const imageAccept = "image/*,.heic,.heif";
 const HEIC_QUALITY = 0.92;
+const THUMB_QUALITY = 0.82;
 const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs"]);
 const HEIF_GENERIC_BRANDS = new Set(["mif1", "msf1"]);
 const AVIF_BRANDS = new Set(["avif", "avis"]);
@@ -56,18 +57,29 @@ function hasTransparency(rgba: Uint8ClampedArray) {
   return false;
 }
 
-async function encodeCanvas(canvas: HTMLCanvasElement, hasAlpha: boolean): Promise<Blob> {
+function scaledSize(width: number, height: number, maxSide?: number) {
+  if (!maxSide || (width <= maxSide && height <= maxSide)) return { width, height };
+  const scale = maxSide / Math.max(width, height);
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+async function encodeCanvas(
+  canvas: HTMLCanvasElement,
+  hasAlpha: boolean,
+  quality = HEIC_QUALITY,
+): Promise<Blob> {
   const type = hasAlpha ? "image/png" : "image/jpeg";
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, type, HEIC_QUALITY),
-  );
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
   canvas.width = 0;
   canvas.height = 0;
   if (!blob) throw Error("Could not encode converted HEIC image.");
   return blob;
 }
 
-async function tryNativeConvert(blob: Blob): Promise<Blob | null> {
+async function tryNativeConvert(blob: Blob, maxSide?: number): Promise<Blob | null> {
   if (typeof document === "undefined" || typeof createImageBitmap !== "function") return null;
   let bitmap: ImageBitmap;
   try {
@@ -76,14 +88,17 @@ async function tryNativeConvert(blob: Blob): Promise<Blob | null> {
     return null;
   }
   try {
+    const target = scaledSize(bitmap.width, bitmap.height, maxSide);
     const canvas = document.createElement("canvas");
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
+    canvas.width = target.width;
+    canvas.height = target.height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
-    ctx.drawImage(bitmap, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "medium";
+    ctx.drawImage(bitmap, 0, 0, target.width, target.height);
     const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    return await encodeCanvas(canvas, hasTransparency(data));
+    return await encodeCanvas(canvas, hasTransparency(data), maxSide ? THUMB_QUALITY : HEIC_QUALITY);
   } finally {
     bitmap.close();
   }
@@ -98,7 +113,7 @@ let worker: Worker | null = null;
 let nextId = 1;
 let queue: Promise<unknown> = Promise.resolve();
 
-function decodeInWorker(bytes: Uint8Array): Promise<Blob> {
+function decodeInWorker(bytes: Uint8Array, maxSide?: number): Promise<Blob> {
   const run = async (): Promise<Blob> => {
     if (!worker) {
       worker = new Worker(new URL("./heic.worker.ts", import.meta.url), { type: "module" });
@@ -126,31 +141,51 @@ function decodeInWorker(bytes: Uint8Array): Promise<Blob> {
       active.addEventListener("message", onMessage);
       active.addEventListener("error", onError);
       const copy = bytes.slice();
-      active.postMessage({ id, bytes: copy }, [copy.buffer]);
+      active.postMessage({ id, bytes: copy, maxSide }, [copy.buffer]);
     });
     if ("error" in response) throw Error(response.error);
     if ("blob" in response) return response.blob;
-    const canvas = document.createElement("canvas");
-    canvas.width = response.width;
-    canvas.height = response.height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw Error("Could not create canvas for HEIC conversion.");
-    ctx.putImageData(
+    const source = document.createElement("canvas");
+    source.width = response.width;
+    source.height = response.height;
+    const sourceCtx = source.getContext("2d");
+    if (!sourceCtx) throw Error("Could not create canvas for HEIC conversion.");
+    sourceCtx.putImageData(
       new ImageData(new Uint8ClampedArray(response.data), response.width, response.height),
       0,
       0,
     );
-    return encodeCanvas(canvas, response.hasAlpha);
+    const target = scaledSize(response.width, response.height, maxSide);
+    if (target.width === response.width && target.height === response.height) {
+      return encodeCanvas(source, response.hasAlpha, maxSide ? THUMB_QUALITY : HEIC_QUALITY);
+    }
+    const output = document.createElement("canvas");
+    output.width = target.width;
+    output.height = target.height;
+    const outCtx = output.getContext("2d");
+    if (!outCtx) {
+      return encodeCanvas(source, response.hasAlpha, maxSide ? THUMB_QUALITY : HEIC_QUALITY);
+    }
+    outCtx.imageSmoothingEnabled = true;
+    outCtx.imageSmoothingQuality = "medium";
+    outCtx.drawImage(source, 0, 0, target.width, target.height);
+    source.width = 0;
+    source.height = 0;
+    return encodeCanvas(output, response.hasAlpha, THUMB_QUALITY);
   };
   const task = queue.then(run, run);
   queue = task.catch(() => {});
   return task;
 }
 
-export async function convertIfHeic(blob: Blob): Promise<Blob> {
+export async function convertIfHeic(
+  blob: Blob,
+  options?: { maxSide?: number },
+): Promise<Blob> {
   if (!(await isHeicBlob(blob))) return blob;
-  const native = await tryNativeConvert(blob);
+  const maxSide = options?.maxSide;
+  const native = await tryNativeConvert(blob, maxSide);
   if (native) return native;
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  return decodeInWorker(bytes);
+  return decodeInWorker(bytes, maxSide);
 }

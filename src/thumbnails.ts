@@ -1,8 +1,8 @@
 import type { Listed } from "./sources.ts";
 export type PreviewRef = { file: File; id?: never } | { id: string; file?: never };
 import { QueryClient, queryOptions } from "@tanstack/react-query";
-import { drawThumbnailBlob, onDiscard, photo, thumbnail } from "./projects.ts";
-import { convertIfHeic } from "./heic.ts";
+import { drawThumbnailBlob, onDiscard, photo, THUMB_MAX_SIDE, thumbnail } from "./projects.ts";
+import { convertIfHeic, isHeicBlob } from "./heic.ts";
 
 function queue(limit: number) {
   let activeDecodes = 0;
@@ -29,8 +29,8 @@ function queue(limit: number) {
 const withDecodeSlot = queue(4);
 const withCloudSlot = queue(4);
 
-async function createThumbnailFromBlob(input: Blob) {
-  const blob = await convertIfHeic(input);
+async function createThumbnailFromBlob(blob: Blob) {
+  if (await isHeicBlob(blob)) return convertIfHeic(blob, { maxSide: THUMB_MAX_SIDE });
   if (typeof createImageBitmap === "function") {
     try {
       const bitmap = await createImageBitmap(blob);

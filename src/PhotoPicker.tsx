@@ -29,7 +29,7 @@ import {
 } from "./sources";
 import { ConnectFolder } from "./Folder";
 import { PhotoPreview, Thumbnail, type LibraryItem, type usePhotoUpload } from "./Library";
-import { missingKeys, photoKey as key, projectPhotos } from "./projects";
+import { missingKeys, photoKey as key, projectPhotos, resolvePhotoHash } from "./projects";
 import { imageAccept } from "./heic";
 
 type TilePicker = {
@@ -359,7 +359,7 @@ export function PhotoPicker({
     const match = photo.savedId
       ? local.get(photo.savedId)
       : photo.hash
-        ? hashes.get(photo.hash)
+        ? (hashes.get(photo.hash) ?? hashes.get(resolvePhotoHash(photo.hash)))
         : undefined;
     return match && !missing.has(key(match)) ? match : undefined;
   };

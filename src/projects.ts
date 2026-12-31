@@ -408,20 +408,37 @@ export async function imageHash(blob: Blob) {
   return checksum(new Uint8Array(await blob.arrayBuffer()));
 }
 
+const convertedHashes = new Map<string, string>();
+export function resolvePhotoHash(hash: string | undefined) {
+  return hash ? (convertedHashes.get(hash) ?? hash) : undefined;
+}
+
 // The hash identifies file content. IDs are private storage keys owned by
 // one project, so deleting a duplicate cannot remove another project's file.
 export async function importPhoto(library: PhotoRef[], name: string, file: Blob) {
+  const rawHash = await imageHash(file);
+  const mappedHash = resolvePhotoHash(rawHash);
+  const existingMatch = library.find(
+    (item) => item.hash === rawHash || item.hash === mappedHash,
+  );
+  if (existingMatch) {
+    const existing = await decode({ ...reset, ...existingMatch }).catch(() => null);
+    if (existing) return { photo: existing, created: false, repaired: false };
+    if (!existingMatch.id) throw Error("Sample unavailable");
+  }
   const normalized = await convertIfHeic(file);
   const bytes = new Uint8Array(await normalized.arrayBuffer());
-  const hash = await checksum(bytes);
-  const match = library.find((item) => item.hash === hash);
-  if (match) {
+  const hash = normalized === file ? rawHash : await checksum(bytes);
+  if (normalized !== file) convertedHashes.set(rawHash, hash);
+  const match =
+    existingMatch ?? library.find((item) => item.hash === hash || item.hash === rawHash);
+  if (match && match !== existingMatch) {
     const existing = await decode({ ...reset, ...match }).catch(() => null);
     if (existing) return { photo: existing, created: false, repaired: false };
     if (!match.id) throw Error("Sample unavailable");
   }
   // Persist the exact bytes hashed above. A device File can change on disk.
-  const item = match ?? { id: crypto.randomUUID(), name, hash };
+  const item = match ? { ...match, hash } : { id: crypto.randomUUID(), name, hash };
   const image = await decode({ ...reset, ...item }, new Blob([bytes], { type: normalized.type }));
   return { photo: image, created: !match, repaired: !!match };
 }

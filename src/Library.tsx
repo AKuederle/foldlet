@@ -19,6 +19,7 @@ import {
   imageFiles,
   projectPhotos,
   photoKey as key,
+  resolvePhotoHash,
 } from "./projects";
 import { useQuery } from "@tanstack/react-query";
 import { photoQueries, previewId, previewOptions, folderPreviewOptions } from "./thumbnails";
@@ -260,7 +261,10 @@ export function Library({
         {list.map((item) => {
           const id =
             "source" in item
-              ? (item.savedId ?? (item.hash ? savedByHash.get(item.hash) : undefined))
+              ? (item.savedId ??
+                (item.hash
+                  ? (savedByHash.get(item.hash) ?? savedByHash.get(resolvePhotoHash(item.hash)))
+                  : undefined))
               : key(item);
           const chosen = !active.empty && id === key(active);
           const placed = used.some((t) => key(t) === id);
